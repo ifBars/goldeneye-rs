@@ -18,9 +18,10 @@ ROOT_FILES = {
     "README.md", "rust-toolchain.toml",
 }
 SOURCE_ROOTS = {".cargo", ".github", ".vscode", "apps", "crates", "docs", "xtask"}
-SOURCE_SUFFIXES = {".rs", ".toml", ".md", ".json", ".yml", ".yaml", ".wgsl", ".html"}
+SOURCE_SUFFIXES = {".rs", ".toml", ".md", ".json", ".yml", ".yaml", ".wgsl", ".html", ".svg"}
 TOOL_FILES = {
-    "tools/check-source.py", "tools/dashboard/package.json",
+    "tools/check-source.py", "tools/progress-graphic.py",
+    "tools/dashboard/package.json",
     "tools/dashboard/bun.lock", "tools/dashboard/dashboard.test.mjs",
     "tools/dashboard/serve.py", "tools/dashboard/serve_test.py",
     "xtask/src/dashboard/player-preload.js",

@@ -1,119 +1,168 @@
-# GoldenEye Rust
+<h1 align="center">GoldenEye Rust</h1>
 
-An independent Rust rewrite of **GoldenEye 007 for Wii (2010)**, targeting native
-Windows. The long-term goal is to reproduce the original game's behavior.
+<p align="center">
+  <b>An independent native rewrite of GoldenEye 007 for Wii (2010), written in Rust for Windows.</b><br>
+  No emulator, no original executable. The game logic is reconstructed in Rust and reads assets from your own disc image.
+</p>
 
-## Playability at a glance
+<p align="center">
+  <a href="https://github.com/ifBars/goldeneye-rs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ifBars/goldeneye-rs/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Language: Rust" src="https://img.shields.io/badge/language-Rust-orange.svg">
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078d6.svg">
+  <img alt="Target: SJBE52 rev 0" src="https://img.shields.io/badge/target-SJBE52%20rev%200-555.svg">
+</p>
 
-> **Current build: working menus, no playable missions yet.**
-> You can run the startup sequence, browse menus, change settings and open Extras.
+<p align="center">
+  <a href="#status">Status</a> ·
+  <a href="#compatibility">Compatibility</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#legal">Legal</a>
+</p>
 
-| Progress | Where we are |
+## About
+
+GoldenEye Rust aims to reproduce the original Wii game's behavior as a native
+Windows program. Each subsystem is reconstructed in Rust: asset formats, menus,
+world loading, animation, collision, AI navigation and, eventually, gameplay.
+The program reads assets and selected static metadata from your local disc image.
+It does **not** run the original executable, and it is not an emulator or a port
+of the N64 game.
+
+> [!IMPORTANT]
+> **Not playable yet.** The current build runs the startup sequence, menus,
+> settings and Extras. **New Game** loads the Tutorial world and stops at
+> *Preparing player*. Movement and combat are not available.
+
+## Status
+
+<p align="center">
+  <a href="docs/progress.md"><img src="docs/assets/progress.svg" alt="GoldenEye Rust progress map: roadmap progress by domain and milestones to a playable Tutorial" width="900"></a>
+</p>
+
+Each cell in the map is one tracked acceptance criterion from the
+[roadmap](progress/roadmap.json). Hover over a cell on GitHub to see its name.
+The headline percentage counts an implemented criterion as 1 and an in-progress
+one as 0.5, divided by all tracked criteria. The roadmap is still an incomplete
+scope inventory, so this is **not** a whole-game completion figure or a
+verified-parity claim. See [what the numbers mean](docs/progress.md).
+
+| Part of the game | State |
 | --- | --- |
-| Playable campaign missions | **0** |
-| Next playable milestone | **Tutorial with a working player and camera** |
-| Whole-game completion | **Not measured yet**; the full scope is still being inventoried. |
-
-Choosing **New Game** loads Tutorial world data and stops at **Preparing player**.
-Movement and combat are not available yet.
-
-[Latest checkpoint](docs/animation-preload.md) ·
-[Progress dashboard setup](#development) ·
-[Build and coverage reports](https://github.com/ifBars/goldeneye-rs/actions/workflows/ci.yml)
-
-The dashboard also shows [original-game reference comparisons](docs/reference-parity.md).
-These check specific frontend views and drop stale results from the verified
-count when code or evidence changes. Working menus and verified matches are
-tracked separately.
-
-<!-- Keep this summary aligned with what the native build can actually run. -->
-
-| Part of the game | Current state |
-| --- | --- |
-| Startup and title screen | **Working**: startup screens, logo movies and title animation. |
-| Main menu | **Working**: navigation and menu audio. |
-| Settings and Extras | Sound/screen settings and Extras navigation work. |
-| New Game / Tutorial loading | **Partial**: world data loads; player initialization is unfinished. |
-| Player, camera, movement and combat | **Not playable yet.** |
-| Campaign missions and multiplayer | **Unavailable.** |
+| Startup and title screen | ✅ **Working**: startup screens, logo movies, title animation |
+| Main menu | ✅ **Working**: navigation and menu audio |
+| Settings and Extras | ✅ Sound/screen settings and Extras navigation |
+| New Game / Tutorial loading | 🟨 **Partial**: world data loads; player initialization unfinished |
+| Player, camera, movement and combat | ⬜ Not playable yet |
+| Campaign missions | ⬜ Unavailable |
+| Multiplayer | ⬜ Unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
 ### Road to the first playable Tutorial
 
-**2 of the 5 milestones below are reached.** These are checkpoints, not equal
-shares of development effort or a whole-game completion percentage.
-
 - [x] Open the game and use startup, menus and settings.
 - [x] Load Tutorial world data through New Game.
-- [ ] Finish player initialization and pose setup. **Current work.**
+- [ ] Finish player initialization and pose setup. **← current work**
 - [ ] Enable the gameplay camera and player controls.
 - [ ] Play and complete the Tutorial.
 
+These are checkpoints, not equal shares of the remaining effort.
+
 **Latest checkpoint:** New Game completes 32 temporary animation setups and
 writes their bone-output caches. It now reaches an animation that needs frame
-sampling. The rest of preload, the gameplay camera and controls remain unfinished.
+sampling. The rest of preload, the gameplay camera and controls are unfinished.
+Details: [animation preload](docs/animation-preload.md) ·
+[player creation](docs/player-creation.md).
 
-For the broader scope, see the [roadmap](progress/roadmap.json). The
-[progress guide](docs/progress.md) explains the dashboard's numbers. Test coverage
-measures tested code; it does not measure how much of the game is playable.
+## Compatibility
 
-## Bring your own game
+| Edition | Region | Revision | Formats | Status |
+| --- | --- | --- | --- | --- |
+| GoldenEye 007 (Wii) `SJBE52` | USA | 0 | RVZ, ISO | Supported target: menus run, gameplay in progress |
+| Other regions and revisions | — | — | — | Not supported |
+| GoldenEye 007 (N64), Reloaded (PS3/360) | — | — | — | Out of scope |
 
-You need your own legally obtained game image. The supported edition is the USA
-Wii release, **SJBE52 revision 0**, in RVZ or ISO format.
+Passing asset intake does not mean a mission is playable. The dashboard tracks
+asset compatibility, rendering and [original-game reference comparisons](docs/reference-parity.md)
+separately.
 
-This repository contains the rewrite, developer tools and synthetic tests. It
-doesn't include a game image, extracted assets, original executable code, or
-downloads for any of those files. The program reads assets and selected static
-metadata from your local image; it doesn't run the original executable.
+## Getting started
 
-Keep game images, extracted files and captures out of commits and pull requests.
-The project's MIT license does not grant rights to the original game or its
-assets. See [asset and licensing boundaries](docs/legal.md).
+### Bring your own game
 
-## Build and run
+You need your own legally obtained copy of the USA Wii release, **SJBE52
+revision 0**, as an RVZ or ISO image. This repository contains no game image,
+extracted assets or original executable code, and does not link to any.
+
+### Build and run
 
 Install Rust through [rustup](https://rustup.rs/). On Windows, use the MSVC
-toolchain and Visual Studio's C++ build tools.
-
-From the repository root:
+toolchain with Visual Studio's C++ build tools. From the repository root:
 
 ```powershell
 cargo build --release --locked -p goldeneye
 .\target\release\goldeneye.exe play 'D:\Games\GoldenEye.rvz'
 ```
 
-Use Up/Down and Enter to navigate, or select menu rows with the mouse. Esc goes
-back. `--skip-startup` opens the menu directly; `--mute` disables audio.
+| Option | Effect |
+| --- | --- |
+| `--skip-startup` | Opens the main menu directly |
+| `--mute` | Disables audio |
+| `--help` | Lists every command |
 
-The app saves settings under `%LOCALAPPDATA%\GoldenEyeRewrite`. They are separate
-from Wii saves. For other commands, run `goldeneye.exe --help` or read the
-[developer guide](docs/development.md).
+Settings are saved under `%LOCALAPPDATA%\GoldenEyeRewrite`, separate from Wii
+saves. See the [developer guide](docs/development.md) for other commands.
+
+## Controls
+
+| Action | Keyboard / mouse |
+| --- | --- |
+| Navigate menus | Up / Down, or point with the mouse |
+| Select | Enter, or click |
+| Back | Esc |
+
+Gameplay controls will be documented once the player is playable.
 
 ## Development
 
-Asset inspection and rendering tools are included alongside the native app.
+The workspace contains the native app plus asset inspection, rendering and
+validation tools.
+
+| Path | Responsibility |
+| --- | --- |
+| `crates/ge-assets` | Checked, bounded readers for disc, archive and resource formats |
+| `crates/ge-core` | Pure runtime rules: animation, collision, navigation, missions, frontend |
+| `crates/ge-render` | GPU rendering, upload, presentation and readback |
+| `crates/ge-net`, `crates/ge-net-transport` | Networking session core and QUIC transport (not yet wired into the game) |
+| `apps/goldeneye` | Native lifecycle, workers, settings, menus and game bindings |
+| `xtask` | Validation, receipts, dashboard and packaging |
 
 ```powershell
-cargo xtask check
-cargo xtask report
+cargo xtask check     # build, tests, format and lint; no game image needed
+cargo xtask report    # writes the local dashboard to progress/index.html
+python tools/progress-graphic.py   # regenerates the README progress map
 ```
 
-The checks run without a game image. The report creates `progress/index.html`,
-which you can open locally. The dashboard tracks coverage and compatibility
-separately from reference parity. A passing build doesn't mean the game is playable.
+Builds, unit tests, asset compatibility, native presentation and reference
+parity are separate claims; a passing build doesn't mean the game is playable.
+Test coverage measures tested code, not playable content. CI results are on the
+[Actions page](https://github.com/ifBars/goldeneye-rs/actions/workflows/ci.yml).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), the [architecture](docs/architecture.md)
-and the [roadmap](progress/roadmap.json). Generated reports and local research
-files stay out of Git. Ideas for features beyond the original, such as online
-play, bots and replays, are kept in [native extensions](docs/native-extensions.md)
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[architecture](docs/architecture.md). Ideas beyond the original game, such as
+online play, bots and replays, live in [native extensions](docs/native-extensions.md)
 and are not part of the parity roadmap.
 
-For parallel multiplayer foundation work, use the
-[networking crate plan](docs/networking-crate-plan.md). It defines crate ownership,
-milestones, tests and the current implementation handoff.
+## Legal
+
+This is an unaffiliated fan project. GoldenEye 007 names, characters and
+branding remain the property of their owners. Keep game images, extracted files
+and captures out of commits and pull requests. The project's license does not
+grant any rights to the original game or its assets; see
+[asset and licensing boundaries](docs/legal.md).
 
 ## License
 
-The rewrite is [MIT licensed](LICENSE). Dependencies retain their own licenses;
-see [third-party credits](docs/third-party.md). This is an unaffiliated project.
-Game names, characters and branding remain their owners' property.
+The rewrite is [MIT licensed](LICENSE). Dependencies keep their own licenses;
+see [third-party credits](docs/third-party.md).
