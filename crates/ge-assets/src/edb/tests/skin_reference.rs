@@ -193,3 +193,101 @@ fn tag_walk_rejects_a_foreign_or_stale_body() {
     // The unchanged owner still resolves it.
     assert!(edb.base_skin_tag(&held, 0x42, 1).unwrap().is_some());
 }
+
+/// Two default vectors at 0x1e0..0x200, the very end of the 0x200-byte base.
+fn translated(count: u32) -> Vec<u8> {
+    let mut data = input();
+    word(&mut data, 0x184, count);
+    word(&mut data, 0x1c4, 0x1e0 - 0x1c4);
+    for (i, bits) in [
+        0x3f80_0000,
+        0x8000_0000,
+        0x7fc0_0123,
+        0x1,
+        0x4000_0000,
+        0x4040_0000,
+        0xc080_0000,
+        0x3f80_0000,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        word(&mut data, 0x1e0 + i * 4, bits);
+    }
+    data
+}
+#[test]
+fn skin_translations_are_raw_lazy_and_end_exactly_at_the_resident_base() {
+    let edb = Edb::parse(translated(2)).unwrap();
+    let vectors = edb.base_skin_translations(&body(&edb), 2).unwrap();
+    assert_eq!(
+        vectors,
+        vec![
+            [0x3f80_0000, 0x8000_0000, 0x7fc0_0123, 0x1],
+            [0x4000_0000, 0x4040_0000, 0xc080_0000, 0x3f80_0000]
+        ]
+    );
+    // Neither the tag table pointer nor topology is consulted.
+    let mut data = translated(2);
+    word(&mut data, 0x1dc, u32::MAX);
+    word(&mut data, 0x1c8, u32::MAX);
+    let edb = Edb::parse(data).unwrap();
+    assert_eq!(edb.base_skin_translations(&body(&edb), 2).unwrap().len(), 2);
+}
+#[test]
+fn skin_translation_errors_are_never_empty_or_default_results() {
+    // A body with zero bones needs no pointer and yields no vectors.
+    let mut data = translated(0);
+    word(&mut data, 0x1c4, 0);
+    let edb = Edb::parse(data).unwrap();
+    assert!(
+        edb.base_skin_translations(&body(&edb), 0)
+            .unwrap()
+            .is_empty()
+    );
+    // NULL pointer with bones is not an empty array.
+    let mut data = translated(2);
+    word(&mut data, 0x1c4, 0);
+    let null = Edb::parse(data).unwrap();
+    assert!(null.base_skin_translations(&body(&null), 2).is_err());
+    // The bone budget is checked before the pointer.
+    let edb = Edb::parse(translated(2)).unwrap();
+    assert!(edb.base_skin_translations(&body(&edb), 1).is_err());
+    // A third vector would reach past the 0x200 base into cached tail bytes.
+    let edb = Edb::parse(translated(3)).unwrap();
+    assert!(edb.base_skin_translations(&body(&edb), 3).is_err());
+}
+#[test]
+fn skin_translations_reject_a_foreign_or_stale_body() {
+    let edb = Edb::parse(translated(2)).unwrap();
+    let held = body(&edb);
+    let mut moved = translated(2);
+    word(&mut moved, 0x108, 0x190);
+    word(&mut moved, 0x190, 0x200);
+    let moved = Edb::parse(moved).unwrap();
+    assert!(moved.base_skin_translations(&held, 2).is_err());
+    let mut other = Edb::parse(translated(2)).unwrap();
+    other.header.hash ^= 1;
+    assert!(other.base_skin_translations(&held, 2).is_err());
+    assert!(edb.base_skin_translations(&held, 2).is_ok());
+}
+
+#[test]
+fn skin_auxiliary_count_is_one_lazy_word_inside_the_resident_base() {
+    // Body at 0x130 so its +0x80 word (0x1b0) lies inside the 0x200 base.
+    let mut data = translated(2);
+    word(&mut data, 0x108, 0x130);
+    word(&mut data, 0x130, 0x200);
+    word(&mut data, 0x130 + 0x80, 3);
+    word(&mut data, 0x200, 0xdead_beef); // beyond the base: never the count
+    let edb = Edb::parse(data).unwrap();
+    assert_eq!(edb.base_skin_auxiliary_count(&body(&edb)).unwrap(), 3);
+    // The default body at 0x180 has its +0x80 word at the base end: not resident.
+    let edb = Edb::parse(translated(2)).unwrap();
+    assert!(edb.base_skin_auxiliary_count(&body(&edb)).is_err());
+    // Foreign bodies are rejected.
+    let held = body(&edb);
+    let mut other = Edb::parse(translated(2)).unwrap();
+    other.header.hash ^= 1;
+    assert!(other.base_skin_auxiliary_count(&held).is_err());
+}

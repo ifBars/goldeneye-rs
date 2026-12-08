@@ -1,4 +1,4 @@
-use super::super::fixtures::{Skin, bind_returned};
+use super::super::fixtures::{Skin, bind_returned, cache};
 use super::*;
 use crate::animation::script_child::pointee::ParameterWrite;
 
@@ -36,16 +36,15 @@ fn post_bind_leaves_require_the_actual_returned_bind_and_current_head() {
         .bind_skeleton(input(&bones()), SkeletonBudget::default())
         .unwrap();
     assert!(early.post_bind_head().is_err());
-    let mut prepares = Vec::new();
-    let mut guards = Vec::new();
+    let mut traces = Traces::default();
     assert!(
         early
             .begin_post_bind_evaluation(
                 &mut context,
                 &mut arena,
                 &mut Skin::resident(),
-                &mut prepares,
-                &mut guards,
+                &mut cache(),
+                &mut traces,
             )
             .is_err()
     );
@@ -57,17 +56,16 @@ fn post_bind_evaluation_uses_its_own_scope_and_trace_vectors() {
     let mut registry = Registry::from_constructor(8);
     let mut context = scratch::Context::default();
     let mut arena = scratch::Arena::from_constructor(24).unwrap();
-    let (_, pending) = bind_returned(&mut registry, 0x8400_0007, &mut context, &mut arena);
+    let (_, mut pending) = bind_returned(&mut registry, 0x8400_0007, &mut context, &mut arena);
     let first_ordinal = pending.evaluation().unwrap().ordinal();
-    let mut prepares = Vec::new();
-    let mut guards = Vec::new();
+    let mut traces = Traces::default();
     let mut second = pending
         .begin_post_bind_evaluation(
             &mut context,
             &mut arena,
             &mut Skin::resident(),
-            &mut prepares,
-            &mut guards,
+            &mut cache(),
+            &mut traces,
         )
         .unwrap();
     // The first bind's trace vectors were not borrowed by the second scope.
@@ -79,11 +77,12 @@ fn post_bind_evaluation_uses_its_own_scope_and_trace_vectors() {
             &mut context,
             &mut arena,
             &mut Skin::resident(),
-            &mut prepares,
-            &mut guards,
+            &mut cache(),
+            &mut traces,
         )
         .unwrap();
-    assert_eq!((prepares.len(), guards.len()), (1, 1));
+    assert_eq!((traces.prepares.len(), traces.guards.len()), (1, 1));
+    assert!(traces.samples.is_empty());
     assert!(second.ordinal() > first_ordinal);
     assert!(second.released());
     assert_eq!(pending.node_guards().len(), 1);

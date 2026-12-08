@@ -50,15 +50,15 @@ fn fixture() -> Value {
         *field = json!({"scope_released":true,"live_reservations_after":0,
             "refresh_ordinal":ordinal,"allocation_ordinal":ordinal});
     }
-    c["preload"] = super::super::player_preload::tests::native_sampling_preload(&c);
-    c["stage"] = json!("player_preload_temporary_pending");
-    c["pending_dependency"] = json!("preload_temporary_evaluation_sampling");
+    c["preload"] = super::super::player_preload::tests::native_returned_preload(&c);
+    c["stage"] = json!("player_animation_preload_pending");
+    c["pending_dependency"] = json!("player_initializer_post_preload");
     c["attachment"] = super::super::player_attachment::tests::fixture();
-    c["attachment"]["registry_identities"] = json!(35);
-    json!({"pending_dependency":"preload_temporary_evaluation_sampling","component_initialization":c})
+    c["attachment"]["registry_identities"] = json!(36);
+    json!({"pending_dependency":"player_initializer_post_preload","component_initialization":c})
 }
 #[test]
-fn observed_tutorial_completes_32_temporaries_then_pauses_on_resident_sampling() {
+fn observed_tutorial_exhausts_registry_samples_resident_temporaries_and_clears_flag() {
     let p = fixture();
     validate(&p, 1).unwrap();
     let preload = &p["component_initialization"]["preload"];
@@ -66,65 +66,57 @@ fn observed_tutorial_completes_32_temporaries_then_pauses_on_resident_sampling()
         preload["completion"]["first_completed_snapshot"]["temporary_identity"],
         3
     );
-    assert_eq!(preload["temporary"]["identity"], 35);
-    assert_eq!(preload["completed_calls"].as_array().unwrap().len(), 162);
-    assert_eq!(preload["completion"]["entry_commit_count"], 32);
-    assert_eq!(preload["cache_enabled"], 1);
+    assert_eq!(preload["completed_calls"].as_array().unwrap().len(), 168);
+    assert_eq!(preload["completion"]["entry_commit_count"], 34);
+    assert_eq!(preload["cache_enabled"], 0);
+    assert_eq!(preload["flag_cleared"], true);
+    assert!(preload["temporary"].is_null());
 }
 #[test]
-fn native_gate_rejects_fabricated_completion_readiness_and_wrong_sampling_owner() {
+fn native_gate_rejects_unfinished_exhaustion_flag_or_wrong_accounting() {
     let p = fixture();
     for (pointer, value) in [
-        ("/pending_dependency", json!("preload_temporary_bind")),
+        (
+            "/pending_dependency",
+            json!("preload_temporary_evaluation_sampling"),
+        ),
         (
             "/component_initialization/preload/completion/entry_commit_count",
             json!(33),
         ),
         (
             "/component_initialization/preload/completion/destroyed_temporary_count",
-            json!(31),
+            json!(33),
         ),
         (
             "/component_initialization/preload/completion/found_output_count",
-            json!(191),
+            json!(198),
         ),
         (
             "/component_initialization/preload/flag_cleared",
-            json!(true),
+            json!(false),
         ),
         (
             "/component_initialization/preload/helper_returned",
-            json!(true),
-        ),
-        ("/component_initialization/preload/cache_enabled", json!(0)),
-        ("/component_initialization/preload/source_row", json!(38)),
-        (
-            "/component_initialization/preload/current_call/entry_index",
-            json!(31),
-        ),
-        (
-            "/component_initialization/preload/temporary/player",
-            json!(2),
-        ),
-        (
-            "/component_initialization/preload/temporary/identity",
-            json!(34),
-        ),
-        (
-            "/component_initialization/preload/temporary/bind_return",
-            json!(1),
-        ),
-        (
-            "/component_initialization/preload/temporary/script/body_bound",
             json!(false),
         ),
+        ("/component_initialization/preload/cache_enabled", json!(1)),
+        ("/component_initialization/preload/source_row", json!(37)),
         (
-            "/component_initialization/preload/temporary/script/phase_zero/heap_allocated",
-            json!(false),
+            "/component_initialization/preload/completed_calls/163/return_reason",
+            json!("existing_entry"),
         ),
         (
-            "/component_initialization/preload/allocations/0/known_payload_bytes",
-            json!(369),
+            "/component_initialization/preload/completed_calls/165/return_reason",
+            json!("temporary_completed"),
+        ),
+        (
+            "/component_initialization/attachment/registry_identities",
+            json!(35),
+        ),
+        (
+            "/component_initialization/preload/allocations/1/known_payload_bytes",
+            json!(6664),
         ),
     ] {
         let mut bad = p.clone();
@@ -133,7 +125,7 @@ fn native_gate_rejects_fabricated_completion_readiness_and_wrong_sampling_owner(
     }
 }
 #[test]
-fn first_completed_proof_remains_distinct_from_the_current_resident_script() {
+fn first_completed_proof_remains_distinct_from_the_resident_samples() {
     let p = fixture();
     for (pointer, value) in [
         ("/ordinal", json!(1)),
@@ -155,31 +147,40 @@ fn first_completed_proof_remains_distinct_from_the_current_resident_script() {
     }
 }
 #[test]
-fn resident_evaluation_cannot_claim_sentinel_return_sampling_or_scratch_release() {
+fn resident_snapshots_require_real_samples_and_their_own_commits() {
     let p = fixture();
-    for (pointer, value) in [
-        ("/arena_owner", json!(2)),
-        ("/ordinal", json!(6)),
-        ("/allocation_ordinal", json!(6)),
-        ("/released", json!(true)),
-        ("/lease_live", json!(false)),
-        ("/aborted", json!(true)),
-        ("/successful_samples", json!(1)),
-        ("/committed", json!(true)),
-        ("/node_visits", json!(1)),
-        ("/guards/0/clip_reference", json!(u32::MAX)),
-        ("/guards/0/animator_reference_read", json!(false)),
-        ("/guards/0/pointer", json!("constructor_inline")),
-        ("/guards/0/record", json!(1)),
-        ("/guards/0/pending_boundary", Value::Null),
-        ("/slots/0/masks_cleared", json!(false)),
-        ("/prepares/0/body_reads", json!(2)),
-    ] {
-        let mut bad = p.clone();
-        let e = &mut bad["component_initialization"]["preload"]["temporary"]["evaluation"];
-        *e.pointer_mut(pointer).unwrap() = value;
-        assert!(validate(&bad, 1).is_err(), "accepted evaluation {pointer}");
+    for index in [14, 15] {
+        for (pointer, value) in [
+            ("/temporary/evaluation/committed", json!(false)),
+            ("/temporary/evaluation/successful_samples", json!(0)),
+            ("/temporary/evaluation/commit_temporary_identity", json!(3)),
+            ("/temporary/evaluation/samples/0/cache_hit", json!(true)),
+            (
+                "/temporary/evaluation/samples/0/unverified_rotations",
+                json!(0),
+            ),
+            ("/post_bind/evaluation/samples/0/cache_hit", json!(false)),
+            ("/post_bind/evaluation/samples/0/frame", json!(1)),
+            ("/post_bind/evaluation/commit_bones", json!(47)),
+            ("/post_bind/parameter/bits", json!(0)),
+            ("/post_bind/capture/current_bits", json!(0x3f80_0000)),
+            ("/temporary/script/descriptor_index", json!(3)),
+            ("/outputs/found", json!(5)),
+        ] {
+            let mut bad = p.clone();
+            let s = &mut bad["component_initialization"]["preload"]["completion"]["history"][index]
+                ["snapshot"];
+            *s.pointer_mut(pointer).unwrap() = value;
+            assert!(validate(&bad, 1).is_err(), "accepted {index} {pointer}");
+        }
     }
+    let mut bad = p.clone();
+    bad["component_initialization"]["preload"]["completion"]["history"][15]["snapshot"]["post_bind"]
+        ["evaluation"]["samples"][0]["selected_index"] = json!(1);
+    assert!(
+        validate(&bad, 1).is_err(),
+        "accepted wrong single-clip selection"
+    );
 }
 fn advance_snapshot_for_reentry(snapshot: &mut Value) {
     snapshot["player"] = json!(2);
@@ -191,12 +192,26 @@ fn advance_snapshot_for_reentry(snapshot: &mut Value) {
         snapshot["temporary"][key] = json!(snapshot["temporary"][key].as_u64().unwrap() + 500);
     }
     snapshot["post_bind"]["temporary_identity"] = snapshot["temporary_identity"].clone();
+    let identity = snapshot["temporary_identity"].clone();
+    if snapshot["temporary"]["evaluation"]["commit_temporary_identity"].is_u64() {
+        snapshot["temporary"]["evaluation"]["commit_temporary_identity"] = identity.clone();
+        snapshot["post_bind"]["evaluation"]["commit_temporary_identity"] = identity;
+    }
     for k in ["ordinal", "allocation_ordinal"] {
         snapshot["temporary"]["evaluation"][k] =
             json!(snapshot["temporary"]["evaluation"][k].as_u64().unwrap() + 100);
         snapshot["post_bind"]["first_scope"][k] = snapshot["temporary"]["evaluation"][k].clone();
         snapshot["post_bind"]["evaluation"][k] =
             json!(snapshot["post_bind"]["evaluation"][k].as_u64().unwrap() + 100);
+    }
+    for path in ["temporary", "post_bind"] {
+        let e = &mut snapshot[path]["evaluation"];
+        let scope = e["ordinal"].clone();
+        if let Some(samples) = e["samples"].as_array_mut() {
+            for sample in samples {
+                sample["scope"] = scope.clone();
+            }
+        }
     }
 }
 #[test]
@@ -209,41 +224,25 @@ fn native_gate_accepts_retained_identity_counters_and_matching_new_attempt_playe
         row["destruction"]["temporary_identity"] = row["snapshot"]["temporary_identity"].clone();
     }
     advance_snapshot_for_reentry(&mut progress["first_completed_snapshot"]);
-    for k in ["ordinal", "allocation_ordinal"] {
-        preload["temporary"]["evaluation"][k] =
-            json!(preload["temporary"]["evaluation"][k].as_u64().unwrap() + 100);
-    }
-    preload["temporary"]["player"] = json!(2);
-    for key in ["identity", "source_receiver"] {
-        preload["temporary"][key] = json!(preload["temporary"][key].as_u64().unwrap() + 500);
-    }
-    p["component_initialization"]["attachment"]["registry_identities"] = json!(535);
+    p["component_initialization"]["attachment"]["registry_identities"] = json!(536);
     validate(&p, 2).unwrap();
     assert!(validate(&p, 1).is_err());
     assert_eq!(
         p["component_initialization"]["preload"]["completion"]["first_completed_snapshot"]["temporary_identity"],
         503
     );
-    assert_eq!(
-        p["component_initialization"]["preload"]["temporary"]["identity"],
-        535
-    );
     for (pointer, value) in [
         (
-            "/component_initialization/preload/temporary/source_receiver",
-            json!(2),
-        ),
-        (
-            "/component_initialization/preload/temporary/identity",
-            json!(536),
-        ),
-        (
             "/component_initialization/attachment/registry_identities",
-            json!(35),
+            json!(36),
         ),
         (
             "/component_initialization/preload/completion/first_completed_snapshot/receiver",
             json!(501),
+        ),
+        (
+            "/component_initialization/preload/completion/history/15/snapshot/temporary_identity",
+            json!(537),
         ),
     ] {
         let mut bad = p.clone();

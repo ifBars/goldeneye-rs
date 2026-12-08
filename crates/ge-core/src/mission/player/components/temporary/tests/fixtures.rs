@@ -118,7 +118,7 @@ pub(crate) fn bind_from(
     pending.forward_zero(&mut NullBody).unwrap();
     if pending.head().is_some() {
         pending
-            .evaluate_bind_zero_time(context, arena, &mut Skin::resident())
+            .evaluate_bind_zero_time(context, arena, &mut Skin::resident(), &mut cache())
             .unwrap();
     } else {
         pending.finish_bind_zero_time(context, arena).unwrap();
@@ -177,4 +177,173 @@ pub(crate) fn store_script_word(
         at,
         bits,
     );
+}
+
+/// The MAX/NULL-body route never reaches the frame sampler's provider; any
+/// reached call is an error, so tests prove those routes stay unsampled.
+impl crate::animation::script_child::sample::ClipSource for Skin {
+    fn budget(&self) -> crate::animation::script_child::sample::Budget {
+        crate::animation::script_child::sample::Budget {
+            frame: crate::animation::frame::fixtures::budget(),
+            keys: 64,
+            bones: 128,
+        }
+    }
+    fn wrapper(&mut self, _: u32) -> Result<crate::animation::script_child::sample::Residency> {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+    fn generation(&mut self, _: u32) -> Result<Option<u32>> {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+    fn resolve(
+        &mut self,
+        _: u32,
+        _: u32,
+    ) -> Result<Option<crate::animation::script_child::position::Binding>> {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+    fn body(
+        &mut self,
+        _: u32,
+        _: crate::animation::script_child::position::Binding,
+    ) -> Result<crate::animation::script_child::position::Body> {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+    fn animation(
+        &mut self,
+        _: u32,
+        _: crate::animation::script_child::position::Binding,
+    ) -> Result<crate::animation::script_child::sample::AnimationFacts> {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+    fn payload(
+        &mut self,
+        _: u32,
+        _: crate::animation::script_child::position::Binding,
+    ) -> Result<&[u8]> {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+    fn skin(
+        &mut self,
+        _: crate::animation::script_child::sample::SkinPair,
+    ) -> Result<
+        crate::animation::scratch::evaluation::Read<
+            Option<crate::animation::script_child::sample::SkinVectors>,
+        >,
+    > {
+        anyhow::bail!("sampler provider reached on a non-sampling route")
+    }
+}
+/// A controller-style frame cache (test asset namespace 1).
+pub(crate) fn cache() -> crate::animation::frame::cache::Cache {
+    crate::animation::frame::cache::Cache::from_constructor(1, 64).unwrap()
+}
+/// Skin preparation plus a resident clip provider over the same pair.
+pub(crate) struct Resident {
+    pub skin: Skin,
+    pub clips: crate::animation::script_child::sample::fixtures::Clips,
+}
+impl Resident {
+    /// One skin preparation (lookup and body) per evaluation.
+    pub(crate) fn new(evaluations: usize, value: f32) -> Self {
+        let mut skin = Skin::resident();
+        for _ in 1..evaluations {
+            skin.lookups.push(skin.lookups[0]);
+            skin.bodies.push(SkinBody::Resident);
+        }
+        Self {
+            skin,
+            clips: crate::animation::script_child::sample::fixtures::Clips::resident(1, value),
+        }
+    }
+}
+impl SkinSource for Resident {
+    fn lookup(&mut self, primary: ResourceBinding) -> Result<SkinLookup> {
+        self.skin.lookup(primary)
+    }
+    fn generation(&mut self, primary: ResourceBinding) -> Result<u32> {
+        self.skin.generation(primary)
+    }
+    fn body(&mut self, descriptor: SkinDescriptor) -> Result<SkinBody> {
+        self.skin.body(descriptor)
+    }
+}
+impl crate::animation::script_child::sample::ClipSource for Resident {
+    fn budget(&self) -> crate::animation::script_child::sample::Budget {
+        crate::animation::script_child::sample::ClipSource::budget(&self.clips)
+    }
+    fn wrapper(&mut self, file: u32) -> Result<crate::animation::script_child::sample::Residency> {
+        self.clips.wrapper(file)
+    }
+    fn generation(&mut self, file: u32) -> Result<Option<u32>> {
+        crate::animation::script_child::sample::ClipSource::generation(&mut self.clips, file)
+    }
+    fn resolve(
+        &mut self,
+        file: u32,
+        reference: u32,
+    ) -> Result<Option<crate::animation::script_child::position::Binding>> {
+        self.clips.resolve(file, reference)
+    }
+    fn body(
+        &mut self,
+        file: u32,
+        binding: crate::animation::script_child::position::Binding,
+    ) -> Result<crate::animation::script_child::position::Body> {
+        crate::animation::script_child::sample::ClipSource::body(&mut self.clips, file, binding)
+    }
+    fn animation(
+        &mut self,
+        file: u32,
+        binding: crate::animation::script_child::position::Binding,
+    ) -> Result<crate::animation::script_child::sample::AnimationFacts> {
+        self.clips.animation(file, binding)
+    }
+    fn payload(
+        &mut self,
+        file: u32,
+        binding: crate::animation::script_child::position::Binding,
+    ) -> Result<&[u8]> {
+        self.clips.payload(file, binding)
+    }
+    fn skin(
+        &mut self,
+        pair: crate::animation::script_child::sample::SkinPair,
+    ) -> Result<
+        crate::animation::scratch::evaluation::Read<
+            Option<crate::animation::script_child::sample::SkinVectors>,
+        >,
+    > {
+        self.clips.skin(pair)
+    }
+}
+/// A temporary of `fp` whose head script is made resident (authored records
+/// keyed `keys`) BEFORE its bind evaluation, which therefore really samples.
+pub(crate) fn bind_resident(
+    fp: &Animator,
+    registry: &mut Registry,
+    keys: &[u32],
+    context: &mut scratch::Context,
+    arena: &mut scratch::Arena,
+    source: &mut Resident,
+    cache: &mut crate::animation::frame::cache::Cache,
+) -> Pending {
+    let mut pending = Pending::begin(fp, registry, 0x8400_0007).unwrap();
+    pending
+        .bind_skeleton(input(&bones()), SkeletonBudget::default())
+        .unwrap();
+    pending.initialize_factory(&mut NullBody).unwrap();
+    pending.finish_factory().unwrap();
+    pending.forward_zero(&mut NullBody).unwrap();
+    let head = pending.head.expect("resident head");
+    crate::mission::player::components::animator::fixtures::make_script_resident(
+        &mut pending.animator,
+        head,
+        keys,
+        0x8300_0019,
+    );
+    pending
+        .evaluate_bind_zero_time(context, arena, source, cache)
+        .unwrap();
+    pending
 }

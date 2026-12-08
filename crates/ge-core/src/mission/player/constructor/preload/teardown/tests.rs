@@ -3,7 +3,8 @@ use crate::mission::player::{
     components::{
         Registry,
         temporary::fixtures::{
-            Skin, bind_from, receiver, store_animator_word, store_head_word, store_script_word,
+            Skin, bind_from, cache, receiver, store_animator_word, store_head_word,
+            store_script_word,
         },
     },
     constructor::preload::{
@@ -266,6 +267,7 @@ fn six_calls_complete_in_source_order_and_only_exhaustion_clears_the_flag() {
             &mut context,
             &mut arena,
             &mut Skin::resident(),
+            &mut cache(),
         )
         .unwrap();
         let mut outputs = BoneOutputs::begin(call, &post, &temporary).unwrap();

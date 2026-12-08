@@ -2,6 +2,7 @@
 use super::{closed, count, hash, word};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
+mod sample;
 
 pub(super) fn validate(v: &Value, temporary: &Value) -> Result<()> {
     validate_scope(v, temporary, false)
@@ -35,6 +36,7 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
             "slots",
             "prepares",
             "guards",
+            "samples",
             "node_visits",
             "nonempty_layers",
             "successful_samples",
@@ -42,6 +44,8 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
             "commit_register",
             "blended_layers",
             "committed",
+            "commit_temporary_identity",
+            "commit_bones",
             "state_sha256",
         ],
     )?;
@@ -80,11 +84,8 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
         count(v, k)?;
     }
     ensure!(
-        word(&v["commit_register"])
-            && v["successful_samples"] == 0
-            && v["blended_layers"] == 0
-            && v["committed"] == false,
-        "unsupported sampling/blend/commit claimed"
+        word(&v["commit_register"]) && v["blended_layers"] == 0,
+        "unsupported blend/commit register claimed"
     );
     ensure!(
         v["reserved"] == true
@@ -99,6 +100,16 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
         .as_array()
         .context("evaluation preparations absent")?;
     let guards = v["guards"].as_array().context("evaluation guards absent")?;
+    let samples = v["samples"]
+        .as_array()
+        .context("evaluation sampler traces absent")?;
+    ensure!(
+        samples.len() <= 4096,
+        "sampler count exceeds node walk limit"
+    );
+    for s in samples {
+        sample::validate(s, v, temporary)?;
+    }
     ensure!(
         slots.len() <= 1 && prepares.len() <= 1 && guards.len() <= 4096,
         "temporary evaluation limits exceeded"
@@ -124,7 +135,7 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
                 && (s["weight_bits"].is_null() || word(&s["weight_bits"]))
                 && s["prepared"].is_boolean()
                 && s["masks_cleared"].is_boolean()
-                && s["successes"] == 0
+                && s["successes"].as_u64().is_some()
                 && (s["flags_after"].is_null() || word(&s["flags_after"])),
             "evaluation slot malformed"
         );
@@ -149,16 +160,50 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
         for n in nodes {
             closed(n, &["node", "result"])?;
             ensure!(
-                count(n, "node")? > 0 && n["result"] == 0 && n["node"] == s["tail"],
+                count(n, "node")? > 0
+                    && n["result"].as_u64().is_some_and(|b| b <= 1)
+                    && n["node"] == s["tail"]
+                    && (guards.iter().any(|g| g["node"] == n["node"]
+                        && g["result"] == n["result"]
+                        && !g["result"].is_null())
+                        || samples.iter().any(|sample| sample["node"] == n["node"]
+                            && sample["result"] == n["result"]
+                            && !sample["result"].is_null())),
                 "node return differs from real sole tail"
             );
         }
         visits += nodes.len();
+        ensure!(
+            count(s, "successes")? == nodes.iter().filter(|n| n["result"] != 0).count() as u64,
+            "slot success count differs from actual node returns"
+        );
     }
     ensure!(
         count(v, "node_visits")? == visits as u64,
         "evaluation node count fabricated"
     );
+    let successes = slots
+        .iter()
+        .try_fold(0u64, |total, s| count(s, "successes").map(|n| total + n))?;
+    ensure!(
+        count(v, "successful_samples")? == successes,
+        "evaluation sample count differs from slots"
+    );
+    if v["committed"] == true {
+        ensure!(
+            v["commit_temporary_identity"] == temporary["identity"]
+                && v["commit_bones"] == temporary["bones"]
+                && temporary["skeleton_backlink_bound"] == true
+                && count(v, "commit_register")? & 0x4000 != 0
+                && samples.iter().any(|s| s["result"] == 1),
+            "commit did not reach this temporary's sampled skeleton"
+        );
+    } else {
+        ensure!(
+            v["commit_temporary_identity"].is_null() && v["commit_bones"].is_null(),
+            "uncommitted evaluation invents target receipt"
+        );
+    }
     for p in prepares {
         closed(
             p,
@@ -252,6 +297,7 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
         ensure!(
             prepares.is_empty()
                 && guards.is_empty()
+                && samples.is_empty()
                 && v["node_visits"] == 0
                 && v["nonempty_layers"] == 0
                 && v["advanced_context"] == false,
@@ -282,6 +328,14 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
     }
     if v["stage"] == "returned" {
         ensure!(
+            if count(v, "successful_samples")? > 0 {
+                v["committed"] == true && v["commit_register"] == 0x4000
+            } else {
+                v["committed"] == false && v["commit_register"] == 0
+            },
+            "returned evaluation sample and own-skeleton commit disagree"
+        );
+        ensure!(
             v["pending_boundary"].is_null()
                 && v["released"] == true
                 && v["lease_live"] == false
@@ -289,7 +343,7 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
                 && v["nonempty_layers"] == 1
                 && v["node_visits"] == 1
                 && v["advanced_context"] == true
-                && v["commit_register"] == 0
+                && (count(v, "commit_register")? & 0x4000 == 0 || v["committed"] == true)
                 && v["cursor_after"] == v["reservation_start"]
                 && v["live_after"] == 0,
             "evaluation return lacks matching release or source effects"
@@ -298,8 +352,10 @@ fn validate_scope(v: &Value, temporary: &Value, caller: bool) -> Result<()> {
             prepares.len() == 1
                 && !prepares[0]["returned"].is_null()
                 && slots.len() == 1
-                && slots[0]["flags_after"] == 0
-                && guards.iter().filter(|g| g["result"] == 0).count() == visits,
+                && slots[0]["flags_after"] == v["commit_register"]
+                && guards.iter().filter(|g| !g["result"].is_null()).count()
+                    + samples.iter().filter(|s| !s["result"].is_null()).count()
+                    == visits,
             "evaluation return omitted actual prepare/node/layer effects"
         );
     } else {

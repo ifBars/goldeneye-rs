@@ -29,6 +29,9 @@ struct State {
     player: player::Persistent,
     animation_context: ge_core::animation::scratch::Context,
     animation_scratch: ge_core::animation::scratch::Arena,
+    // This controller retains one immutable image/resource namespace. Cached
+    // decodes do not prove residency and do not own evaluation reservations.
+    animation_frame_cache: ge_core::animation::frame::cache::Cache,
     animation_pending_evaluation: Option<animation::evaluation::PendingScope>,
     animation_preload_scalar:
         ge_core::mission::player::constructor::preload::post_bind::ProcessScalar,
@@ -81,6 +84,8 @@ impl Shared {
                 loader: loader::Persistent::new(),
                 player: player::Persistent::from_constructor(),
                 animation_context: ge_core::animation::scratch::Context::default(),
+                animation_frame_cache: ge_core::animation::frame::cache::Cache::from_constructor(1, 64)
+                    .expect("nonzero bounded animation frame cache owner"),
                 animation_pending_evaluation: None,
                 animation_preload_scalar: ge_core::mission::player::constructor::preload::post_bind::ProcessScalar::from_startup(1)
                     .expect("nonzero process preload scalar owner"),

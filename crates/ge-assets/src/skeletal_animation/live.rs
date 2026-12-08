@@ -1,7 +1,9 @@
 //! Metadata and reached scalar fields only. Cached payload bytes do not grant
 //! logical residency, and compressed/channel data is never preflighted here.
 use super::*;
+mod facts;
 mod mask;
+pub use facts::AnimationLayout;
 pub use mask::BoneMask;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LiveBinding {
@@ -11,6 +13,9 @@ pub struct LiveBinding {
 pub struct LiveBody<'a> {
     data: &'a [u8],
     address: usize,
+    /// Directory descriptor of the same resident animation (word +0x1c skin
+    /// reference, payload span). Zero only for hand-built mask fixtures.
+    descriptor: usize,
 }
 pub enum BodyState<'a> {
     Absent,
@@ -67,6 +72,7 @@ impl Edb {
         Ok(BodyState::Resident(LiveBody {
             data: base,
             address,
+            descriptor: at,
         }))
     }
     fn live_animation_directory(&self) -> Result<(&[u8], &Table)> {

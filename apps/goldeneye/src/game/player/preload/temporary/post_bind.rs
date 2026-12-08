@@ -5,7 +5,12 @@ use crate::game::{world::post_trigger_resources::FileBinding, world_hooks::Attem
 use anyhow::{Context, Result};
 use ge_core::mission::player::constructor::preload::post_bind::{PostBind, Stage};
 
-pub(super) fn advance(owned: &mut Owned, skin: &FileBinding, hook: &Attempt) -> Result<()> {
+pub(super) fn advance(
+    owned: &mut Owned,
+    component: &FileBinding,
+    skin: &FileBinding,
+    hook: &Attempt,
+) -> Result<()> {
     hook.ensure_current()?;
     let temporary = owned
         .temporary
@@ -25,5 +30,9 @@ pub(super) fn advance(owned: &mut Owned, skin: &FileBinding, hook: &Attempt) -> 
     if post.stage() == Stage::AwaitingBoneOutputs {
         return Ok(()); // no invented outputs, teardown or caller completion
     }
-    hook.advance_preload_post_bind(post, temporary, &mut skin.evaluation_skin())
+    hook.advance_preload_post_bind(
+        post,
+        temporary,
+        &mut component.temporary_sampling_source(skin),
+    )
 }

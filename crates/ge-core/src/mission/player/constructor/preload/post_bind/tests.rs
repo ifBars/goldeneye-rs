@@ -5,7 +5,7 @@ use crate::{
         Registry,
         temporary::{
             SkinLookup,
-            fixtures::{Skin, bind_returned},
+            fixtures::{Resident, Skin, bind_resident, bind_returned, cache, receiver},
         },
     },
 };
@@ -55,6 +55,7 @@ impl Fixture {
             &mut self.context,
             &mut self.arena,
             skin,
+            &mut cache(),
         )
     }
     fn first_words(&self) -> Vec<u32> {
@@ -275,9 +276,133 @@ fn begin_and_resume_require_this_calls_actual_returned_temporary() {
             &mut f.context,
             &mut f.arena,
             &mut Skin::resident(),
+            &mut cache(),
         )
         .is_err()
     );
     assert_eq!(post.stage(), Stage::AwaitingHead);
     assert_eq!(f.scalar.reads(), 0);
+}
+
+#[test]
+fn resident_temporary_samples_in_bind_and_post_bind_then_outputs_copy_sampled_locals() {
+    use crate::mission::player::constructor::{
+        PoseRegion,
+        preload::{
+            Mapping,
+            bone_outputs::{
+                BoneOutputs,
+                tests::{HASHES, Tags, shared},
+            },
+        },
+    };
+    let mut registry = Registry::from_constructor(16);
+    let mut context = scratch::Context::default();
+    let mut arena = scratch::Arena::from_constructor(21).unwrap();
+    let mut frames = cache();
+    let fp = receiver(&mut registry);
+    let mut source = Resident::new(2, 0.25);
+    let mut temporary = bind_resident(
+        &fp,
+        &mut registry,
+        &[0, 0x3f00_0000],
+        &mut context,
+        &mut arena,
+        &mut source,
+        &mut frames,
+    );
+    // The bind evaluation really sampled record 0 and committed the temporary.
+    assert_eq!(temporary.bind_return(), Some(1));
+    let first = temporary.evaluation().unwrap();
+    assert!(first.committed());
+    assert_eq!(first.committed_bones(), Some(1));
+    assert_eq!(first.successful_samples(), 1);
+    let bind_sample = temporary.samples()[0].trace().clone();
+    assert_eq!(bind_sample.selected_index, Some(0));
+    assert_eq!(temporary.samples()[0].returned(), Some(1));
+    let sampled = |t: &temporary::Pending| {
+        let bone = &t.animator().skeleton().unwrap().skeleton().bones()[0];
+        (bone.local_translation_bits(), bone.local_quaternion_bits())
+    };
+    let quarter = 0.25f32.to_bits();
+    assert_eq!(
+        sampled(&temporary).0,
+        [0.75f32.to_bits(), quarter, quarter, 0x3f80_0000]
+    );
+    let mut first_words = Vec::new();
+    first.visit_state_words(|w| first_words.push(w));
+    // Caller suffix: 0.5 through the pointee, deferred +80, second evaluation.
+    let mut call = Call::begin(Request {
+        player: fp.player(),
+        receiver: fp.identity(),
+        ordinal: 0,
+        source_ordinal: 0,
+        weapon: 0x55,
+        alternate: false,
+        variant: 0,
+    })
+    .unwrap();
+    call.extraction_returned = true;
+    call.reference = Some(0x8400_0007);
+    call.stage = CallStage::AwaitingTemporary;
+    let mut post = PostBind::begin(&call, &temporary).unwrap();
+    let mut scalar = ProcessScalar::from_startup(3).unwrap();
+    post.advance(
+        &mut temporary,
+        &mut scalar,
+        &mut context,
+        &mut arena,
+        &mut source,
+        &mut frames,
+    )
+    .unwrap();
+    assert_eq!(post.stage(), Stage::AwaitingBoneOutputs);
+    assert_eq!(post.assignment(), Some(PhaseAssignment::Deferred));
+    let header = temporary.factory_header().unwrap();
+    assert!(header.phase_bits().is_err());
+    // Coordinate 0.5 selected record 1 (same animation): its own cache write,
+    // and the frame cache served the identical raw frame.
+    let second = post.evaluation().unwrap();
+    assert!(second.committed());
+    let trace = post.samples()[0].trace();
+    assert_eq!(trace.selected_index, Some(1));
+    assert!(trace.record_cache_written);
+    assert_eq!(trace.cache_hit, Some(true));
+    assert_eq!(header.clip_word(1, 8), Some(5));
+    // The bind's history is unchanged by the post-bind sample.
+    let mut words = Vec::new();
+    temporary
+        .evaluation()
+        .unwrap()
+        .visit_state_words(|w| words.push(w));
+    assert_eq!(words, first_words);
+    assert_eq!(temporary.samples()[0].trace(), &bind_sample);
+    // Six-bone outputs copy the actual sampled locals.
+    let (mut shared, lease) = shared();
+    shared.clear_preload_entry_key(lease, 0).unwrap();
+    call.entry_index = Some(0);
+    call.mapping = Some(Mapping {
+        output: 0x0900_0123,
+        accepted: true,
+    });
+    let mut outputs = BoneOutputs::begin(&call, &post, &temporary).unwrap();
+    outputs
+        .advance(lease, &mut shared, &temporary, &mut Tags::found(HASHES))
+        .unwrap();
+    let (translation, rotation) = sampled(&temporary);
+    let lane = |region, lane| {
+        shared
+            .preload_entry_pose_word(lease, 0, region, 0, lane)
+            .unwrap()
+    };
+    assert_eq!(
+        [0, 1, 2, 3].map(|l| lane(PoseRegion::Translation, l)),
+        translation.map(Some)
+    );
+    assert_eq!(
+        [0, 1, 2, 3].map(|l| lane(PoseRegion::Rotation, l)),
+        rotation.map(Some)
+    );
+    assert_ne!(translation, [0, 0, 0, 0x3f80_0000]);
+    assert_eq!((arena.live_reservations(), context.holder()), (0, None));
 }

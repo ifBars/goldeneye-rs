@@ -125,9 +125,12 @@ pub(super) fn initialize(
         if temporary.stage()
             == ge_core::mission::player::components::temporary::Stage::AwaitingEvaluation
         {
-            hook.finish_preload_bind(temporary, &mut skin_source.evaluation_skin())?;
+            hook.finish_preload_bind(
+                temporary,
+                &mut source.temporary_sampling_source(skin_source),
+            )?;
         }
     }
     hook.ensure_current()?;
-    post_bind::advance(owned, skin_source, hook)
+    post_bind::advance(owned, source, skin_source, hook)
 }

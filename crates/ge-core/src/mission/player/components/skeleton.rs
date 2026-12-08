@@ -124,6 +124,20 @@ impl SkeletonRuntime {
         self.secondary = Some(binding);
         self.flags_0f |= 8;
     }
+    /// 80336f00 into this runtime: no LOD object, no linked runtime and no
+    /// auxiliary words exist by construction, so every bone is copied in
+    /// storage order and runtime bytes +10/+0e are cleared.
+    pub(super) fn commit_scratch(
+        &mut self,
+        scratch: &crate::animation::composition::Scratch,
+    ) -> Result<bool> {
+        let bones = self.skeleton.bones().len();
+        ensure!(
+            self.auxiliary.is_empty() && scratch.locals().len() == bones,
+            "unsupported skeletal commit auxiliary words or bone count"
+        );
+        scratch.commit(&mut self.skeleton, None, bones)
+    }
     pub fn primary(&self) -> ResourceBinding {
         self.primary
     }

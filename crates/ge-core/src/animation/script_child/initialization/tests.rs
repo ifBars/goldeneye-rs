@@ -115,6 +115,18 @@ pub(in super::super) fn fixture() -> (Store, NodeId) {
         .unwrap();
     (store, id)
 }
+/// Makes `len` bytes of one heap clip record unwritten (test-only state).
+pub(in super::super) fn forget_clip_bytes(
+    header: &mut Header,
+    index: usize,
+    at: usize,
+    len: usize,
+) {
+    let Some(Storage::Heap(records)) = header.clips.as_mut() else {
+        panic!("authored heap clip records")
+    };
+    records[index].bytes[at..at + len].fill(None);
+}
 pub(in super::super) fn inputs() -> Inputs {
     Inputs {
         component_speed_bits: 1f32.to_bits(),

@@ -1,6 +1,64 @@
 use crate::game::world_hooks::Shared;
 
 #[test]
+fn controller_frame_cache_survives_attempt_reentry_without_a_live_scope() {
+    use ge_core::animation::frame::{Budget, Layout, cache::Key};
+
+    let shared = Shared::from_constructor();
+    let first = shared.begin(1).unwrap();
+    let key = Key {
+        owner: 1,
+        file: 7,
+        animation: 9,
+        directory_index: 0,
+        generation: 2,
+    };
+    let layout = Layout {
+        frame_count: 1,
+        rotation_count: 1,
+        translation_mask: [0; 4],
+        auxiliary_count: 0,
+    };
+    let budget = Budget {
+        scalar_records: 3,
+        keys: 16,
+        coefficients: 16,
+    };
+    // Authored one-bone constant frame; no original payload or fallback pose.
+    let mut payload = vec![0, 5];
+    for _ in 0..3 {
+        payload.extend_from_slice(&[0, 1, 0, 3, 0, 1]);
+    }
+    payload.extend_from_slice(&[0; 12]);
+    {
+        let mut state = shared.0.state.lock().unwrap();
+        assert!(
+            !state
+                .animation_frame_cache
+                .frame(key, layout, 0, [0; 4], &payload, budget)
+                .unwrap()
+                .1
+        );
+        assert_eq!(state.animation_frame_cache.decodes(), 1);
+    }
+    shared.invalidate();
+    assert!(first.ensure_current().is_err());
+    let retry = shared.begin(2).unwrap();
+    retry.ensure_current().unwrap();
+    let mut state = shared.0.state.lock().unwrap();
+    assert!(
+        state
+            .animation_frame_cache
+            .frame(key, layout, 0, [0; 4], &payload, budget)
+            .unwrap()
+            .1
+    );
+    assert_eq!(state.animation_frame_cache.decodes(), 1);
+    assert_eq!(state.animation_frame_cache.hits(), 1);
+    assert_eq!(state.animation_scratch.live_reservations(), 0);
+}
+
+#[test]
 fn process_scalar_owner_and_unknown_current_survive_retry_without_boot_fallback() {
     let shared = Shared::from_constructor();
     let first = shared.begin(1).unwrap();

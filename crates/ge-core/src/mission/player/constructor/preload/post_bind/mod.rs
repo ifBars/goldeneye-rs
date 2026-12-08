@@ -16,7 +16,7 @@ use crate::{
     },
     mission::player::components::{
         Identity,
-        temporary::{self, PostBindHead, SkinSource, prepare::Prepare},
+        temporary::{self, PostBindHead, SamplingSource, Traces, prepare::Prepare},
     },
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -73,8 +73,7 @@ pub struct PostBind {
     phase: Option<OrderedUpperClamp>,
     assignment: Option<PhaseAssignment>,
     evaluation: Option<Evaluation>,
-    prepares: Vec<Prepare>,
-    guards: Vec<script_child::evaluation::Trace>,
+    traces: Traces,
 }
 impl PostBind {
     /// Binds to the call whose extraction actually returned and whose
@@ -103,8 +102,7 @@ impl PostBind {
             phase: None,
             assignment: None,
             evaluation: None,
-            prepares: Vec::new(),
-            guards: Vec::new(),
+            traces: Traces::default(),
         })
     }
     /// Advances in source order until a typed pause, failure or the six-bone
@@ -115,7 +113,8 @@ impl PostBind {
         scalar: &mut ProcessScalar,
         context: &mut scratch::Context,
         arena: &mut scratch::Arena,
-        skin: &mut impl SkinSource,
+        skin: &mut impl SamplingSource,
+        cache: &mut crate::animation::frame::cache::Cache,
     ) -> Result<()> {
         match self.stage() {
             Stage::Failed => bail!("post-bind suffix failure is latched"),
@@ -130,7 +129,7 @@ impl PostBind {
             "post-bind suffix resumed with another temporary"
         );
         loop {
-            match self.step(temporary, scalar, context, arena, skin) {
+            match self.step(temporary, scalar, context, arena, skin, cache) {
                 Ok(true) => {}
                 Ok(false) => return Ok(()),
                 Err(error) => {
@@ -151,7 +150,8 @@ impl PostBind {
         scalar: &mut ProcessScalar,
         context: &mut scratch::Context,
         arena: &mut scratch::Arena,
-        skin: &mut impl SkinSource,
+        skin: &mut impl SamplingSource,
+        cache: &mut crate::animation::frame::cache::Cache,
     ) -> Result<bool> {
         match self.stage {
             Stage::AwaitingHead => {
@@ -199,8 +199,8 @@ impl PostBind {
                         context,
                         arena,
                         skin,
-                        &mut self.prepares,
-                        &mut self.guards,
+                        cache,
+                        &mut self.traces,
                     )?);
                 }
                 let evaluation = self.evaluation.as_mut().expect("retained evaluation");
@@ -209,8 +209,8 @@ impl PostBind {
                     context,
                     arena,
                     skin,
-                    &mut self.prepares,
-                    &mut self.guards,
+                    cache,
+                    &mut self.traces,
                 )? {
                     Progress::Returned => self.stage = Stage::AwaitingBoneOutputs,
                     Progress::Pending(_) => return Ok(false),
@@ -259,7 +259,10 @@ impl PostBind {
             Stage::AwaitingParameter => Some(Dependency::ParameterPointer),
             Stage::Evaluating => {
                 use temporary::Dependency as T;
-                match temporary::evaluation_dependency(self.evaluation.as_ref()?, &self.prepares)? {
+                match temporary::evaluation_dependency(
+                    self.evaluation.as_ref()?,
+                    &self.traces.prepares,
+                )? {
                     T::EvaluationSkin => Some(Dependency::EvaluationSkin),
                     T::EvaluationAuxiliary => Some(Dependency::EvaluationAuxiliary),
                     T::EvaluationSampling => Some(Dependency::EvaluationSampling),
@@ -298,10 +301,14 @@ impl PostBind {
         self.evaluation.as_ref()
     }
     pub fn skin_prepares(&self) -> &[Prepare] {
-        &self.prepares
+        &self.traces.prepares
+    }
+    /// The second evaluation's sampler cursors (bounded, lane-free traces).
+    pub fn samples(&self) -> &[script_child::sample::Cursor] {
+        &self.traces.samples
     }
     pub fn node_guards(&self) -> &[script_child::evaluation::Trace] {
-        &self.guards
+        &self.traces.guards
     }
 }
 

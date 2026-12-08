@@ -3919,7 +3919,7 @@ function withReturnedNonemptyEvaluation(report) {
       slots:[{slot:0,weight_bits:0x3f800000,branch:'nonempty',tail:8,prepared:true,masks_cleared:true,nodes:[{node:8,result:0}],successes:0,flags_after:0}],
       prepares:[{file:t.skin_file,reference:t.skin_reference,generation:0,descriptor_bound:true,body_resident:true,auxiliary_words:0,lookups:1,body_reads:1,returned:'AuxiliaryZero',pause:null}],
       guards:[{node:8,pointer:'constructor_inline',record:null,clip_reference:0xffffffff,animator_reference_read:false,animator_reference:null,result:0,pending_boundary:null}],
-      node_visits:1,nonempty_layers:1,successful_samples:0,advanced_context:true,commit_register:0,blended_layers:0,committed:false,state_sha256:'9'.repeat(64)};
+      node_visits:1,nonempty_layers:1,successful_samples:0,advanced_context:true,commit_register:0,blended_layers:0,committed:false,samples:[],commit_temporary_identity:null,commit_bones:null,state_sha256:'9'.repeat(64)};
     c.preload.pending_dependency='preload_temporary_post_bind';c.pending_dependency='preload_temporary_post_bind';p.pending_dependency=c.pending_dependency;
   });
 }
@@ -3972,6 +3972,37 @@ function withPostBindCaller(report) {
     c.preload.pending_dependency='preload_temporary_bone_outputs';c.pending_dependency='preload_temporary_bone_outputs';p.pending_dependency=c.pending_dependency;
   });
 }
+function withSampledTemporary(report) {
+  withReturnedNonemptyEvaluation(report);
+  return forPlayerComponents(report,c=>{
+    const p=c.preload,t=p.temporary,e=t.evaluation;
+    p.script_publication=null;
+    Object.assign(t.script,{stage:'ReturnedInitialized',body_bound:true,phase_zero:{...tpPhaseZeroFixture(),stage:'initialized',frame_range:30,setup_returned:true,flags_applied:true,position:tpPositionFixture()},clips:[{file:t.component_file,reference:0x83000001,cache_generation:0,start_raw:0,end_raw:30,blend_bits:0}]});
+    Object.assign(t.forward,{body_bound:true,duration_raw:30,fps_bits:0x41f00000,result_bits:0});
+    e.guards=[{node:8,pointer:'record',record:0,clip_reference:0x83000001,animator_reference_read:true,animator_reference:t.reference,result:null,pending_boundary:'Sampling'}];
+    e.samples=[{scope:e.ordinal,node:8,slot:0,stage:'returned',pending_boundary:null,result:1,selected_index:0,fraction_bits:0,key_reads:1,record_cache_written:true,generation:0,animation:[t.component_file,0x83000001],frame:0,format_flags:0,bone_mask:[3,0,0,0],cache_hit:false,decode_work:[2,1,3],rotations:2,unverified_rotations:1,animation_translations:1,fallback_translations:1,root_y_scale_bits:0x3f800000,locals_digest:'0123456789abcdef',state_sha256:'6'.repeat(64)}];
+    Object.assign(e,{successful_samples:1,commit_register:0x4000,committed:true,commit_temporary_identity:t.identity,commit_bones:t.bones});
+    Object.assign(e.slots[0],{nodes:[{node:8,result:1}],successes:1,flags_after:0x4000});
+  });
+}
+test('sampler receipts show real own-skeleton commit and unverified precision',async()=>{
+  const report=withSampledTemporary(withPlayerPrelude(gameSessionFixture()));
+  await inspect(embed(report),d=>{
+    const text=d.querySelector('#game-session-summary').textContent;
+    assert.doesNotMatch(text,/has not been recorded completely|undefined/);
+    assert.match(text,/1 samples, committed 2 bones to its own temporary skeleton/);
+    assert.match(text,/frame 0, format 0, fresh decode, 2 rotations \(1 HostSqrtUnverified\)/);
+    assert.match(text,/Precision labels do not establish original-game parity/);
+    assert.match(text,/Player and camera remain incomplete/);
+  });
+});
+test('sampling rejects wrong scope target clip precision and fabricated consumer return',async()=>{
+  for(const change of [e=>{e.samples[0].scope++;},e=>{e.samples[0].animation[1]++;},e=>{e.samples[0].unverified_rotations=3;},e=>{e.samples[0].locals_digest=null;},e=>{e.samples[0].result=0;},e=>{e.commit_temporary_identity++;},e=>{e.commit_bones=1;},e=>{e.committed=false;}]) {
+    const report=withSampledTemporary(withPlayerPrelude(gameSessionFixture()));
+    change(report.menu.details.game_session.cancel_reentry.window.game_session.active.world_initialization.player_initialization.component_initialization.preload.temporary.evaluation);
+    await inspect(embed(report),d=>assert.match(d.querySelector('#game-session-summary').textContent,/has not been recorded completely/));
+  }
+});
 function withPreloadOutputs(report) {
   withPostBindCaller(report);
   return forPlayerComponents(report,(c,player)=>{

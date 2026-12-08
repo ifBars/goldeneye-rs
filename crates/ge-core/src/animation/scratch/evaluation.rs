@@ -5,11 +5,13 @@
 //! completed store, lookup or node invocation. Cancellation is explicit and may
 //! come from a cloned lease after the owning Pending has been abandoned.
 mod lease;
+mod node;
 mod trace;
 use super::{Arena, Context, Refresh, refresh::REFRESH_BYTES, wide};
-use crate::animation::layers::NodeId;
+use crate::animation::{composition, layers::NodeId};
 use anyhow::{Context as _, Result, bail, ensure};
 pub use lease::CancellationLease;
+pub use node::NodeContext;
 pub use trace::{Boundary, Branch, Progress, Slot, Stage};
 
 /// Source single-precision epsilon; slots skip only on ordered less-than.
@@ -45,9 +47,20 @@ pub trait Layers {
     fn tail(&mut self, slot: u8) -> Result<Read<Tail>>;
     /// Skeleton sample preparation with the caller's copyDefaults 0.
     fn prepare(&mut self, slot: u8) -> Result<Step<()>>;
-    /// Node virtual +2c; returns the raw byte the caller sign-extends.
-    fn invoke(&mut self, node: NodeId, slot: u8, successes: u32) -> Result<Step<u8>>;
+    /// Node virtual +2c; returns the raw byte the caller sign-extends. Source
+    /// effects (scratch locals, written masks, shared flags) are applied
+    /// through `cx` at their source points, so a later Pending/Err keeps them.
+    fn invoke(
+        &mut self,
+        node: NodeId,
+        slot: u8,
+        successes: u32,
+        cx: &mut NodeContext<'_>,
+    ) -> Result<Step<u8>>;
     fn previous(&mut self, node: NodeId) -> Result<Read<Option<NodeId>>>;
+    /// 80336f00 into the animator's own skeleton, reached only when the
+    /// accumulated commit flag is set.
+    fn commit(&mut self, scratch: &composition::Scratch) -> Result<Step<()>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +93,10 @@ pub struct Evaluation {
     advanced_context: bool,
     commit_register: u32,
     released: bool,
+    committed: bool,
+    committed_bones: Option<usize>,
+    /// Payload of this scope's reserved region; created at the first sample.
+    pose: Option<composition::Scratch>,
     cursor_after: Option<usize>,
     live_after: Option<usize>,
 }
@@ -105,6 +122,9 @@ impl Evaluation {
             advanced_context: false,
             commit_register: 0,
             released: false,
+            committed: false,
+            committed_bones: None,
+            pose: None,
             cursor_after: None,
             live_after: None,
         };
@@ -141,6 +161,7 @@ impl Evaluation {
         if self.lease_aborted()? {
             // A reaped stale attempt never resumes and never releases again.
             self.stage = Stage::Aborted;
+            self.pose = None;
             bail!("animation evaluation scope was cancelled");
         }
         ensure!(
@@ -148,14 +169,16 @@ impl Evaluation {
             "animation evaluation is not resumable"
         );
         ensure!(
-            arena.owner == self.owner
-                && (self.released
-                    || self
-                        .scope
-                        .as_ref()
-                        .is_none_or(|scope| { context.holder == Some(scope.lease.ordinal()) })),
+            arena.owner == self.owner,
             "animation evaluation resumed with a different shared owner"
         );
+        if !self.released
+            && let Some(scope) = &self.scope
+        {
+            // Physical Arena/Context instance identity and live holder are
+            // checked BEFORE any context mutation (mask/flag clears, nodes).
+            scope.lease.ensure_owner(context, arena)?;
+        }
         self.stage = Stage::Running;
         let result = self.run(context, arena, layers);
         self.stage = match &result {
@@ -181,6 +204,8 @@ impl Evaluation {
                 self.live_after = Some(arena.live_reservations());
             }
         }
+        // The scope payload never outlives its reservation.
+        self.pose = None;
         self.stage = Stage::Aborted;
         Ok(())
     }
@@ -249,7 +274,13 @@ impl Evaluation {
                         self.node_visits < self.node_budget,
                         "animation node walk budget exhausted"
                     );
-                    let Step::Done(byte) = layers.invoke(node, slot, successes)? else {
+                    let scope = self
+                        .scope
+                        .as_ref()
+                        .context("node outside a reserved scope")?;
+                    scope.lease.ensure_owner(context, arena)?;
+                    let mut cx = NodeContext::new(context, &mut self.pose, scope.lease.ordinal());
+                    let Step::Done(byte) = layers.invoke(node, slot, successes, &mut cx)? else {
                         return Ok(Progress::Pending(Boundary::Node));
                     };
                     self.node_visits += 1;
@@ -282,8 +313,20 @@ impl Evaluation {
                 Cursor::Commit => {
                     // The source tests its register copy of the last stored
                     // flags (0 when no clear was reached), not a fresh read.
-                    if self.commit_register & COMMIT != 0 {
-                        return Ok(Progress::Pending(Boundary::Commit));
+                    if self.commit_register & COMMIT != 0 && !self.committed {
+                        let pose = self
+                            .pose
+                            .as_ref()
+                            .context("accumulated commit without a sampled scope scratch")?;
+                        ensure!(
+                            pose.flags_raw() & COMMIT != 0,
+                            "scope scratch commit flag differs from the shared flags"
+                        );
+                        if layers.commit(pose)? == Step::Pending {
+                            return Ok(Progress::Pending(Boundary::Commit));
+                        }
+                        self.committed = true;
+                        self.committed_bones = Some(pose.locals().len());
                     }
                     self.release(context, arena)?;
                     self.cursor = Cursor::Done;
@@ -300,6 +343,10 @@ impl Evaluation {
     fn clear_current_layer(&mut self, context: &mut Context) -> Result<()> {
         let flags = context.flags.context("shared animation flags unknown")? & !CURRENT_LAYER;
         context.flags = Some(flags);
+        if let Some(pose) = self.pose.as_mut() {
+            // Mirror of the shared current-layer clear on the scope scratch.
+            pose.finish_layer();
+        }
         self.commit_register = flags;
         self.current()?.flags_after = Some(flags);
         if self.nonempty_layers != 0 {
@@ -313,6 +360,7 @@ impl Evaluation {
             scope.lease.consume(context, arena)?;
         }
         self.released = true;
+        self.pose = None;
         self.cursor_after = Some(arena.cursor());
         self.live_after = Some(arena.live_reservations());
         Ok(())
@@ -369,12 +417,21 @@ impl Evaluation {
     pub fn commit_register(&self) -> u32 {
         self.commit_register
     }
-    /// No blend or skeletal commit is implemented; reaching either pauses.
+    /// Inter-layer blending is not implemented; reaching it pauses.
     pub fn blended_layers(&self) -> u32 {
         0
     }
+    /// The skeletal commit actually ran into the animator's own skeleton.
     pub fn committed(&self) -> bool {
-        false
+        self.committed
+    }
+    /// Bones copied by the actual commit into the animator's own skeleton.
+    pub fn committed_bones(&self) -> Option<usize> {
+        self.committed_bones
+    }
+    /// The live scope scratch (released scopes no longer hold one).
+    pub fn pose(&self) -> Option<&composition::Scratch> {
+        self.pose.as_ref()
     }
     pub fn cursor_after(&self) -> Option<usize> {
         self.cursor_after
@@ -410,6 +467,15 @@ impl Evaluation {
         emit(self.nonempty_layers);
         emit(u32::from(self.advanced_context));
         emit(self.commit_register);
+        emit(u32::from(self.committed));
+        emit(u32::from(self.pose.is_some()));
+        if let Some(pose) = &self.pose {
+            for word in pose.written_mask() {
+                emit(word);
+            }
+            emit(pose.flags_raw());
+            emit(pose.successful_samples() as u32);
+        }
         emit(u32::from(self.released));
         for value in [self.cursor_after, self.live_after] {
             emit(u32::from(value.is_some()));

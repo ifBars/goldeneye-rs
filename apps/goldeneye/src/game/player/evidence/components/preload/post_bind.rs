@@ -58,7 +58,7 @@ pub(super) fn build(post: &PostBind, temporary: &Pending, process: ScalarFacts) 
         });
     Ok(Caller {
         stage:match post.stage() { ge_core::mission::player::constructor::preload::post_bind::Stage::AwaitingHead=>"awaiting_head",ge_core::mission::player::constructor::preload::post_bind::Stage::AwaitingParameter=>"awaiting_parameter",ge_core::mission::player::constructor::preload::post_bind::Stage::ReadingScalar=>"reading_scalar",ge_core::mission::player::constructor::preload::post_bind::Stage::AssigningPhase=>"assigning_phase",ge_core::mission::player::constructor::preload::post_bind::Stage::Evaluating=>"evaluating",ge_core::mission::player::constructor::preload::post_bind::Stage::AwaitingBoneOutputs=>"awaiting_bone_outputs",ge_core::mission::player::constructor::preload::post_bind::Stage::Failed=>"failed",ge_core::mission::player::constructor::preload::post_bind::Stage::Aborted=>"aborted" },pending_dependency:post.dependency().map(|d|d.as_str()),temporary_identity:post.temporary_identity().id().get(),head_reads:post.head_reads(),first_scope,head,parameter,process,capture,phase,
-        evaluation:post.evaluation().map(|trace|evaluation::from_parts(trace,post.skin_prepares(),post.node_guards())).transpose()?,
+        evaluation:post.evaluation().map(|trace|evaluation::from_parts(trace,post.skin_prepares(),post.node_guards(),post.samples(),temporary)).transpose()?,
         state_sha256,
     })
 }

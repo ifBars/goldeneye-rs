@@ -6,6 +6,7 @@ use ge_assets::{edb::Edb, resource::GameAssets, skin, target_section};
 use std::{collections::BTreeMap, sync::Arc};
 mod bone_mask;
 mod bone_outputs;
+mod clip_sampling;
 mod modes;
 mod preload;
 mod script_child;

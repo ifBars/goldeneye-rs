@@ -1,9 +1,12 @@
 //! Bridge for the bind caller's suffix on the SAME temporary animator: its
 //! actual slot0 head, the head's parameter/phase stores and a SECOND outer
-//! evaluation. Evaluation entry points borrow `&self`, so the first bind's
-//! forward, evaluation, prepares, guards and bind return stay immutable.
-use super::{Pending, Stage, evaluation::Bridge, prepare};
+//! evaluation. The second evaluation records into its own `Traces`; the first
+//! bind's forward, evaluation, prepares, guards, samples and bind return are
+//! separate fields and stay immutable while the actual owner (record caches,
+//! own skeleton) is mutated by real sampling.
+use super::{Pending, SamplingSource, Stage, Traces, evaluation::Bridge};
 use crate::animation::{
+    frame::cache::Cache,
     layers::NodeId,
     nodes::Kind,
     scratch::{
@@ -11,7 +14,6 @@ use crate::animation::{
         evaluation::{Evaluation, Progress},
     },
     script_child::{
-        self,
         phase::{OrderedUpperClamp, PhaseAssignment},
         pointee::ParameterWrite,
     },
@@ -93,33 +95,38 @@ impl Pending {
     }
     /// A NEW outer evaluation over the current list in the shared arena.
     pub fn begin_post_bind_evaluation(
-        &self,
+        &mut self,
         context: &mut scratch::Context,
         arena: &mut scratch::Arena,
-        skin: &mut impl prepare::SkinSource,
-        prepares: &mut Vec<prepare::Prepare>,
-        guards: &mut Vec<script_child::evaluation::Trace>,
+        skin: &mut impl SamplingSource,
+        cache: &mut Cache,
+        traces: &mut Traces,
     ) -> Result<Evaluation> {
         self.ensure_bind_returned()?;
         self.animator.ensure_temporary_post_bind_owner()?;
+        let budget = self.animator.script_children().len();
         let mut bridge = Bridge {
-            animator: &self.animator,
+            animator: &mut self.animator,
             head: self.head,
             skin,
-            prepares,
-            guards,
+            prepares: &mut traces.prepares,
+            guards: &mut traces.guards,
+            samples: &mut traces.samples,
+            cache,
         };
-        let budget = self.animator.script_children().len();
         Evaluation::begin(context, arena, &mut bridge, budget)
     }
+    /// Separate traces keep the first bind's history immutable; the actual
+    /// owner (record caches, own skeleton) is mutated by the real sample.
+    #[allow(clippy::too_many_arguments)]
     pub fn advance_post_bind_evaluation(
-        &self,
+        &mut self,
         evaluation: &mut Evaluation,
         context: &mut scratch::Context,
         arena: &mut scratch::Arena,
-        skin: &mut impl prepare::SkinSource,
-        prepares: &mut Vec<prepare::Prepare>,
-        guards: &mut Vec<script_child::evaluation::Trace>,
+        skin: &mut impl SamplingSource,
+        cache: &mut Cache,
+        traces: &mut Traces,
     ) -> Result<Progress> {
         self.ensure_bind_returned()?;
         let first = self
@@ -132,11 +139,13 @@ impl Pending {
             "post-bind evaluation cannot resume the first bind scope"
         );
         let mut bridge = Bridge {
-            animator: &self.animator,
+            animator: &mut self.animator,
             head: self.head,
             skin,
-            prepares,
-            guards,
+            prepares: &mut traces.prepares,
+            guards: &mut traces.guards,
+            samples: &mut traces.samples,
+            cache,
         };
         evaluation
             .advance(context, arena, &mut bridge)

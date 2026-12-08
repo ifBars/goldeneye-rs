@@ -119,7 +119,7 @@ impl Header {
         self.stage = Stage::AwaitingAnimation;
         Ok(())
     }
-    fn bind_clip_file(&mut self, index: usize, file: u32) -> Result<()> {
+    pub(in super::super) fn bind_clip_file(&mut self, index: usize, file: u32) -> Result<()> {
         ensure!(file >> 24 == 1, "clip file identity is not a file");
         match self.clips.as_mut().context("clip storage absent")? {
             Storage::Inline { file: target, .. } => {

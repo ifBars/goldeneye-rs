@@ -4,7 +4,7 @@ use anyhow::Result;
 use ge_core::{
     animation::script_child::phase::ScalarCapture,
     mission::player::{
-        components::temporary::{Pending, SkinSource},
+        components::temporary::{Pending, SamplingSource},
         constructor::preload::post_bind::PostBind,
     },
 };
@@ -24,7 +24,7 @@ impl Attempt {
         &self,
         post: &mut PostBind,
         temporary: &mut Pending,
-        skin: &mut impl SkinSource,
+        skin: &mut impl SamplingSource,
     ) -> Result<()> {
         self.ensure_current()?;
         let mut state = self
@@ -39,6 +39,7 @@ impl Attempt {
             animation_context,
             animation_scratch,
             animation_preload_scalar,
+            animation_frame_cache,
             ..
         } = &mut *state;
         let result = post.advance(
@@ -47,6 +48,7 @@ impl Attempt {
             animation_context,
             animation_scratch,
             skin,
+            animation_frame_cache,
         );
         // Retain even a failed/pending SECOND invocation before unlocking.
         state.retain_animation_scope(self.identity, post.evaluation_lease())?;

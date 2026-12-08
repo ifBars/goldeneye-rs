@@ -22,8 +22,17 @@ impl Layers for Waiting {
     fn prepare(&mut self, _: u8) -> Result<Step<()>> {
         panic!("unreached prepare")
     }
-    fn invoke(&mut self, _: NodeId, _: u8, _: u32) -> Result<Step<u8>> {
+    fn invoke(
+        &mut self,
+        _: NodeId,
+        _: u8,
+        _: u32,
+        _: &mut ge_core::animation::scratch::evaluation::NodeContext<'_>,
+    ) -> Result<Step<u8>> {
         panic!("unreached invoke")
+    }
+    fn commit(&mut self, _: &ge_core::animation::composition::Scratch) -> Result<Step<()>> {
+        panic!("unreached commit")
     }
     fn previous(&mut self, _: NodeId) -> Result<Read<Option<NodeId>>> {
         panic!("unreached previous")

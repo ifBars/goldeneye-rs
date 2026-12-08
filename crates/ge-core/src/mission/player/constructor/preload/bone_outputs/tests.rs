@@ -4,7 +4,9 @@ use crate::{
     mission::player::{
         components::{
             Animator, Registry,
-            temporary::fixtures::{PRIMARY, Skin, bind_from, commit_temporary_pose, receiver},
+            temporary::fixtures::{
+                PRIMARY, Skin, bind_from, cache, commit_temporary_pose, receiver,
+            },
         },
         constructor::{Budget, preload::Mapping, preload::post_bind::ProcessScalar},
         identity::PlayerId,
@@ -75,6 +77,7 @@ pub(in crate::mission::player::constructor::preload) fn world(entry: u8) -> Worl
         &mut context,
         &mut arena,
         &mut Skin::resident(),
+        &mut cache(),
     )
     .unwrap();
     World {

@@ -1,3 +1,4 @@
+use super::super::fixtures::cache;
 use super::*;
 use crate::animation::{
     scratch::evaluation::{Branch, Stage as EvaluationStage},
@@ -29,6 +30,61 @@ impl SkinSource for Skin {
         self.calls.push("body");
         ensure!(descriptor.generation == 9, "authored descriptor differs");
         Ok(self.bodies.remove(0))
+    }
+}
+/// These temporaries keep the constructor MAX guard: the sampler provider
+/// must never be reached.
+impl crate::animation::script_child::sample::ClipSource for Skin {
+    fn budget(&self) -> crate::animation::script_child::sample::Budget {
+        crate::animation::script_child::sample::Budget {
+            frame: crate::animation::frame::fixtures::budget(),
+            keys: 64,
+            bones: 128,
+        }
+    }
+    fn wrapper(&mut self, _: u32) -> Result<crate::animation::script_child::sample::Residency> {
+        anyhow::bail!("unreached sampler provider")
+    }
+    fn generation(&mut self, _: u32) -> Result<Option<u32>> {
+        anyhow::bail!("unreached sampler provider")
+    }
+    fn resolve(
+        &mut self,
+        _: u32,
+        _: u32,
+    ) -> Result<Option<crate::animation::script_child::position::Binding>> {
+        anyhow::bail!("unreached sampler provider")
+    }
+    fn body(
+        &mut self,
+        _: u32,
+        _: crate::animation::script_child::position::Binding,
+    ) -> Result<crate::animation::script_child::position::Body> {
+        anyhow::bail!("unreached sampler provider")
+    }
+    fn animation(
+        &mut self,
+        _: u32,
+        _: crate::animation::script_child::position::Binding,
+    ) -> Result<crate::animation::script_child::sample::AnimationFacts> {
+        anyhow::bail!("unreached sampler provider")
+    }
+    fn payload(
+        &mut self,
+        _: u32,
+        _: crate::animation::script_child::position::Binding,
+    ) -> Result<&[u8]> {
+        anyhow::bail!("unreached sampler provider")
+    }
+    fn skin(
+        &mut self,
+        _: crate::animation::script_child::sample::SkinPair,
+    ) -> Result<
+        crate::animation::scratch::evaluation::Read<
+            Option<crate::animation::script_child::sample::SkinVectors>,
+        >,
+    > {
+        anyhow::bail!("unreached sampler provider")
     }
 }
 fn descriptor(primary: ResourceBinding) -> SkinDescriptor {
@@ -87,7 +143,7 @@ fn constructor_sentinel_layer_returns_bind_after_actual_reservation_release() {
     let earlier = context.refresh_empty(&mut arena).unwrap();
     let mut source = resident();
     pending
-        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
         .unwrap();
     assert_eq!(pending.stage(), Stage::BindReturned);
     assert_eq!(pending.bind_return(), Some(1));
@@ -134,7 +190,7 @@ fn constructor_sentinel_layer_returns_bind_after_actual_reservation_release() {
     assert_eq!(words(&fp), before);
     assert!(
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident())
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident(), &mut cache())
             .is_err()
     );
 }
@@ -152,7 +208,7 @@ fn pending_lookup_retains_reserved_prefix_and_resumes_at_the_same_point() {
         vec![SkinBody::Resident],
     );
     pending
-        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
         .unwrap();
     assert_eq!(pending.stage(), Stage::EvaluatingBind);
     assert_eq!(pending.dependency(), Some(Dependency::EvaluationSkin));
@@ -164,7 +220,7 @@ fn pending_lookup_retains_reserved_prefix_and_resumes_at_the_same_point() {
     assert!(pending.node_guards().is_empty());
     assert!(context.refresh_empty(&mut arena).is_err());
     pending
-        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
         .unwrap();
     assert_eq!(pending.bind_return(), Some(1));
     assert_eq!(source.calls, ["lookup", "lookup", "body"]);
@@ -182,13 +238,13 @@ fn changed_generation_after_body_pause_latches_until_explicit_abort() {
         vec![SkinBody::Pending],
     );
     pending
-        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
         .unwrap();
     assert_eq!(pending.dependency(), Some(Dependency::EvaluationSkin));
     source.generation = 10;
     assert!(
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
             .is_err()
     );
     assert_eq!(pending.stage(), Stage::Failed);
@@ -200,7 +256,7 @@ fn changed_generation_after_body_pause_latches_until_explicit_abort() {
     assert_eq!(pending.bind_return(), None);
     assert!(
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident())
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident(), &mut cache())
             .is_err()
     );
 }
@@ -211,7 +267,7 @@ fn host_reaped_lease_is_observed_by_the_abandoned_owner_without_second_release()
     let (mut context, mut arena) = shared();
     let mut source = skin(vec![SkinLookup::Pending], Vec::new());
     pending
-        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+        .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
         .unwrap();
     let lease = pending.evaluation_lease().unwrap();
     assert!(lease.abort(&mut context, &mut arena).unwrap());
@@ -226,7 +282,7 @@ fn host_reaped_lease_is_observed_by_the_abandoned_owner_without_second_release()
     let state = (arena.cursor(), arena.live_reservations(), context.holder());
     assert!(
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident())
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident(), &mut cache())
             .is_err()
     );
     pending.abort_evaluation(&mut context, &mut arena).unwrap();
@@ -255,7 +311,7 @@ fn absent_descriptor_and_absent_body_are_distinct_known_returns() {
         let (mut context, mut arena) = shared();
         let mut source = skin(vec![lookup], body);
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
             .unwrap();
         assert_eq!(pending.bind_return(), Some(1));
         let prepare = &pending.skin_prepares()[0];
@@ -269,7 +325,7 @@ fn nonzero_auxiliary_or_foreign_descriptor_never_completes() {
     let (_, mut pending) = awaiting(1);
     let (mut context, mut arena) = shared();
     pending
-        .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident())
+        .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident(), &mut cache())
         .unwrap();
     assert_eq!(pending.dependency(), Some(Dependency::EvaluationAuxiliary));
     assert_eq!(context.masks(), &[[None; 4]; 2]);
@@ -281,7 +337,7 @@ fn nonzero_auxiliary_or_foreign_descriptor_never_completes() {
     let mut source = skin(vec![SkinLookup::Present(foreign)], Vec::new());
     assert!(
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut source)
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut source, &mut cache())
             .is_err()
     );
     assert_eq!(pending.stage(), Stage::Failed);
@@ -304,7 +360,7 @@ fn empty_direct_list_keeps_the_existing_refresh_path() {
     let (mut context, mut arena) = shared();
     assert!(
         pending
-            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident())
+            .evaluate_bind_zero_time(&mut context, &mut arena, &mut resident(), &mut cache())
             .is_err()
     );
     assert_eq!(pending.stage(), Stage::AwaitingEvaluation);

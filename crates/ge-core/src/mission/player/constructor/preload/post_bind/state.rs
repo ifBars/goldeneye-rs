@@ -47,13 +47,17 @@ impl PostBind {
         if let Some(evaluation) = &self.evaluation {
             evaluation.visit_state_words(&mut emit);
         }
-        emit(self.prepares.len() as u32);
-        for prepare in &self.prepares {
+        emit(self.traces.prepares.len() as u32);
+        for prepare in &self.traces.prepares {
             prepare.visit_state_words(&mut emit);
         }
-        emit(self.guards.len() as u32);
-        for guard in &self.guards {
+        emit(self.traces.guards.len() as u32);
+        for guard in &self.traces.guards {
             guard.visit_state_words(&mut emit);
+        }
+        emit(self.traces.samples.len() as u32);
+        for sample in &self.traces.samples {
+            sample.visit_state_words(&mut emit);
         }
     }
 }

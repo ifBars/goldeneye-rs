@@ -147,6 +147,19 @@ impl Animator {
     ) {
         (&mut self.node_ids, &mut self.script_children)
     }
+    /// The temporary's own skeleton commit (never a live receiver's).
+    pub(in crate::mission::player::components) fn commit_temporary_scratch(
+        &mut self,
+        scratch: &crate::animation::composition::Scratch,
+    ) -> Result<bool> {
+        let identity = self.identity;
+        let runtime = self
+            .skeleton
+            .as_mut()
+            .filter(|s| s.animator() == Some(identity))
+            .ok_or_else(|| anyhow::anyhow!("temporary commit requires its own bound skeleton"))?;
+        runtime.commit_scratch(scratch)
+    }
     pub(in crate::mission::player::components) fn temporary_empty_refresh(
         &self,
         context: &mut crate::animation::scratch::Context,

@@ -53,9 +53,34 @@ pub fn select(
     constants: BlendConstants,
     key_budget: usize,
 ) -> Result<Selection> {
-    ensure!(!keys.is_empty(), "unsupported empty normal clip list");
+    select_lazy(
+        keys.len(),
+        |index| {
+            keys.get(index)
+                .copied()
+                .map(Some)
+                .context("clip blend key is out of range")
+        },
+        inputs,
+        constants,
+        key_budget,
+    )?
+    .context("clip blend key is unknown")
+}
+
+/// The same selection reading each key only when the source reaches it.
+/// `key` returns None for an unknown (unwritten) key; reaching one yields
+/// `Ok(None)` so the caller pauses. Unreached keys are never requested.
+pub fn select_lazy(
+    count: usize,
+    mut key: impl FnMut(usize) -> Result<Option<u32>>,
+    inputs: BlendInputs,
+    constants: BlendConstants,
+    key_budget: usize,
+) -> Result<Option<Selection>> {
+    ensure!(count != 0, "unsupported empty normal clip list");
     ensure!(
-        keys.len() <= usize::from(u8::MAX),
+        count <= usize::from(u8::MAX),
         "clip count exceeds native byte representation"
     );
     // The sampler checks this threshold even after the helper's direct return.
@@ -64,20 +89,22 @@ pub fn select(
         (0.0..=1.0).contains(&pair_threshold),
         "unsupported clip pair threshold"
     );
-    if keys.len() == 1 {
-        return Ok(Selection {
+    if count == 1 {
+        return Ok(Some(Selection {
             source_index: 0,
             second_index: None,
             fraction_bits: 0,
             key_reads: 0,
-        });
+        }));
     }
     let scalar = finite(inputs.scalar_bits, "blend scalar")?;
     let mut reads = 0;
     let mut lower = 0;
-    for ordinal in 0..keys.len() {
-        let key = read_key(keys, ordinal, &mut reads, key_budget)?;
-        if key <= scalar {
+    for ordinal in 0..count {
+        let Some(key_value) = read_key(&mut key, ordinal, &mut reads, key_budget)? else {
+            return Ok(None);
+        };
+        if key_value <= scalar {
             lower = ordinal;
             continue;
         }
@@ -90,13 +117,17 @@ pub fn select(
                 && (0.0..=1.0).contains(&minimum)
                 && (minimum..=1.0).contains(&maximum)
                 && (minimum..=maximum).contains(&snap)
-                && constants.minimum_index < keys.len(),
+                && constants.minimum_index < count,
             "unsupported clip selection constants"
         );
         // Native rereads these fields in this order; budget counts source reads,
         // not merely distinct keys. Keep each single-precision subtraction.
-        let low = read_key(keys, lower, &mut reads, key_budget)?;
-        let high = read_key(keys, lower + 1, &mut reads, key_budget)?;
+        let Some(low) = read_key(&mut key, lower, &mut reads, key_budget)? else {
+            return Ok(None);
+        };
+        let Some(high) = read_key(&mut key, lower + 1, &mut reads, key_budget)? else {
+            return Ok(None);
+        };
         let span = high - low;
         ensure!(span.is_finite(), "unsupported nonfinite clip span");
         let denominator = if minimum_span >= span {
@@ -104,7 +135,9 @@ pub fn select(
         } else {
             span
         };
-        let low = read_key(keys, lower, &mut reads, key_budget)?;
+        let Some(low) = read_key(&mut key, lower, &mut reads, key_budget)? else {
+            return Ok(None);
+        };
         let numerator = scalar - low;
         let raw = numerator / denominator;
         ensure!(
@@ -125,8 +158,8 @@ pub fn select(
         if inputs.child_flags_raw & 0x80 != 0 {
             fraction = 0.0;
         }
-        lower = if lower >= keys.len() - 1 {
-            keys.len() - 1
+        lower = if lower >= count - 1 {
+            count - 1
         } else {
             lower.max(constants.minimum_index)
         };
@@ -134,36 +167,37 @@ pub fn select(
             fraction = 0.0;
         }
         let second_index = if fraction > pair_threshold {
-            ensure!(
-                lower + 1 < keys.len(),
-                "selected adjacent clip is out of range"
-            );
+            ensure!(lower + 1 < count, "selected adjacent clip is out of range");
             Some(lower + 1)
         } else {
             None
         };
-        return Ok(Selection {
+        return Ok(Some(Selection {
             source_index: lower,
             second_index,
             fraction_bits: fraction.to_bits(),
             key_reads: reads,
-        });
+        }));
     }
-    Ok(Selection {
+    Ok(Some(Selection {
         source_index: lower,
         second_index: None,
         fraction_bits: 0,
         key_reads: reads,
-    })
+    }))
 }
 
-fn read_key(keys: &[u32], index: usize, reads: &mut usize, budget: usize) -> Result<f32> {
+fn read_key(
+    key: &mut impl FnMut(usize) -> Result<Option<u32>>,
+    index: usize,
+    reads: &mut usize,
+    budget: usize,
+) -> Result<Option<f32>> {
     ensure!(*reads < budget, "clip key-read budget exhausted");
     *reads += 1;
-    finite(
-        *keys.get(index).context("clip blend key is out of range")?,
-        "clip blend key",
-    )
+    key(index)?
+        .map(|bits| finite(bits, "clip blend key"))
+        .transpose()
 }
 
 pub(super) fn finite(bits: u32, label: &str) -> Result<f32> {

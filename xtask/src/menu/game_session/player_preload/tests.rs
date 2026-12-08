@@ -1,5 +1,8 @@
 use super::*;
+mod native_returned;
 mod native_sampling;
+mod sampling;
+pub(in crate::menu::game_session) use native_returned::fixture as native_returned_preload;
 pub(in crate::menu::game_session) use native_sampling::fixture as native_sampling_preload;
 pub(in crate::menu::game_session) fn preload(c: &Value) -> Value {
     let mut caches = c["initializer_prefix"]["caches"].clone();
@@ -555,7 +558,7 @@ fn returned_evaluation(t: &Value) -> Value {
       "slots":[{"slot":0,"weight_bits":0x3f800000,"branch":"nonempty","tail":8,"prepared":true,"masks_cleared":true,"nodes":[{"node":8,"result":0}],"successes":0,"flags_after":0}],
       "prepares":[{"file":t["skin_file"],"reference":t["skin_reference"],"generation":0,"descriptor_bound":true,"body_resident":true,"auxiliary_words":0,"lookups":1,"body_reads":1,"returned":"AuxiliaryZero","pause":null}],
       "guards":[{"node":8,"pointer":"constructor_inline","record":null,"clip_reference":u32::MAX,"animator_reference_read":false,"animator_reference":null,"result":0,"pending_boundary":null}],
-      "node_visits":1,"nonempty_layers":1,"successful_samples":0,"advanced_context":true,"commit_register":0,"blended_layers":0,"committed":false,"state_sha256":"9".repeat(64)})
+      "node_visits":1,"nonempty_layers":1,"successful_samples":0,"advanced_context":true,"commit_register":0,"blended_layers":0,"committed":false,"samples":[],"commit_temporary_identity":null,"commit_bones":null,"state_sha256":"9".repeat(64)})
 }
 #[test]
 fn genuine_nonempty_bind_requires_its_own_release_and_preserves_unfinished_caller() {

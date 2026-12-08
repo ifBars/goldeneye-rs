@@ -16,6 +16,19 @@ use crate::animation::{
 use anyhow::{Context, Result, bail, ensure};
 pub use post_bind::PostBindHead;
 pub use prepare::{SkinBody, SkinDescriptor, SkinLookup, SkinSource};
+
+/// The skin preparation provider plus the frame sampler's clip provider, over
+/// the same retained owners. The NULL-body/MAX path never calls the latter.
+pub trait SamplingSource: SkinSource + script_child::sample::ClipSource {}
+impl<T: SkinSource + script_child::sample::ClipSource> SamplingSource for T {}
+
+/// One evaluation's own skin preparations, entry guards and sampler cursors.
+#[derive(Debug, Default)]
+pub struct Traces {
+    pub prepares: Vec<prepare::Prepare>,
+    pub guards: Vec<script_child::evaluation::Trace>,
+    pub samples: Vec<script_child::sample::Cursor>,
+}
 pub use teardown::{ChildCursor, ChildTeardown, SkeletonReceipt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +99,7 @@ pub struct Pending {
     evaluation: Option<Evaluation>,
     prepares: Vec<prepare::Prepare>,
     guards: Vec<script_child::evaluation::Trace>,
+    samples: Vec<script_child::sample::Cursor>,
 }
 impl Pending {
     /// Capture CURRENT FP wrapper and skeletal secondary pair. The supplied
@@ -129,6 +143,7 @@ impl Pending {
             evaluation: None,
             prepares: Vec::new(),
             guards: Vec::new(),
+            samples: Vec::new(),
         })
     }
     pub fn bind_skeleton(
@@ -330,7 +345,8 @@ impl Pending {
         &mut self,
         context: &mut scratch::Context,
         arena: &mut scratch::Arena,
-        skin: &mut impl SkinSource,
+        skin: &mut impl SamplingSource,
+        cache: &mut crate::animation::frame::cache::Cache,
     ) -> Result<()> {
         match self.stage() {
             Stage::AwaitingEvaluation => {
@@ -342,14 +358,16 @@ impl Pending {
                     .animator
                     .ensure_temporary_evaluation_owner()
                     .and_then(|()| {
+                        let budget = self.animator.script_children().len();
                         let mut bridge = evaluation::Bridge {
-                            animator: &self.animator,
+                            animator: &mut self.animator,
                             head: self.head,
                             skin: &mut *skin,
                             prepares: &mut self.prepares,
                             guards: &mut self.guards,
+                            samples: &mut self.samples,
+                            cache: &mut *cache,
                         };
-                        let budget = self.animator.script_children().len();
                         Evaluation::begin(context, arena, &mut bridge, budget)
                     });
                 match begun {
@@ -375,11 +393,13 @@ impl Pending {
             .as_mut()
             .context("temporary evaluation scope absent")?;
         let mut bridge = evaluation::Bridge {
-            animator: &self.animator,
+            animator: &mut self.animator,
             head: self.head,
             skin,
             prepares: &mut self.prepares,
             guards: &mut self.guards,
+            samples: &mut self.samples,
+            cache,
         };
         match evaluation.advance(context, arena, &mut bridge) {
             Ok(Progress::Returned) => {
@@ -428,6 +448,10 @@ impl Pending {
     }
     pub fn skin_prepares(&self) -> &[prepare::Prepare] {
         &self.prepares
+    }
+    /// The bind evaluation's sampler cursors (bounded, lane-free traces).
+    pub fn samples(&self) -> &[script_child::sample::Cursor] {
+        &self.samples
     }
     pub fn node_guards(&self) -> &[script_child::evaluation::Trace] {
         &self.guards

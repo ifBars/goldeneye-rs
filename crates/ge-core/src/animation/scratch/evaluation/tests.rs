@@ -10,6 +10,9 @@ struct Owner {
     pending_prepare: bool,
     pending_node: bool,
     paused_nodes: Vec<NodeId>,
+    sample_on_invoke: bool,
+    pending_commit: bool,
+    commits: usize,
     fail: Option<&'static str>,
     results: BTreeMap<NodeId, u8>,
     links: BTreeMap<NodeId, Option<NodeId>>,
@@ -50,13 +53,39 @@ impl Layers for Owner {
             Step::Done(())
         })
     }
-    fn invoke(&mut self, node: NodeId, slot: u8, successes: u32) -> Result<Step<u8>> {
+    fn invoke(
+        &mut self,
+        node: NodeId,
+        slot: u8,
+        successes: u32,
+        cx: &mut NodeContext<'_>,
+    ) -> Result<Step<u8>> {
         self.read(format!("invoke:{}:{slot}:{successes}", node.get()))?;
+        if self.sample_on_invoke {
+            // Authored one-bone sample applied through the scoped context.
+            let local = crate::animation::skeleton::LocalPose {
+                translation_bits: [0x3f00_0000, 0, 0, 0x3f80_0000],
+                quaternion_bits: [0, 0, 0, 0x3f80_0000],
+            };
+            cx.scratch(1, 0, 8)?
+                .sample_script(&[local], [1, 0, 0, 0], 0x3f80_0000)?;
+            cx.or_written_mask([1, 0, 0, 0])?;
+            cx.or_flags(0xc000)?;
+        }
         Ok(if self.pending_node || self.paused_nodes.contains(&node) {
             Step::Pending
         } else {
             Step::Done(self.results[&node])
         })
+    }
+    fn commit(&mut self, scratch: &crate::animation::composition::Scratch) -> Result<Step<()>> {
+        self.read("commit".into())?;
+        if self.pending_commit {
+            return Ok(Step::Pending);
+        }
+        assert!(scratch.locals().iter().all(Option::is_some));
+        self.commits += 1;
+        Ok(Step::Done(()))
     }
     fn previous(&mut self, node: NodeId) -> Result<Read<Option<NodeId>>> {
         self.read(format!("previous:{}", node.get()))?;
@@ -79,6 +108,9 @@ fn one_node() -> Owner {
         pending_prepare: false,
         pending_node: false,
         paused_nodes: Vec::new(),
+        sample_on_invoke: false,
+        pending_commit: false,
+        commits: 0,
         fail: None,
         results: [(id(1), 0)].into(),
         links: [(id(1), None)].into(),
@@ -234,9 +266,14 @@ fn low_weight_skips_flag_work_and_empty_tail_clears_only_current_layer() {
     owner.tails = vec![Read::Unknown, Read::Known(Tail::Null)];
     let mut evaluation = Evaluation::begin(&mut context, &mut arena, &mut owner, 8).unwrap();
     context.flags = Some(0xc000);
-    evaluation
+    let error = evaluation
         .advance(&mut context, &mut arena, &mut owner)
-        .unwrap();
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("without a sampled scope scratch")
+    );
     assert!(!owner.log.iter().any(|call| call.starts_with("prepare")));
     assert!(!owner.log.contains(&"tail:0".to_string()));
     let slots = evaluation.slots();
@@ -247,8 +284,10 @@ fn low_weight_skips_flag_work_and_empty_tail_clears_only_current_layer() {
     assert_eq!(slots[1].flags_after, Some(0x4000));
     assert_eq!(context.masks(), &[[None; 4]; 2]);
     assert_eq!(evaluation.nonempty_layers(), 0);
-    assert_eq!(evaluation.stage(), Stage::Pending(Boundary::Commit));
+    assert_eq!(evaluation.stage(), Stage::Failed);
     assert_eq!(arena.live_reservations(), 1);
+    evaluation.abort(&mut context, &mut arena).unwrap();
+    assert_eq!(arena.live_reservations(), 0);
 }
 
 #[test]
@@ -327,7 +366,7 @@ fn null_skeleton_returns_without_reservation_and_exhaustion_mutates_nothing() {
 }
 
 #[test]
-fn commit_bit_left_by_a_reached_layer_pauses_and_node_budget_is_bounded() {
+fn commit_bit_without_a_sampled_scratch_fails_and_node_budget_is_bounded() {
     let (mut context, mut arena) = shared();
     let mut owner = one_node();
     owner.pending_node = true;
@@ -335,15 +374,19 @@ fn commit_bit_left_by_a_reached_layer_pauses_and_node_budget_is_bounded() {
     evaluation
         .advance(&mut context, &mut arena, &mut owner)
         .unwrap();
-    // Authored shared-flag change while paused; no original flag producer.
+    // Authored shared-flag change while paused; no original flag producer and
+    // no sampled scope scratch, so nothing can be committed.
     context.flags = Some(COMMIT | CURRENT_LAYER);
     owner.pending_node = false;
-    let progress = evaluation
-        .advance(&mut context, &mut arena, &mut owner)
-        .unwrap();
-    assert_eq!(progress, Progress::Pending(Boundary::Commit));
+    assert!(
+        evaluation
+            .advance(&mut context, &mut arena, &mut owner)
+            .is_err()
+    );
+    assert_eq!(evaluation.stage(), Stage::Failed);
     assert_eq!(evaluation.commit_register(), COMMIT);
-    assert!(!evaluation.released());
+    assert!(!evaluation.released() && !evaluation.committed());
+    assert_eq!(owner.commits, 0);
     evaluation.abort(&mut context, &mut arena).unwrap();
     let mut owner = one_node();
     owner.links = [(id(1), Some(id(1)))].into();
@@ -460,4 +503,153 @@ fn identical_semantic_ids_do_not_authorize_another_arena_instance() {
             .abort(&mut second_context, &mut second_arena)
             .unwrap()
     );
+}
+
+#[test]
+fn sampled_node_effects_land_in_the_scope_and_commit_runs_once_before_release() {
+    let (mut context, mut arena) = shared();
+    let mut owner = one_node();
+    owner.sample_on_invoke = true;
+    owner.pending_node = true;
+    let mut evaluation = Evaluation::begin(&mut context, &mut arena, &mut owner, 8).unwrap();
+    evaluation
+        .advance(&mut context, &mut arena, &mut owner)
+        .unwrap();
+    // A pause after the node's effects keeps them; no success is counted.
+    assert_eq!(evaluation.stage(), Stage::Pending(Boundary::Node));
+    assert_eq!(context.flags(), Some(0xc000));
+    assert_eq!(context.masks()[0], [Some(1), Some(0), Some(0), Some(0)]);
+    assert!(evaluation.pose().is_some());
+    assert_eq!(evaluation.successful_samples(), 0);
+    owner.pending_node = false;
+    owner.sample_on_invoke = false;
+    owner.results.insert(id(1), 1);
+    assert_eq!(
+        evaluation
+            .advance(&mut context, &mut arena, &mut owner)
+            .unwrap(),
+        Progress::Returned
+    );
+    assert!(evaluation.committed());
+    assert_eq!(owner.commits, 1);
+    assert_eq!(evaluation.successful_samples(), 1);
+    assert_eq!(evaluation.commit_register(), COMMIT);
+    assert_eq!(context.flags(), Some(COMMIT));
+    // The scope payload is released with the reservation.
+    assert!(evaluation.pose().is_none() && evaluation.released());
+    let commit = owner.log.iter().position(|l| l == "commit").unwrap();
+    assert_eq!(&owner.log[commit - 1], "count");
+}
+
+#[test]
+fn foreign_arena_or_context_instances_with_equal_ids_are_rejected_before_any_mutation() {
+    let (mut context, mut arena, mut owner, mut evaluation) = paused();
+    let ordinal = evaluation.ordinal().unwrap();
+    // Same semantic owner and holder ordinal, different physical instances.
+    let mut foreign_arena = Arena::from_constructor(5).unwrap();
+    let mut foreign = Context::default();
+    foreign.holder = Some(ordinal);
+    foreign.flags = Some(0x8000);
+    foreign.masks = [[Some(0xaaaa_5555); 4]; 2];
+    owner.pending_node = false;
+    owner.log.clear();
+    assert!(
+        evaluation
+            .advance(&mut foreign, &mut arena, &mut owner)
+            .is_err()
+    );
+    assert!(
+        evaluation
+            .advance(&mut context, &mut foreign_arena, &mut owner)
+            .is_err()
+    );
+    assert_eq!(foreign.flags(), Some(0x8000));
+    assert_eq!(foreign.masks(), &[[Some(0xaaaa_5555); 4]; 2]);
+    assert!(owner.log.is_empty());
+    assert_eq!(foreign_arena.live_reservations(), 0);
+    // The real owner is untouched by the rejected attempts.
+    assert_eq!(context.holder(), Some(ordinal));
+    assert_eq!(arena.live_reservations(), 1);
+}
+
+/// Same semantic owner and holder ordinal, different physical instances.
+fn foreign_pair(ordinal: u64) -> (Context, Arena) {
+    let mut foreign = Context::default();
+    foreign.holder = Some(ordinal);
+    foreign.flags = Some(0x8000);
+    foreign.masks = [[Some(0xaaaa_5555); 4]; 2];
+    (foreign, Arena::from_constructor(5).unwrap())
+}
+
+#[test]
+fn prepare_paused_scope_rejects_foreign_instances_before_clearing_their_masks() {
+    let (mut context, mut arena) = shared();
+    let mut owner = one_node();
+    owner.pending_prepare = true;
+    let mut evaluation = Evaluation::begin(&mut context, &mut arena, &mut owner, 8).unwrap();
+    evaluation
+        .advance(&mut context, &mut arena, &mut owner)
+        .unwrap();
+    assert_eq!(evaluation.stage(), Stage::Pending(Boundary::Prepare));
+    owner.pending_prepare = false;
+    owner.log.clear();
+    let (mut foreign, mut foreign_arena) = foreign_pair(evaluation.ordinal().unwrap());
+    assert!(
+        evaluation
+            .advance(&mut foreign, &mut arena, &mut owner)
+            .is_err()
+    );
+    assert!(
+        evaluation
+            .advance(&mut context, &mut foreign_arena, &mut owner)
+            .is_err()
+    );
+    // No provider ran and the foreign masks/flags were never cleared.
+    assert!(owner.log.is_empty());
+    assert_eq!(foreign.masks(), &[[Some(0xaaaa_5555); 4]; 2]);
+    assert_eq!(foreign.flags(), Some(0x8000));
+    // The genuine scope is still resumable.
+    assert_eq!(evaluation.stage(), Stage::Pending(Boundary::Prepare));
+    evaluation
+        .advance(&mut context, &mut arena, &mut owner)
+        .unwrap();
+    assert_eq!(evaluation.stage(), Stage::Returned);
+}
+
+#[test]
+fn commit_paused_scope_rejects_foreign_instances_before_committing() {
+    let (mut context, mut arena) = shared();
+    let mut owner = one_node();
+    owner.sample_on_invoke = true;
+    owner.pending_commit = true;
+    owner.results.insert(id(1), 1);
+    let mut evaluation = Evaluation::begin(&mut context, &mut arena, &mut owner, 8).unwrap();
+    evaluation
+        .advance(&mut context, &mut arena, &mut owner)
+        .unwrap();
+    assert_eq!(evaluation.stage(), Stage::Pending(Boundary::Commit));
+    owner.pending_commit = false;
+    owner.log.clear();
+    let (mut foreign, mut foreign_arena) = foreign_pair(evaluation.ordinal().unwrap());
+    assert!(
+        evaluation
+            .advance(&mut foreign, &mut arena, &mut owner)
+            .is_err()
+    );
+    assert!(
+        evaluation
+            .advance(&mut context, &mut foreign_arena, &mut owner)
+            .is_err()
+    );
+    // The commit provider never ran for a foreign scope.
+    assert!(owner.log.is_empty());
+    assert_eq!(owner.commits, 0);
+    assert!(!evaluation.committed());
+    assert_eq!(foreign.flags(), Some(0x8000));
+    evaluation
+        .advance(&mut context, &mut arena, &mut owner)
+        .unwrap();
+    assert!(evaluation.committed());
+    assert_eq!(evaluation.committed_bones(), Some(1));
+    assert_eq!(owner.commits, 1);
 }

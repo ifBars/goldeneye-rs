@@ -10,6 +10,7 @@ pub mod phase;
 pub mod pointee;
 pub mod position;
 pub mod rate;
+pub mod sample;
 mod state;
 pub mod update;
 use super::{

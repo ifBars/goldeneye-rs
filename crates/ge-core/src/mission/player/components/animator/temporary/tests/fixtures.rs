@@ -27,3 +27,18 @@ pub(crate) fn store_header_word(
         bits,
     );
 }
+
+/// Makes one retained script header resident with authored heap records.
+pub(crate) fn make_script_resident(
+    animator: &mut Animator,
+    id: crate::animation::layers::NodeId,
+    keys: &[u32],
+    animation: u32,
+) {
+    crate::animation::script_child::sample::fixtures::make_resident(
+        &mut animator.script_children,
+        id,
+        keys,
+        animation,
+    );
+}

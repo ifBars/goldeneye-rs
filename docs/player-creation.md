@@ -414,7 +414,10 @@ continuation now selects script `0x04001dac` through the retained metadata and
 current record. Its supported cleanup path returns 1 before the actual signed
 pose-input read. The pose and outer component helpers now return, and the
 initializer builds the separate shared transform caches before waiting for
-animation preload. See [player pose setup](player-pose-setup.md),
+animation preload. Preload now completes on the native path: 168 calls, 34
+temporary animators (two of them sampling real frames), the real flag clear and
+helper return. The initializer then waits at its post-preload operations. See
+[animation preload](animation-preload.md), [player pose setup](player-pose-setup.md),
 [constructor continuation](constructor-continuation.md),
 [the repeated action](repeated-player-action.md),
 [the first action suffix](initial-action-suffix.md) and

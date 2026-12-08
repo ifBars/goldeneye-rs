@@ -40,5 +40,9 @@ impl Pending {
         for guard in &self.guards {
             guard.visit_state_words(&mut emit);
         }
+        emit(self.samples.len() as u32);
+        for sample in &self.samples {
+            sample.visit_state_words(&mut emit);
+        }
     }
 }

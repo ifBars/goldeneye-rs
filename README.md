@@ -69,9 +69,10 @@ verified-parity claim. See [what the numbers mean](docs/progress.md).
 
 These are checkpoints, not equal shares of the remaining effort.
 
-**Latest checkpoint:** New Game completes 32 temporary animation setups and
-writes their bone-output caches. It now reaches an animation that needs frame
-sampling. The rest of preload, the gameplay camera and controls are unfinished.
+**Latest checkpoint:** New Game now finishes animation preload. All 34
+temporary animation setups complete, two of them sampling real animation frames,
+and the preload flag clears through its actual path. The rest of player
+initialization, the gameplay camera and controls are unfinished.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 

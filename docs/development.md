@@ -67,9 +67,10 @@ pose. The caller then writes its parameter, captures the unknown process scalar
 and stores a deferred phase expression. Its separate second evaluation returns
 through the same MAX guard and releases its scope. Preload now copies current
 bone locals, destroys those temporaries and commits their entries before
-continuing. The native checkpoint completes162 calls and32 temporary entries;
-the next resident script waits for real frame sampling during bind. Its live
-lease remains subject to cancellation and shutdown cleanup. See
+continuing. Two resident scripts sample real frames and commit to their own
+temporary skeletons. The native checkpoint completes all 168 calls and 34
+temporary entries, clears the shared flag and returns to the post-preload
+initializer. Live leases remain subject to cancellation and shutdown cleanup. See
 [animation preload](animation-preload.md). Earlier action and helper receipts stay
 immutable as later operations change the live owners. See
 [player pose setup](player-pose-setup.md) for the current source order and limits.

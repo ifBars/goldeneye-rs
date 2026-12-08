@@ -758,12 +758,14 @@ owner yields a tombstone tied to the full call, selected entry and mapping.
 Only that receipt permits key commit and cursor resumption. No source effects
 run in Rust Drop. The latest16 completed snapshots and aggregate counters remain
 bounded, with the first completed snapshot retained separately.
-The native path now completes162 calls and32 temporary entries. Its next
-temporary initializes a resident four-clip script, then retains a live bind
-evaluation at the real sampling provider. Its caller has not run. Earlier
-MAX guards cannot supply this node's result. Scalar snapshots for diagnostics
-do not issue source reads, and the shared flag is not cleared yet.
+Resident scripts now sample through a scope-bound cursor: lazy record
+selection from the actual coordinate pointer, record-cache writes through the
+retained wrapper after residency checks, a raw frame cache, then a commit into
+the evaluating temporary's own skeleton. The native path completes all 168
+calls and 34 temporary entries, then clears the shared flag through its real
+final store and returns. Scalar snapshots for diagnostics do not issue source
+reads.
 Failed requests or unresolved dependency work preserve
 Pending rather than making cached bytes resident. The returned initializer receipt
 stays immutable while current preload storage and publication history change.
-The shared flag remains one, and no player or camera completion is inferred.
+No player or camera completion is inferred from the returned preload.

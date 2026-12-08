@@ -95,7 +95,7 @@ impl CancellationLease {
         context.holder = None;
         Ok(())
     }
-    fn ensure_owner(&self, context: &Context, arena: &Arena) -> Result<()> {
+    pub(super) fn ensure_owner(&self, context: &Context, arena: &Arena) -> Result<()> {
         ensure!(
             self.arena_identity
                 .upgrade()

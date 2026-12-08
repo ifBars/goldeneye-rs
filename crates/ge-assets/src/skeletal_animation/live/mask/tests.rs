@@ -8,7 +8,11 @@ fn packed(delta: i32, low: u8) -> u32 {
     (delta as u32).wrapping_shl(8) | u32::from(low)
 }
 fn body(data: &[u8], address: usize) -> LiveBody<'_> {
-    LiveBody { data, address }
+    LiveBody {
+        data,
+        address,
+        descriptor: 0,
+    }
 }
 fn fixture(presence: u8) -> (Vec<u8>, usize, usize) {
     let mut data = vec![0; 0xa0];

@@ -2,6 +2,7 @@
 //! skin mapping, blending or skeleton commit. The first supported format is
 //! 1..128 frames with no auxiliary channels. Host f32/FMA ordering follows the
 //! source polynomial path; this does not establish native floating-point parity.
+pub mod cache;
 mod stream;
 mod types;
 pub use types::{Budget, DecodedFrame, Layout, Precision, Rotation, Translation, Work};
@@ -139,5 +140,8 @@ fn quaternion([x, y, packed_z]: [f32; 3]) -> ([u32; 4], Precision) {
     )
 }
 
+#[cfg(test)]
+#[path = "tests/fixtures.rs"]
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod tests;

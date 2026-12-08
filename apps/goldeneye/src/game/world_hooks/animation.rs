@@ -161,7 +161,7 @@ impl Attempt {
     pub fn finish_preload_bind(
         &self,
         temporary: &mut ge_core::mission::player::components::temporary::Pending,
-        skin: &mut impl ge_core::mission::player::components::temporary::SkinSource,
+        skin: &mut impl ge_core::mission::player::components::temporary::SamplingSource,
     ) -> Result<()> {
         self.ensure_current()?;
         let mut state = self
@@ -175,10 +175,16 @@ impl Attempt {
         let State {
             animation_context,
             animation_scratch,
+            animation_frame_cache,
             ..
         } = &mut *state;
         let result = if temporary.head().is_some() {
-            temporary.evaluate_bind_zero_time(animation_context, animation_scratch, skin)
+            temporary.evaluate_bind_zero_time(
+                animation_context,
+                animation_scratch,
+                skin,
+                animation_frame_cache,
+            )
         } else {
             temporary.finish_bind_zero_time(animation_context, animation_scratch)
         };

@@ -5,11 +5,13 @@ completes, but player creation, the gameplay camera, movement and combat remain
 unfinished.
 
 The initializer's earlier pose helpers and FP/TP transform-cache construction
-have returned. Animation preload now runs against those retained owners. Its
-current native checkpoint completes 162 registry calls, including 32 temporary
-animation setups, bone-output copies, explicit destructors and cache-entry
-commits. The next temporary reaches a resident animation and waits for frame
-sampling during its bind evaluation. The shared preload flag remains enabled.
+have returned. Animation preload now runs against those retained owners. On the
+native path it visits all 38 registry rows and completes 168 calls. Those calls
+include 34 temporary animation setups, bone-output copies, explicit destructors
+and cache-entry commits. Two temporaries on the last enabled row sample real
+animation frames during their evaluations. After the registry is exhausted, the
+real final store clears the shared preload flag and the helper returns. Player
+initialization then waits for the post-preload initializer.
 
 ## What runs now
 
@@ -114,18 +116,50 @@ entries, with no missing tags. A bounded history keeps the latest 16 completed
 temporary receipts and aggregate counts. The first completed snapshot is kept
 separately, so its original bind and caller evidence survives history eviction.
 
+## Resident frame sampling
+
+Calls 163 and 164 reach scripts with resident bodies: a four-clip script and a
+one-clip script on the same row. Their initializers and zero-time forward
+callbacks return. The bind evaluation then reaches the node's real clip record
+instead of the MAX guard.
+
+The sampler reads the child's position, flags and typed coordinate pointer. It
+does not read the deferred phase field, so the unknown process scalar does not
+block it. Coordinate zero selects record zero at bind. After the caller writes
+0.5, the four-clip script's second evaluation selects record one. The one-clip
+script's selector reads no keys. Each record cache is written through the same
+retained wrapper, after body residency is checked.
+
+Both evaluations decode frame zero of the retained clip: 48 rotations, five
+animated translations and 43 fallback-skin translations, with a root Y scale of
+one. The second evaluation hits the raw frame cache for the same clip and frame.
+Each evaluation commits the sampled locals to its own temporary 48-bone
+skeleton, never to the live FP skeleton or a constructor pose. The bone-output
+helper then copies those committed locals. 47 rotations use a host square root
+that has not been checked against console arithmetic, so the trace marks them
+unverified. No numeric pose parity is claimed.
+
+Cancellation still retains the exact scratch lease. Stale scopes are reaped
+before reentry, and shutdown aborts remaining scopes after workers join.
+
+## Registry exhaustion and flag clear
+
+The remaining four calls on the last enabled row return through unavailable
+variants without touching the caches. The cursor then reads the remaining
+registry row. Only after every row is exhausted and no call is pending does
+the final store clear the shared enable byte. The helper then returns. Each new
+temporary had its key committed only after its own destructor. 18 older
+snapshots are evicted from the bounded history, while the first completed
+snapshot remains separate.
+
 ## What remains
 
-Call 163 reaches a resident script with four clip records. Its initializer and
-zero-time forward callback return, but the bind evaluator now reaches the actual
-frame-sampling provider. It retains its own live scratch lease at that boundary.
-The caller's parameter updates, second evaluation, outputs and teardown have not
-run for this temporary. Earlier completed calls do not supply its pose.
-
-Frame sampling, the remaining preload calls and the final shared flag clear
-remain. Full player initialization and the gameplay camera follow those
-operations. No completed preload, playable mission or original-game parity is
-claimed.
+Preload's return leaves the player initializer at its post-preload operations.
+StartPoint pose application, player publication, completion registration and
+the gameplay camera follow. Frame scheduling for live player poses is also
+unimplemented. The preload owner's sampled locals belong to destroyed
+temporaries, so they do not supply a player pose. No playable mission or
+original-game parity is claimed.
 
 ## Evidence
 
@@ -135,10 +169,11 @@ Tests also cover retained wrappers across cancellation/reentry and failed reques
 prefixes. Tests cover pending evaluations, exact-owner cancellation and immediate
 reentry. Native hidden New Game probes complete the direct factory, forward
 callback, nonempty evaluation and bind without a loading failure. A direct
-native probe also completes 32 caller suffixes, output copies, destructors and
-entry commits before reaching the resident sampling boundary. Completed scopes
-release with no sampled pose or commit. Shutdown cleans the pending evaluation
-after joining workers. Player and camera readiness remain false.
+native probe also completes 34 caller suffixes, output copies, destructors and
+entry commits. It includes the two resident samples and their own-skeleton
+commits, then the final flag clear and helper return. Core and host tests also cover
+exact-lease checks before resumed writes, lazy clip-key selection, cache residency
+and pending or failed sampling prefixes. Player and camera readiness remain false.
 
 The progress report keeps the returned initializer snapshot separate from current
 preload mutations. See [player pose setup](player-pose-setup.md) for the earlier
