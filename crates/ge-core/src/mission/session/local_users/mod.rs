@@ -1,5 +1,7 @@
 //! The actual admitted local user's player link. Readiness and created bytes
 //! neither initialize this link nor substitute for its source-owned value.
+pub mod name;
+
 use super::{Session, SessionId, Stage, UserId};
 use crate::mission::player::identity::PlayerId;
 use anyhow::{Context, Result, ensure};

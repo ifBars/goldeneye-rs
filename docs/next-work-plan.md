@@ -38,8 +38,12 @@ only a host feature. They also unblock the critical path.
 ### 1a. Reconstruct the original profile model
 
 - Reconstruct the local-user factory `801d04b0` and its callers (`80007e5c`,
-  `801b0ba8`). It selects either the default literal or the profile record name
-  (`805de6a0` + index + `0xe8`, name at `+0x7c`).
+  `801b0ba8`). The callers choose the name, and the factory retains it. Both
+  use a `0x590` stride for the first four records; their name fields are at
+  `+0x7c` and `+0x298` after the shared owner’s `+0xe8` prefix, respectively.
+  The fields are null-terminated 16-bit strings in runtime memory, not proven
+  save-file offsets. A reached empty record still overrides the caller default.
+  The pure name selection rule exists; the live record provider is still pending.
 - Decode the profile record layout, slot count, name length and character set,
   and how the original creates, selects, renames and deletes profiles,
   including the Select Profile page tree and its text IDs.
