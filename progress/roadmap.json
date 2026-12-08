@@ -94,14 +94,14 @@
       "domain": "Simulation",
       "title": "Simulation timing",
       "acceptance": "Match original tick/timing semantics and display-independent behavior.",
-      "state": "not_started"
+      "state": "in_progress"
     },
     {
       "id": "sim.movement",
       "domain": "Simulation",
       "title": "Player movement",
       "acceptance": "Compare trajectories, acceleration, crouching, leaning, and traversal.",
-      "state": "not_started"
+      "state": "in_progress"
     },
     {
       "id": "sim.collision",
@@ -115,7 +115,7 @@
       "domain": "Simulation",
       "title": "Camera and aiming",
       "acceptance": "Match FOV, recoil, aim assist, view bob, and input response.",
-      "state": "not_started"
+      "state": "in_progress"
     },
     {
       "id": "sim.interactions",
@@ -206,7 +206,7 @@
       "domain": "Campaign",
       "title": "Objectives and scripts",
       "acceptance": "Match all objective graphs, mission scripts, conditions, and failures.",
-      "state": "not_started"
+      "state": "in_progress"
     },
     {
       "id": "campaign.checkpoints",
@@ -283,7 +283,7 @@
       "domain": "Platform",
       "title": "Windows input mappings",
       "acceptance": "Map keyboard/mouse/controllers while retaining original input semantics.",
-      "state": "not_started"
+      "state": "in_progress"
     },
     {
       "id": "platform.save",

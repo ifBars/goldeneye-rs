@@ -34,7 +34,8 @@ of the N64 game.
 > [!IMPORTANT]
 > **Not playable yet.** The current build runs the startup sequence, menus,
 > settings and Extras. **New Game** loads the Tutorial world and stops at
-> *Preparing player*. Movement and combat are not available.
+> *Preparing player*, where it waits for the player's profile name.
+> Movement and combat are not available.
 
 ## Status
 
@@ -55,7 +56,9 @@ verified-parity claim. See [what the numbers mean](docs/progress.md).
 | Main menu | ✅ **Working**: navigation and menu audio |
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
 | New Game / Tutorial loading | 🟨 **Partial**: world data loads; player initialization unfinished |
-| Player, camera, movement and combat | ⬜ Not playable yet |
+| Player, camera, movement and controls | 🟨 **Rules only**: camera, movement, input, frame timing and Tutorial triggers are reconstructed and tested but not wired into the game |
+| Combat | ⬜ Not started |
+| Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
 | Multiplayer | ⬜ Unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
@@ -67,7 +70,9 @@ verified-parity claim. See [what the numbers mean](docs/progress.md).
 - [ ] Enable the gameplay camera and player controls.
 - [ ] Play and complete the Tutorial.
 
-These are checkpoints, not equal shares of the remaining effort.
+These are checkpoints, not equal shares of the remaining effort. The
+[next work plan](docs/next-work-plan.md) sets out the route, including profiles
+and the gamepad backend.
 
 **Latest checkpoint:** New Game now finishes animation preload. All 34
 temporary animation setups complete, two of them sampling real animation frames,
@@ -127,7 +132,9 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Select | Enter, or click |
 | Back | Esc |
 
-Gameplay controls will be documented once the player is playable.
+Gameplay controls will be documented once the player is playable. Keyboard and
+mouse act as a Wii Remote and Nunchuk. Gamepad support (Xbox, PlayStation,
+GameCube adapter and Wii Remote) is planned.
 
 ## Development
 
@@ -137,7 +144,7 @@ validation tools.
 | Path | Responsibility |
 | --- | --- |
 | `crates/ge-assets` | Checked, bounded readers for disc, archive and resource formats |
-| `crates/ge-core` | Pure runtime rules: animation, collision, navigation, missions, frontend |
+| `crates/ge-core` | Pure runtime rules: animation, collision, navigation, missions, triggers, movement, camera, input, frame timing, HUD, frontend |
 | `crates/ge-render` | GPU rendering, upload, presentation and readback |
 | `crates/ge-net`, `crates/ge-net-transport` | Networking session core and QUIC transport (not yet wired into the game) |
 | `apps/goldeneye` | Native lifecycle, workers, settings, menus and game bindings |
