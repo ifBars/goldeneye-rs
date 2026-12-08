@@ -121,8 +121,9 @@ These are observations of consumers, not names.
    stick 2:
    `sign(v) * (clamp(|v|, 0.12, 1.0) - 0.12) / 0.88`.
 7. Choose the cursor:
-   - **Pointer mode:** the pointer filter is not modelled. The cursor and two
-     command bytes are `None`.
+   - **Pointer mode:** `read_look` reports the cursor and two command bytes
+     as `None`. `read_look_with_pointer` runs the pointer filter instead (see
+     `player-command.md`).
    - **Dual-analog with the stick-cursor view byte:** the cursor moves by
      `0.1 * (s2x, -s2y)` and is clamped to `[0, 1]`.
    - **Dual-analog otherwise:** the player cursor resets to `(0.5, 0.5)`. The
@@ -161,20 +162,21 @@ clamp: >= upper -> upper, else <= lower -> lower
 - The actor helpers supply `rate_y`, `actor_scale`, `gate` and both limits,
   and the caller must pass them in. They are not defaulted.
 
-`yaw_input` returns `gate * look_x * 7.5 + actor_bias * 7.5`. This is the value
-before the yaw helper. The yaw helper and the mode selection that chooses this
-branch are unresolved. A camera lane therefore consumes `LookFrame::look`,
-plus pitch from `step_pitch` once its inputs exist. It must not derive yaw
-from `yaw_input` alone.
+`yaw_input` returns `gate * look_x * 7.5 + actor_bias * 7.5`. The yaw helper
+`8010c420` and the rate pair are now reconstructed as `yaw_step` and
+`turn_rate` (see `player-command.md`); the result is a yaw rate at actor
+`+0x97c`, not an angle. Its integration into the actor yaw is not read.
 
 ## Unresolved
 
-- Gameplay names for action bits.
+`player-command.md` now covers the move reader, the pointer filter, turn
+settings, the yaw helper and graded action identities.
+
+- Runtime confirmation of action identities; melee and pause bits.
 - The restricted-mode predicate owner.
 - The consumers of preset flags A and B.
 - The `0x40000` helper.
-- The pointer filter and its auto-centre settings.
-- The settings float sets copied from the profile.
-- The actor rate provider, the pitch limits and the yaw helper.
+- The pointer filter's extrapolation helper.
+- The pitch limits and the global turn sets.
 - The producer of the gesture high byte.
 - The host `powf`/`%` versus the original routines: bit parity is unverified.

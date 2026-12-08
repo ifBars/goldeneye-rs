@@ -304,9 +304,15 @@ fn host_edges_from_hold_match_a_single_kpad_sample() {
 }
 
 mod actions;
+mod aim_assist;
+mod command;
+mod identity;
 mod look_frame;
+mod move_stick;
+mod pointer;
 mod presets;
 mod turn;
+mod turn_settings;
 
 #[test]
 fn manager_defaults() {
