@@ -1,0 +1,22 @@
+//! Player locomotion rules reconstructed from static SJBE52 revision-zero
+//! evidence. Pure and unwired: nothing here is registered as live gameplay.
+//!
+//! Per-frame shape (see docs/player-movement.md):
+//! - PlayerNew +0x1c8 converts animator root motion into velocities and
+//!   commits them as a physics displacement plus an item rotation
+//!   ([`commit::locomotion_stage`]).
+//! - The airborne update from PlayerNew +0x16c produces air displacement and
+//!   fall distance ([`fall::update`]).
+//! - `XItemPhysics_Path` vtable+8 integrates vertical speed with gravity and
+//!   moves the item ([`body::PathBody::step`]); its contact pass ends with
+//!   [`body::PathBody::finish_contact_pass`].
+//!
+//! The Euler order-four matrix builder, the root-motion sampler, the contact
+//! gather and the physics-manager call order remain caller-supplied unknowns.
+pub mod body;
+pub mod commit;
+pub mod fall;
+pub mod math;
+
+#[cfg(test)]
+mod tests;

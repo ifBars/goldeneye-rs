@@ -14,4 +14,5 @@ pub mod grenade;
 pub mod grenade_arc;
 pub mod input;
 pub mod mission;
+pub mod movement;
 pub mod navigation;
