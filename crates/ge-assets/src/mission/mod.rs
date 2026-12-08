@@ -8,6 +8,7 @@ pub mod maps;
 pub mod objectives;
 pub mod startpoints;
 mod triggers;
+pub mod tutorial_hints;
 pub mod world;
 
 pub use levels::{Budget, LevelCatalog, RowLocations};
@@ -19,3 +20,6 @@ pub const SECONDARY_SHEET: u32 = 0x1400_003a;
 /// Objectives spreadsheet resource read by the native objective loader.
 pub const OBJECTIVE_RESOURCE: u32 = 0x0109_002f;
 pub const OBJECTIVE_SHEET: u32 = 0x1400_0030;
+/// Tutorial hint spreadsheet resource read by the native catalog loader.
+pub const HINT_RESOURCE: u32 = 0x0109_0054;
+pub const HINT_SHEET: u32 = 0x1400_004e;

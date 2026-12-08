@@ -13,6 +13,7 @@ pub mod frontend_sequence;
 pub mod frontend_sort;
 pub mod grenade;
 pub mod grenade_arc;
+pub mod hud;
 pub mod input;
 pub mod mission;
 pub mod movement;

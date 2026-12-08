@@ -49,7 +49,6 @@ unresolved:
   Static analysis shows only menu callers. On the Tutorial, the pause-menu
   quit action opens a dedicated menu page. The success path is not
   established.
-- The hint-table source.
 
-Notice tokens are identifiers only. HUD display and string lookup are separate
-work. None of this establishes original-runtime parity.
+Notice tokens are identifiers only. The hint table and the notice list are
+described in [tutorial-hud.md](tutorial-hud.md). None of this establishes original-runtime parity.

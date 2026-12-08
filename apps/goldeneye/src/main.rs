@@ -22,6 +22,7 @@ mod goal_request;
 mod grenade_ascent;
 mod grenade_line;
 mod grenade_request;
+mod hud;
 mod initial_bounds;
 mod line_mesh;
 mod menu;

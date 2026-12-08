@@ -1,0 +1,84 @@
+# Tutorial hint panel and HUD notices
+
+This page covers the in-mission text HUD the Tutorial needs: the hint panel
+opened by hint triggers, and the notice list that objective announcements feed.
+It is not wired into the mission worker, and none of it establishes parity with
+the original runtime.
+
+## Hint table
+
+The native catalog loader reads group zero of sheet `1400004e` from resource
+`01090054` (`o_tutorial.edb`). It runs once per level start, just before the
+objective loader. Rows are 0x68 bytes:
+
+| Offset | Field |
+|---|---|
+| `+0x00` | key (`47xxxxxx`), unsigned binary-search key |
+| `+0x04` | title text token (full panel only) |
+| `+0x08` | twenty body text tokens, indexed by the selected variant |
+| `+0x58` | picture selector applied once per show |
+| `+0x5c` | button token, admitted only with high halfword `7c10` and a nonzero index |
+| `+0x60` | follow-up hint token |
+| `+0x64` | flags: bit 0 marks the non-blocking compact form; bit 1 goes to the button highlight |
+
+The table loads only while it is empty. A duplicate key keeps the first row.
+A missing sheet records a diagnostic and still succeeds. A missing resource
+fails. There is no per-row state.
+
+`ge-assets::mission::tutorial_hints` reads the rows in source order.
+`ge-core::hud::hints` owns the table, the variant selector and the panel.
+
+## Panel rules
+
+- A show request finds the row and selects a body token by variant. If that
+  token is an admitted `43xxxxxx` text token and the owner admits the request,
+  the panel resets its shown-time, prompt and work flags. Alpha is not reset.
+  Blocking rows also request a pause. If the token is not admitted, the request
+  walks the follow-up chain. The native code has no cycle guard, so the host
+  passes a step budget.
+- A hide request clears the panel only when the raw token equals the current
+  row key. It always releases the pause owner.
+- Each update, a visible blocking panel does three things. It applies the row's
+  picture once. It records and hides two HUD elements (player `+0xb98` and
+  `+0x264`). It requests a button highlight when the row has a button token.
+  After more than one second shown, a continue input restores those elements
+  and walks the follow-up chain. If nothing is shown, the panel closes and the
+  pause is released. Owner mode 5 cancels the panel. An active panel suppresses
+  the notice list.
+- Each drawn frame, alpha moves by `2 * dt` toward 1 while active and toward 0
+  otherwise. Shown-time adds `dt`, and after 0.75 s the prompt ramp adds `2 * dt`.
+- The compact form draws one body line. The full form draws a title, a body and
+  the prompt token `43001643`. Text alpha is `trunc(128 * alpha)` and sprite
+  alpha is `trunc(255 * alpha)`. Normalized rectangles, font IDs and the raw
+  layout halfwords are kept exactly.
+
+## Notices
+
+The notice sink appends one item per token. Font `0700002e` holds for 5 s,
+and a reduced-scale HUD word changes that item's text scale to 0.5. Each updated
+frame reveals one UTF-16 unit; a literal backslash-`n` pair counts as one step.
+Spaces and line breaks start the reveal sound and other units stop it. After the
+reveal, the hold time counts down and the item fades over its last second, then
+expires. The list stacks completed items using the host's measured heights and
+halves its scroll offset each frame. It does not update while a hint panel is
+visible.
+
+## Host adapter
+
+The app's `hud` module resolves tokens through the same `o_text` lookup the
+menus use and draws `o_bondfont` glyphs as frontend quads on the 640x480
+reference canvas. The meaning of the native alignment halfwords, the wrap rules
+and the measurement are not decoded. The adapter therefore uses its own
+left-aligned placement with word wrapping. Panel sprite elements are counted
+but not drawn, because their textures are not located yet.
+
+## Open inputs
+
+- Sprite textures and sizes for the panel elements, and the meaning of the
+  picture selector.
+- The pause owner, the continue input, owner mode 5 and the post-layout gate
+  byte.
+- The variant inputs (controller slot test, user bytes, binding token and
+  controller kind), which belong to the input path.
+- The gameplay HUD: reticle, ammunition and health. The player HUD constructor
+  is located, but its draw rules are not reconstructed.
