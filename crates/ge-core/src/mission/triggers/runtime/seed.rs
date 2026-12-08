@@ -1,0 +1,158 @@
+//! Runtime seeds built from registered triggers. A seed carries only values the
+//! constructors actually derived; anything else stays absent.
+
+use anyhow::{Result, bail};
+
+use super::{ItemHandle, Link, Node, flags};
+use crate::mission::triggers::{
+    AnimatorId, AnimatorState, FactoryStatus, MapContext, Reference, Trigger, TriggerId,
+    TriggerKind,
+};
+
+/// Kind values the runtime handlers read beyond the common record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KindSeed {
+    Generic {
+        /// The original's +0x98 radius (f32 bits).
+        radius_bits: u32,
+        /// Typed sound resource reference, zero when absent.
+        resource: u32,
+    },
+    /// No kind-specific runtime fields beyond the common record.
+    Common,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeSeed {
+    pub id: TriggerId,
+    pub kind: TriggerKind,
+    pub map: MapContext,
+    pub zone: u16,
+    pub ordinal: u16,
+    pub factory_status: FactoryStatus,
+    pub header: u32,
+    pub property_mask: u32,
+    pub position_bits: [u32; 4],
+    /// `None` when the kind's constructor has not been shown to derive it.
+    pub radius_squared_bits: Option<u32>,
+    pub numeric: [u32; 16],
+    pub word74: u32,
+    pub word78: u32,
+    pub animator_index_raw: i32,
+    pub animator: Option<AnimatorId>,
+    pub attached: Option<ItemHandle>,
+    pub mode_byte: u8,
+    pub variant_byte: u8,
+    pub links: [Link; 7],
+    pub parent: Option<TriggerId>,
+    pub kind_seed: KindSeed,
+}
+
+impl NodeSeed {
+    /// Builds a seed from a registered, reference-fixed trigger. Status 2 rows
+    /// start active; their registration-time animator start is already part of
+    /// the registry's animator state. Generic resource providers that were not
+    /// resolved leave the mode bytes unknown and are rejected here.
+    pub fn from_trigger(trigger: &Trigger) -> Result<Self> {
+        if !trigger.is_registered() {
+            bail!("unregistered trigger has no runtime node");
+        }
+        let animator = match trigger.animator() {
+            AnimatorState::Initialized(id) => Some(id),
+            AnimatorState::NotRequired | AnimatorState::Failed | AnimatorState::StoppedAbsent => {
+                None
+            }
+            AnimatorState::Pending => bail!("trigger animator start is still pending"),
+        };
+        let mut links = [Link::Null; 7];
+        for (slot, reference) in trigger.references()[..7].iter().enumerate() {
+            links[slot] = match *reference {
+                Reference::Null => Link::Null,
+                Reference::Trigger(id) => Link::Trigger(id),
+                Reference::Blocked { ordinal } => Link::Blocked { ordinal },
+                Reference::Unresolved => bail!("trigger references are not fixed"),
+            };
+        }
+        let common = trigger.common();
+        let (radius_squared_bits, kind_seed, mode, numeric) = match trigger.kind() {
+            TriggerKind::Generic => {
+                let state = trigger
+                    .generic()
+                    .ok_or_else(|| anyhow::anyhow!("generic trigger lacks derived state"))?;
+                let Some([mode, variant]) = state.mode_bytes() else {
+                    bail!("generic sound provider bytes are unresolved");
+                };
+                (
+                    Some(state.radius_squared_bits()),
+                    KindSeed::Generic {
+                        radius_bits: state.radius_bits(),
+                        resource: state.resource_reference(),
+                    },
+                    [mode, variant],
+                    *trigger.runtime_numeric(),
+                )
+            }
+            // The common record's radius² stays unset until a kind lane proves
+            // which constructors override it.
+            _ => (None, KindSeed::Common, [0, 0], *trigger.runtime_numeric()),
+        };
+        let status = trigger
+            .registration_status()
+            .unwrap_or(trigger.factory_status());
+        Ok(Self {
+            id: trigger.id(),
+            kind: trigger.kind(),
+            map: trigger.map(),
+            zone: trigger.zone(),
+            ordinal: trigger.ordinal(),
+            factory_status: status,
+            header: trigger.runtime_header_flags_raw(),
+            property_mask: common.property_mask_raw,
+            position_bits: common.position_bits,
+            radius_squared_bits,
+            numeric,
+            word74: common.word_74_raw,
+            word78: common.word_78_raw,
+            animator_index_raw: common.animator_index_raw,
+            animator,
+            attached: None,
+            mode_byte: mode[0],
+            variant_byte: mode[1],
+            links,
+            parent: trigger.parent(),
+            kind_seed,
+        })
+    }
+
+    pub(super) fn into_node(self) -> Node {
+        let state = match self.factory_status {
+            FactoryStatus::Status2 => flags::state::ACTIVE,
+            FactoryStatus::Status1 => 0,
+        };
+        Node {
+            id: self.id,
+            kind: self.kind,
+            map: self.map,
+            zone: self.zone,
+            ordinal: self.ordinal,
+            room: self.zone,
+            header: self.header,
+            property_mask: self.property_mask,
+            state,
+            position_bits: self.position_bits,
+            radius_squared_bits: self.radius_squared_bits,
+            numeric: self.numeric,
+            word74: self.word74,
+            word78: self.word78,
+            animator_index_raw: self.animator_index_raw,
+            animator: self.animator,
+            attached: self.attached,
+            mode_byte: self.mode_byte,
+            variant_byte: self.variant_byte,
+            links: self.links,
+            parent: self.parent,
+            children: Vec::new(),
+            kind_seed: self.kind_seed,
+        }
+    }
+}

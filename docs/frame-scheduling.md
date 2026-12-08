@@ -101,6 +101,7 @@ s. That is a consequence of the source rule, not an invented fixed step.
 | Camera | `ItemHandlerPasses` (camera pass) | Strictly after every non-camera item |
 | Animation | handler/component hooks | Use `StepGlobals::seconds_step` / `animation_scaled_step` |
 | World hooks | `WorldClockOwner`, `SessionLevelManager`, `NavigationManager` | Existing retained owners |
+| Triggers | `WorldTreePass` | `triggers::runtime::Runtime::tree_pass`; see `docs/trigger-runtime.md` |
 | Rendering | `RenderSubmit`, `Present` | After the whole game frame |
 
 ## Unknowns

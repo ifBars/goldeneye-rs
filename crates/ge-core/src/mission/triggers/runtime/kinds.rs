@@ -1,0 +1,302 @@
+//! Per-kind runtime handlers (the original's update, poll, message and exit
+//! virtual slots) and the shared dispatch context.
+
+use super::{
+    AnimatorStart, Applied, AttachedOp, AttachedOutcome, Event, Graph, Halt, Host, Link, Message,
+    Pending, Response, flags,
+};
+use crate::mission::triggers::{AnimatorRequest, TriggerId, TriggerKind};
+
+/// Implement this to give a trigger kind runtime behavior. Methods run with the
+/// trigger's identity; the shared context offers the base handler, the inside
+/// test, the common exit and message delivery.
+pub trait KindRuntime {
+    /// Update while active (original slot +0x14).
+    fn active_update(&self, cx: &mut Cx<'_>, id: TriggerId) -> Result<Response, Halt>;
+    /// Update while inactive (original slot +0x18).
+    fn inactive_update(&self, cx: &mut Cx<'_>, id: TriggerId) -> Result<Response, Halt>;
+    /// Message handler (original slot +0x1c).
+    fn message(&self, cx: &mut Cx<'_>, id: TriggerId, message: Message) -> Result<Response, Halt>;
+    /// Exit (original slot +0x20).
+    fn exit(&self, cx: &mut Cx<'_>, id: TriggerId) -> Result<(), Halt>;
+}
+
+/// Registered handlers by kind. Unregistered kinds halt when reached.
+#[derive(Default)]
+pub struct Kinds {
+    entries: Vec<(TriggerKind, Box<dyn KindRuntime>)>,
+}
+
+impl Kinds {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// Handlers reconstructed by the trigger core: Generic and CommonBe.
+    pub fn reconstructed() -> Self {
+        let mut kinds = Self::empty();
+        kinds
+            .register(TriggerKind::Generic, Box::new(super::GenericRuntime))
+            .expect("fresh registry");
+        kinds
+            .register(TriggerKind::CommonBe, Box::new(super::CommonBeRuntime))
+            .expect("fresh registry");
+        kinds
+    }
+
+    pub fn register(
+        &mut self,
+        kind: TriggerKind,
+        runtime: Box<dyn KindRuntime>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.lookup(kind).is_none(),
+            "trigger kind runtime is already registered"
+        );
+        self.entries.push((kind, runtime));
+        Ok(())
+    }
+
+    pub fn supports(&self, kind: TriggerKind) -> bool {
+        self.lookup(kind).is_some()
+    }
+
+    fn lookup(&self, kind: TriggerKind) -> Option<&dyn KindRuntime> {
+        self.entries
+            .iter()
+            .find(|(registered, _)| *registered == kind)
+            .map(|(_, runtime)| runtime.as_ref())
+    }
+}
+
+/// Dispatch context shared by the pass, message delivery and kind handlers.
+pub struct Cx<'a> {
+    pub(super) graph: &'a mut Graph,
+    pub(super) host: &'a mut dyn Host,
+    pub(super) kinds: &'a Kinds,
+    pub(super) events: &'a mut Vec<Event>,
+    pub(super) event_limit: usize,
+    pub(super) events_dropped: &'a mut usize,
+}
+
+impl<'a> Cx<'a> {
+    pub fn graph(&self) -> &Graph {
+        self.graph
+    }
+
+    pub fn host(&mut self) -> &mut dyn Host {
+        self.host
+    }
+
+    pub(super) fn record(&mut self, event: Event) {
+        if self.events.len() < self.event_limit {
+            self.events.push(event);
+        } else {
+            *self.events_dropped += 1;
+        }
+    }
+
+    fn runtime(&self, id: TriggerId) -> Result<&'a dyn KindRuntime, Halt> {
+        let kind = self.graph.node(id).kind;
+        let kinds: &'a Kinds = self.kinds;
+        kinds.lookup(kind).ok_or(Halt {
+            trigger: id,
+            reason: Pending::UnsupportedKind(kind),
+        })
+    }
+
+    pub(super) fn active_update(&mut self, id: TriggerId) -> Result<Response, Halt> {
+        let runtime = self.runtime(id)?;
+        runtime.active_update(self, id)
+    }
+
+    pub(super) fn inactive_update(&mut self, id: TriggerId) -> Result<Response, Halt> {
+        let runtime = self.runtime(id)?;
+        runtime.inactive_update(self, id)
+    }
+
+    pub(super) fn handle_message(
+        &mut self,
+        id: TriggerId,
+        message: Message,
+    ) -> Result<Response, Halt> {
+        let runtime = self.runtime(id)?;
+        runtime.message(self, id, message)
+    }
+
+    /// Runs a kind's exit slot.
+    pub fn exit(&mut self, id: TriggerId) -> Result<(), Halt> {
+        let runtime = self.runtime(id)?;
+        runtime.exit(self, id)
+    }
+
+    pub(super) fn state(&self, id: TriggerId) -> u32 {
+        self.graph.node(id).state
+    }
+
+    pub(super) fn set_state(&mut self, id: TriggerId, state: u32) {
+        self.graph.node_mut(id).state = state;
+    }
+
+    /// Applies a message or own-update result to a trigger's activation.
+    /// `Kill` is handled by the caller for own updates only.
+    pub(super) fn apply_activation(
+        &mut self,
+        id: TriggerId,
+        response: Response,
+    ) -> Result<(), Halt> {
+        let state = self.state(id);
+        match response {
+            Response::Activate if state & (flags::state::ACTIVE | flags::state::DEAD) == 0 => {
+                let mut next = state;
+                if self.graph.node(id).header & flags::header::SEND_ON_ACTIVATE != 0 {
+                    next |= flags::state::SEND_PENDING;
+                }
+                self.set_state(id, next | flags::state::ACTIVE);
+                self.record(Event::Activated(id));
+                self.activation_hook(id)
+            }
+            Response::Deactivate if state & 3 == flags::state::ACTIVE => {
+                self.set_state(id, state & !flags::state::ACTIVE);
+                self.record(Event::Deactivated(id));
+                self.deactivation_hook(id)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Delivers one message to a link target, applying its result. Dead and
+    /// null targets are skipped.
+    pub fn deliver(&mut self, from: TriggerId, link: Link, message: Message) -> Result<(), Halt> {
+        let target = match link {
+            Link::Null => return Ok(()),
+            Link::Blocked { ordinal } => {
+                return Err(Halt {
+                    trigger: from,
+                    reason: Pending::BlockedLink { ordinal },
+                });
+            }
+            Link::Trigger(target) => target,
+        };
+        if self.state(target) & flags::state::DEAD != 0 {
+            return Ok(());
+        }
+        let response = self.handle_message(target, message)?;
+        self.record(Event::Delivered {
+            from,
+            to: target,
+            message,
+            response,
+        });
+        self.apply_activation(target, response)
+    }
+
+    /// Animator start on activation. Without the animator property bit the
+    /// handle is dropped without a destroy call; a negative index keeps it.
+    pub(super) fn activation_hook(&mut self, id: TriggerId) -> Result<(), Halt> {
+        let node = self.graph.node(id);
+        if node.property_mask & flags::property::ANIMATOR == 0 {
+            self.graph.node_mut(id).animator = None;
+            return Ok(());
+        }
+        if node.animator_index_raw < 0 {
+            return Ok(());
+        }
+        let request = AnimatorRequest {
+            trigger: id,
+            kind: node.kind,
+            map: node.map,
+            zone: node.zone,
+            ordinal: node.ordinal,
+            index: node.animator_index_raw,
+            position_bits: node.position_bits,
+        };
+        let old = node.animator;
+        // The map lookup precedes the release; a lookup miss keeps the old one.
+        let start = self.host.start_animator(request);
+        match start {
+            AnimatorStart::Unavailable => Err(Halt::unavailable(id, "trigger animator start")),
+            AnimatorStart::MapDataMissing => Ok(()),
+            AnimatorStart::Created(animator) => {
+                if let Some(old) = old {
+                    self.applied(id, |host| host.destroy_animator(old), "animator destroy")?;
+                }
+                self.graph.node_mut(id).animator = Some(animator);
+                self.applied(
+                    id,
+                    |host| host.animator_signal(animator, 0xff),
+                    "animator signal",
+                )
+            }
+            AnimatorStart::CreateFailed => {
+                if let Some(old) = old {
+                    self.applied(id, |host| host.destroy_animator(old), "animator destroy")?;
+                }
+                self.graph.node_mut(id).animator = None;
+                Ok(())
+            }
+        }
+    }
+
+    pub(super) fn deactivation_hook(&mut self, id: TriggerId) -> Result<(), Halt> {
+        if let Some(animator) = self.graph.node(id).animator {
+            self.applied(
+                id,
+                |host| host.animator_signal(animator, 0x101),
+                "animator signal",
+            )?;
+            self.applied(
+                id,
+                |host| host.destroy_animator(animator),
+                "animator destroy",
+            )?;
+            self.graph.node_mut(id).animator = None;
+        }
+        Ok(())
+    }
+
+    pub(super) fn applied(
+        &mut self,
+        id: TriggerId,
+        call: impl FnOnce(&mut dyn Host) -> Applied,
+        what: &'static str,
+    ) -> Result<(), Halt> {
+        match call(self.host) {
+            Applied::Done => Ok(()),
+            Applied::Unavailable => Err(Halt::unavailable(id, what)),
+        }
+    }
+
+    pub(super) fn attached_op(
+        &mut self,
+        id: TriggerId,
+        op: AttachedOp,
+    ) -> Result<AttachedOutcome, Halt> {
+        let item = self.graph.node(id).attached;
+        match self.host.attached(id, item, op) {
+            AttachedOutcome::Unavailable => Err(Halt::unavailable(id, "attached item")),
+            outcome => Ok(outcome),
+        }
+    }
+
+    /// Common exit: detach the attached item, exit every active child (without
+    /// a deactivation hook) in list order, then release the item.
+    pub fn common_exit(&mut self, id: TriggerId) -> Result<(), Halt> {
+        if self.graph.node(id).attached.is_some() {
+            self.attached_op(id, AttachedOp::Detach)?;
+        }
+        let children = self.graph.node(id).children.clone();
+        for child in children {
+            if self.state(child) & flags::state::ACTIVE != 0 {
+                self.exit(child)?;
+                let state = self.state(child);
+                self.set_state(child, state & !flags::state::ACTIVE);
+            }
+        }
+        if self.graph.node(id).attached.is_some() {
+            self.attached_op(id, AttachedOp::Release)?;
+            self.graph.node_mut(id).attached = None;
+        }
+        Ok(())
+    }
+}

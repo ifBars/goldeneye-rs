@@ -22,6 +22,7 @@ pub mod range27;
 pub mod range82;
 mod registry;
 pub mod resource08;
+pub mod runtime;
 pub mod shape71;
 mod types;
 pub mod zone;

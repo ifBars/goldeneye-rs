@@ -17,6 +17,7 @@ mod range27;
 mod range82;
 mod registry;
 mod resource08;
+mod runtime_seed;
 mod shape71;
 mod source_null;
 mod zone;
