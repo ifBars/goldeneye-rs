@@ -96,6 +96,15 @@ pub struct AnimationScriptReference {
     pub runtime_pointer_raw: u32,
 }
 
+/// One type-0x04 descriptor's section entry in the resident base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ScriptSection {
+    pub directory_index: usize,
+    pub raw_section: u16,
+    pub section_index: usize,
+    pub section_key: u32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct TextureInfo {
     pub width: u16,
@@ -499,6 +508,39 @@ impl Edb {
                 .context("missing animation script directory")?,
             reference,
         )
+    }
+    /// The section entry a type-0x04 descriptor names, read from the logically
+    /// resident base exactly as the geo-file manager's object association does:
+    /// raw section & 0x7fff indexes directory zero and the entry's first word is
+    /// the retained section key. An absent descriptor is a genuine `None`.
+    pub fn base_script_section(&self, reference: u32) -> Result<Option<ScriptSection>> {
+        let Some(descriptor) = self.base_animation_script_reference(reference)? else {
+            return Ok(None);
+        };
+        let base = self
+            .data
+            .get(..usize::try_from(self.header.base_bytes)?)
+            .context("script base exceeds retained file")?;
+        let sections = self.tables.first().context("missing section directory")?;
+        ensure!(
+            sections.name == "sections",
+            "script section requires section directory zero"
+        );
+        let index = usize::from(descriptor.section & 0x7fff);
+        ensure!(
+            index < usize::from(sections.count) && sections.count <= i16::MAX as u16,
+            "script section index out of bounds"
+        );
+        let at = sections
+            .offset
+            .checked_add(index.checked_mul(16).context("section entry overflow")?)
+            .context("section entry overflow")?;
+        Ok(Some(ScriptSection {
+            directory_index: descriptor.directory_index,
+            raw_section: descriptor.section,
+            section_index: index,
+            section_key: Bytes(base).u32(at)?,
+        }))
     }
     /// Reached cached descriptor's body. A cached later section grants no residence.
     pub fn base_animation_script_body(

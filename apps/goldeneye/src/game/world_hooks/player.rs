@@ -17,6 +17,7 @@ use ge_core::mission::{
     },
     triggers::Registry,
 };
+pub(in crate::game) use initializer_tail::GeoFilesView;
 
 pub(super) struct Persistent {
     operations: OperationOwner,
@@ -37,6 +38,9 @@ pub(super) struct Persistent {
     // One process-lifetime game owner, established by this host rather than
     // the source boot state. Retries and cancellation never replace it.
     game: ge_core::mission::player::game_global::Owner,
+    // The static geo-file manager. Each attempt's level bind clears its nodes;
+    // association records outlive that clear, as in the source.
+    geo_files: ge_core::mission::geo_files::Manager,
 }
 impl Persistent {
     pub fn from_constructor() -> Self {
@@ -62,6 +66,12 @@ impl Persistent {
                 ge_core::mission::player::game_global::Provenance::HostReconstructed,
             )
             .expect("nonzero host game owner identity"),
+            geo_files: ge_core::mission::geo_files::Manager::from_boot(
+                ge_core::mission::geo_files::Budget {
+                    nodes: 4096,
+                    associations: 4096,
+                },
+            ),
         }
     }
 }

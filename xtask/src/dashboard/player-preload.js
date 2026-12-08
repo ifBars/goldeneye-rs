@@ -10,7 +10,7 @@ const playerPreloadDashboard = (() => {
   const root = p => p?.stage === 'awaiting_temporary' ? 'player_preload_temporary_pending' : 'player_animation_preload_pending';
   // Initializer suffix after the actual preload return, in source order.
   const tailStages = ['validity_clear','predicate','game_binding','state_cache','base_1bc','physics','vectors','markers','manager_requests','selections','final_item','returned'];
-  const tailDependency = v => ({returned:'player_constructor_tail',failed:'player_initializer_tail_failed',manager_requests:'player_initializer_manager_request',selections:'player_initializer_manager_association',predicate:'initializer_predicate_field_unknown'})[v?.stage] ?? (tailStages.includes(v?.stage)?'player_initializer_tail':null);
+  const tailDependency = v => ({returned:'player_constructor_tail',failed:'player_initializer_tail_failed',manager_requests:'geo_files_release_registered_file',predicate:'initializer_predicate_field_unknown'})[v?.stage] ?? (tailStages.includes(v?.stage)?'player_initializer_tail':null);
   const tailReached = (c,stage) => c?.initializer_tail!=null&&tailStages.indexOf(c.initializer_tail.stage)>=tailStages.indexOf(stage);
   const equivalent = (a,b) => {
     if(a===b) return true;
@@ -287,7 +287,7 @@ const playerPreloadDashboard = (() => {
       // A skipped preload (missing receiver) reaches the root without a suffix cursor.
       if(v===null) return c.stage!=='player_initializer_tail_pending'||c.preload===null&&c.initializer_prefix?.stage==='awaiting_tail';
       const {closed,count,hash}=h;
-      if(!closed(v,['stage','pending_dependency','predicate_reads','predicate_low_byte','d08_written','game_binding','state_cache_known_bytes','physics_present','physics_flags','vectors_written','markers_written','manager_requests_returned','selections','item_final','initializer_return','failure','state_sha256'])) return false;
+      if(!closed(v,['stage','pending_dependency','predicate_reads','predicate_low_byte','d08_written','game_binding','state_cache_known_bytes','physics_present','physics_flags','vectors_written','markers_written','manager_requests_returned','geo_files','selections','item_final','initializer_return','failure','state_sha256'])) return false;
       const failed=v.stage==='failed',at=tailStages.indexOf(v.stage),past=k=>at>tailStages.indexOf(k);
       if(c.preload?.stage!=='returned'||c.preload.helper_returned!==true||!failed&&at<0||v.failure!==failed||v.pending_dependency!==tailDependency(v)||c.pending_dependency!==v.pending_dependency||c.stage!=='player_initializer_tail_pending'||!hash(v.state_sha256)) return false;
       if(failed) return true;
@@ -297,6 +297,13 @@ const playerPreloadDashboard = (() => {
       if((b===null)!==!past('game_binding')||b!==null&&(!closed(b,['owner','epoch','slot','provenance'])||!count(b.owner)||b.owner===0||!count(b.epoch)||b.epoch===0||b.slot!==0||!['source_boot_state_15','host_reconstructed'].includes(b.provenance))) return false;
       const n=v.manager_requests_returned;
       if(v.state_cache_known_bytes!==(past('state_cache')?0xdb00:0)||(v.physics_present===null)!==!past('physics')||v.physics_present===true&&(!count(v.physics_flags)||(v.physics_flags&0x8000)===0)||v.vectors_written!==(past('vectors')?3:0)||v.markers_written!==(past('markers')?4:0)||!count(n)||!(n===14?past('manager_requests'):v.stage==='manager_requests'?n<14:n===0&&!past('manager_requests'))) return false;
+      const g=v.geo_files,first=v.stage==='manager_requests'&&n===0;
+      if(past('markers')&&!first?g===null:!first&&g!==null) return false;
+      if(g!==null){
+        if(!closed(g,['level_bound','level_binds','registered_files','player_file_registered','not_loaded_releases','associations','absent_associations'])||!Array.isArray(g.registered_files)) return false;
+        const registered=g.registered_files.includes(0x01020019),associated=Array.isArray(v.selections)?v.selections.filter(x=>x.associated===true).length:0;
+        if(g.level_bound!==true||!count(g.level_binds)||g.level_binds===0||!g.registered_files.every(f=>count(f)&&Math.floor(f/0x1000000)===1)||g.player_file_registered!==registered||registered&&!(n===0&&v.stage==='manager_requests')||!count(g.not_loaded_releases)||g.not_loaded_releases<n||!count(g.associations)||!count(g.absent_associations)||g.associations+g.absent_associations<associated) return false;
+      }
       if(!Array.isArray(v.selections)||v.selections.length!==5||!v.selections.every(x=>closed(x,['count','drawn','index','start','key_known','stored','associated'])&&(past('manager_requests')||x.count===null)&&(x.drawn===false||count(x.count)&&x.count>0)&&(x.index!==null||x.start===null)&&(x.stored===false||x.key_known===true)&&(x.associated===false||x.stored===true))) return false;
       return (v.item_final===null)===!past('final_item')&&(v.item_final===null||equivalent(v.item_final,[2,0]))&&v.initializer_return===(v.stage==='returned'?1:null);
     } catch { return false; }
@@ -304,7 +311,7 @@ const playerPreloadDashboard = (() => {
   function tailSummary(v) {
     if(v==null) return '';
     const b=v.game_binding,stores=[v.d08_written?'d08 1.0':null,b?`+94 typed game slot ${b.slot} (${b.provenance.replaceAll('_',' ')})`:null,v.state_cache_known_bytes?`${v.state_cache_known_bytes} state-cache bytes`:null,v.physics_present?`physics flags 0x${v.physics_flags.toString(16)}`:null,v.vectors_written?`${v.vectors_written} vectors`:null,v.markers_written?`${v.markers_written} markers`:null].filter(Boolean);
-    return ` Initializer suffix after preload: ${stores.length?stores.join(', '):'no stores yet'}; ${v.manager_requests_returned} of 14 manager requests returned. It waits at ${v.pending_dependency.replaceAll('_',' ')}. Selections, final item bytes and the initializer return are ${v.initializer_return===1?'complete':'not reached'}; player publication remains separate.`;
+    return ` Initializer suffix after preload: ${stores.length?stores.join(', '):'no stores yet'}; ${v.manager_requests_returned} of 14 geo-file releases returned${v.geo_files?` (${v.geo_files.not_loaded_releases} took the file-not-loaded return, ${v.geo_files.associations} association records)`:''}. It waits at ${v.pending_dependency.replaceAll('_',' ')}. Selections, final item bytes and the initializer return are ${v.initializer_return===1?'complete':'not reached'}; player publication remains separate.`;
   }
   return {validate,summary,dependency,root,tail,tailSummary,tailDependency};
 })();

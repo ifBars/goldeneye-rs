@@ -105,8 +105,11 @@ temporary entries (204 found outputs), exhausts38 rows, then the real final
 store clears the shared flag and preload returns. The player initializer now
 runs its post-preload suffix through the lazy predicate, typed game-slot binding
 (host-reconstructed provenance), 64-row state-cache reset, physics flag 0x8000,
-vectors and markers, then waits at the first of 14 resource-manager requests;
-that provider is not reconstructed. Destroyed temporaries' sampled locals do
+vectors and markers, then performs 14 geo-file ReleaseFileObject calls. A level bind clears the
+static manager's nodes; no reached registration names the player file, so each
+release takes its not-loaded return. Five shared-RNG selections store keys and
+append association records (which survive level binds), then the item bytes
+and initializer return 1. The constructor final tail is next. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after

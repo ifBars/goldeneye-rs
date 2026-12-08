@@ -76,6 +76,14 @@ impl FileBinding {
         );
         Ok(body)
     }
+    /// Section key a type-0x04 object descriptor names in the resident base;
+    /// `None` is a genuine absent descriptor.
+    pub(crate) fn script_section_key(&self, reference: u32) -> Result<Option<u32>> {
+        Ok(self
+            .source
+            .base_script_section(reference)?
+            .map(|section| section.section_key))
+    }
     pub(crate) fn file(&self) -> u32 {
         self.source.header.hash
     }

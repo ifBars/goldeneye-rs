@@ -1,6 +1,7 @@
 //! The initializer suffix after preload. Reports reached source operations
 //! separately from manager, publication or player readiness.
 use super::super::super::Owned;
+use crate::game::world_hooks::GeoFilesView;
 use anyhow::{Context, Result, ensure};
 use ge_core::mission::player::{
     constructor::initializer_tail::{PredicateOutcome, PredicateRead, Stage},
@@ -26,6 +27,18 @@ pub struct Selection {
     pub stored: bool,
     pub associated: bool,
 }
+/// The static geo-file manager as the suffix left it. Node identities only;
+/// load state and section records are not modelled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GeoFiles {
+    pub level_bound: bool,
+    pub level_binds: u32,
+    pub registered_files: Vec<u32>,
+    pub player_file_registered: bool,
+    pub not_loaded_releases: usize,
+    pub associations: usize,
+    pub absent_associations: usize,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InitializerTail {
     pub stage: &'static str,
@@ -40,6 +53,7 @@ pub struct InitializerTail {
     pub vectors_written: usize,
     pub markers_written: usize,
     pub manager_requests_returned: usize,
+    pub geo_files: Option<GeoFiles>,
     pub selections: Vec<Selection>,
     pub item_final: Option<[u8; 2]>,
     pub initializer_return: Option<u32>,
@@ -70,6 +84,7 @@ pub(super) fn build(
     world: &World,
     state_cache_known_bytes: usize,
     provenance: Option<Provenance>,
+    geo_files: Option<GeoFilesView>,
 ) -> Result<Option<InitializerTail>> {
     let Some(tail) = &player.initializer_tail else {
         return Ok(None);
@@ -137,6 +152,18 @@ pub(super) fn build(
         vectors_written: tail.vectors_written(),
         markers_written: tail.markers_written(),
         manager_requests_returned: tail.requested_keys().len(),
+        geo_files: geo_files.filter(|g| g.level_bound).map(|g| GeoFiles {
+            level_bound: g.level_bound,
+            level_binds: g.level_binds,
+            player_file_registered: g
+                .nodes
+                .iter()
+                .any(|n| n.file == ge_core::mission::geo_files::PLAYER_FILE),
+            registered_files: g.nodes.iter().map(|n| n.file).collect(),
+            not_loaded_releases: g.not_loaded_releases,
+            associations: g.associations.len(),
+            absent_associations: g.absent_associations,
+        }),
         selections,
         item_final: item.initializer_final(),
         initializer_return: tail.initializer_return(),

@@ -11,8 +11,8 @@ include 34 temporary animation setups, bone-output copies, explicit destructors
 and cache-entry commits. Two temporaries on the last enabled row sample real
 animation frames during their evaluations. After the registry is exhausted, the
 real final store clears the shared preload flag and the helper returns. The
-player initializer suffix then runs until its first resource-manager request;
-see [player creation](player-creation.md).
+player initializer suffix then runs to its return; see
+[player creation](player-creation.md).
 
 ## What runs now
 
@@ -157,9 +157,9 @@ snapshot remains separate.
 
 After preload returns, the initializer suffix completes its validity clear,
 predicate, typed game-slot binding, state-cache reset, physics flag, vectors
-and markers. It then waits at the first of 14 resource-manager requests, whose
-provider is not reconstructed. Its RNG selections, final item bytes and return,
-the constructor's final tail, StartPoint pose application, player publication, completion registration and
+and markers. Its 14 geo-file releases take the file-not-loaded return, its five
+RNG selections append association records, and it writes the final item bytes
+and returns. The constructor's final tail, StartPoint pose application, player publication, completion registration and
 the gameplay camera follow. Frame scheduling for live player poses is also
 unimplemented. The preload owner's sampled locals belong to destroyed
 temporaries, so they do not supply a player pose. No playable mission or

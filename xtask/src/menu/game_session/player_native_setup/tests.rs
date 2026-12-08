@@ -52,7 +52,7 @@ fn fixture() -> Value {
     }
     c["preload"] = super::super::player_preload::tests::native_returned_preload(&c);
     c["stage"] = json!("player_initializer_tail_pending");
-    c["pending_dependency"] = json!("player_initializer_manager_request");
+    c["pending_dependency"] = json!("player_constructor_tail");
     c["initializer_tail"] = super::super::player_initializer_tail::tests::fixture();
     // The suffix's own validity clear and Array64 reset on preload-owned storage.
     c["preload"]["allocations"][2]["known_payload_bytes"] = json!(0xdb00);
@@ -61,7 +61,7 @@ fn fixture() -> Value {
     }
     c["attachment"] = super::super::player_attachment::tests::fixture();
     c["attachment"]["registry_identities"] = json!(36);
-    json!({"pending_dependency":"player_initializer_manager_request","component_initialization":c})
+    json!({"pending_dependency":"player_constructor_tail","component_initialization":c})
 }
 #[test]
 fn observed_tutorial_exhausts_registry_samples_resident_temporaries_and_clears_flag() {

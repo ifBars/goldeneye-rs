@@ -19,6 +19,7 @@ use std::{
 
 pub(in crate::game) use animation::post_bind::ScalarFacts;
 pub use evidence::Evidence;
+pub(in crate::game) use player::GeoFilesView;
 
 struct State {
     clock: clock::Clock,

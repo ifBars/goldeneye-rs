@@ -2042,7 +2042,9 @@ fn validate_tutorial_world(probe: &Value) -> Result<()> {
         ("grouped_members", 239),
         ("group8_members", 4),
         ("selection_calls", 11),
-        ("rng_draws", 2),
+        // Two world draws, then the player initializer's five selections on
+        // the same shared stream.
+        ("rng_draws", 7),
     ] {
         ensure!(
             actor[field] == expected,
@@ -2050,9 +2052,9 @@ fn validate_tutorial_world(probe: &Value) -> Result<()> {
         );
     }
     ensure!(
-        actor["state_sha256"] == "429948e1e53152cab380c18c511be2fe031134bb6f05b00f3ff448ef2bbc29b8"
+        actor["state_sha256"] == "9694d1b1a435554da2dbf56f12d07efe892bd70c099cdd7f59071f9165440851"
             && actor["rng_state_sha256"]
-                == "e7296b219d88c09463334a9d0091795c632b1d600785d62f8a0e40a494cb7d90",
+                == "afe604d7b0fdbc874e3276cd69a9085400355fdff9948fe254915fd3d364d0dd",
         "Tutorial shared actor/handler RNG fingerprint differs from independent source proof"
     );
     let states = &world["resource_states"];

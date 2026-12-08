@@ -270,6 +270,15 @@ impl Owned {
         component_tail::initialize(self, session, world, hook)?;
         initializer::initialize(self, world, hook)?;
         preload::initialize(self, world, sources.identities, hook)?;
-        initializer_tail::initialize(self, world, sources.definitions, hook)
+        initializer_tail::initialize(
+            self,
+            world,
+            initializer_tail::Sources {
+                definitions: sources.definitions,
+                resources: sources.resources,
+                assets: sources.assets,
+            },
+            hook,
+        )
     }
 }

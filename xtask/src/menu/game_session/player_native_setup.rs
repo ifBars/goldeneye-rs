@@ -16,9 +16,9 @@ pub(super) fn validate(player: &Value, expected_player: u64) -> Result<()> {
     player_preload::validate_native(&c["preload"], c, expected_player)?;
     player_initializer_tail::validate_native(&c["initializer_tail"])?;
     ensure!(
-        player["pending_dependency"] == "player_initializer_manager_request"
+        player["pending_dependency"] == "player_constructor_tail"
             && c["stage"] == "player_initializer_tail_pending"
-            && c["pending_dependency"] == "player_initializer_manager_request"
+            && c["pending_dependency"] == "player_constructor_tail"
             && pose["stage"] == "returned"
             && pose["input_raw"] == 1
             && pose["input_signed"] == 1

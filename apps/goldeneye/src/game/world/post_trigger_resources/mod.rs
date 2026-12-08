@@ -125,6 +125,15 @@ impl Owned {
         })
     }
 
+    /// Returned source requests whose file prefix reaches the inner GetFile,
+    /// in source order. Their load outcomes are not part of this census.
+    pub(crate) fn reached_file_requests(&self) -> impl Iterator<Item = (u8, u32)> + '_ {
+        self.returned
+            .iter()
+            .filter(|r| r.request.is_file_request())
+            .map(|r| (r.request.ordinal, r.request.file))
+    }
+
     pub fn evidence(&self) -> &Evidence {
         // The evidence is scoped to this finished source hook. Later player
         // requests reuse these actual wrappers without rewriting that snapshot.

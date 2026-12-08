@@ -1,20 +1,19 @@
 //! The initializer suffix after the whole preload helper returns. Effects run
 //! on the same retained base, reset, item, physics, Shared and RNG owners.
-//! The resource-manager request has no source-faithful provider yet, so it
-//! stays a named pending dependency rather than a fabricated success.
+//! The fourteen ReleaseFileObject calls and five association records go to the
+//! static geo-file manager. A release that finds a registered node stays a
+//! named pending dependency rather than a fabricated success.
 use super::{Owned, world_hooks};
-use crate::game::actors::Definitions;
+use crate::game::{actors::Definitions, world::post_trigger_resources};
 use anyhow::{Context, Result, ensure};
-use ge_assets::supplied_data::InitializerTable;
-use ge_core::mission::player::{
-    constructor::initializer_tail::{Marker, Pending, PredicateFields, Step, Table, Target},
-    world::World,
+use ge_assets::{resource::GameAssets, supplied_data::InitializerTable};
+use ge_core::mission::{
+    geo_files::{self, Node, Release, Site},
+    player::{
+        constructor::initializer_tail::{Marker, Pending, PredicateFields, Step, Table, Target},
+        world::World,
+    },
 };
-
-/// The 800e4070 manager request is not reconstructed yet.
-pub(super) const MANAGER_REQUEST_DEPENDENCY: &str = "player_initializer_manager_request";
-/// The 800e3480 manager association is not reconstructed yet.
-pub(super) const MANAGER_ASSOCIATION_DEPENDENCY: &str = "player_initializer_manager_association";
 
 struct Supplied(InitializerTable);
 impl Table for Supplied {
@@ -29,16 +28,43 @@ impl Table for Supplied {
     }
 }
 
+pub(super) struct Sources<'a> {
+    pub definitions: &'a mut Definitions,
+    pub resources: &'a mut post_trigger_resources::Owned,
+    pub assets: &'a mut GameAssets,
+}
+
 struct Owners<'a> {
     player: &'a mut Owned,
     world: &'a mut World,
-    definitions: &'a mut Definitions,
+    sources: Sources<'a>,
     hook: &'a world_hooks::Attempt,
 }
 impl Owners<'_> {
     fn item(&mut self) -> Result<&mut ge_core::mission::player::item::Item> {
         let id = self.player.base.item().context("initializer item absent")?;
         self.world.item_mut(id)
+    }
+    /// GetFile registrations this attempt reached before the initializer, in
+    /// source order: post-trigger object requests, then the third-person
+    /// visual row. Other loader stages are not reproduced by this host.
+    fn reached_registrations(&self) -> Vec<Node> {
+        let mut reached: Vec<Node> = self
+            .sources
+            .resources
+            .reached_file_requests()
+            .map(|(ordinal, file)| Node {
+                file,
+                site: Site::PostTriggerObject { ordinal },
+            })
+            .collect();
+        if let Some(visual) = self.player.components.preparation.visual() {
+            reached.push(Node {
+                file: visual.file(),
+                site: Site::PlayerVisual,
+            });
+        }
+        reached
     }
 }
 impl PredicateFields for Owners<'_> {
@@ -117,20 +143,43 @@ impl Target for Owners<'_> {
                 .store_initializer_marker(marker.offset(), marker.value()),
         }
     }
-    fn manager_request(&mut self, _: usize, _: u32) -> Result<Step<()>> {
-        Ok(Step::Pending(MANAGER_REQUEST_DEPENDENCY))
+    fn manager_request(&mut self, ordinal: usize, key: u32) -> Result<Step<()>> {
+        if ordinal == 0 {
+            // The level bind precedes every registration reached this attempt.
+            let reached = self.reached_registrations();
+            self.hook.bind_geo_files_level(&reached)?;
+        }
+        Ok(
+            match self
+                .hook
+                .release_geo_file_object(geo_files::PLAYER_FILE, key)?
+            {
+                Step::Done(Release::FileNotLoaded) => Step::Done(()),
+                Step::Pending(reason) => Step::Pending(reason),
+            },
+        )
     }
     fn draw_u32(&mut self) -> Result<u32> {
         self.hook.ensure_current()?;
-        self.definitions.draw_u32()
+        self.sources.definitions.draw_u32()
     }
     fn store_selection(&mut self, selection: usize, key: u32) -> Result<()> {
         self.player
             .reset
             .store_initializer_selection(selection, key)
     }
-    fn manager_associate(&mut self, _: usize, _: u32) -> Result<Step<()>> {
-        Ok(Step::Pending(MANAGER_ASSOCIATION_DEPENDENCY))
+    fn manager_associate(&mut self, _: usize, key: u32) -> Result<Step<()>> {
+        // The common-file preload owns this wrapper; the host binding is the
+        // same supplied-data adaptation used by the component helpers.
+        let file = self
+            .sources
+            .resources
+            .lookup_player_file(geo_files::PLAYER_FILE, self.sources.assets)?;
+        let section = file.script_section_key(key)?;
+        self.hook.ensure_current()?;
+        self.hook
+            .associate_geo_file_object(geo_files::PLAYER_FILE, section)?;
+        Ok(Step::Done(()))
     }
     fn store_item_final(&mut self) -> Result<()> {
         self.item()?.store_initializer_final()
@@ -140,7 +189,7 @@ impl Target for Owners<'_> {
 pub(super) fn initialize(
     player: &mut Owned,
     world: &mut World,
-    definitions: &mut Definitions,
+    sources: Sources<'_>,
     hook: &world_hooks::Attempt,
 ) -> Result<()> {
     hook.ensure_current()?;
@@ -163,7 +212,7 @@ pub(super) fn initialize(
         &mut Owners {
             player,
             world,
-            definitions,
+            sources,
             hook,
         },
         &mut table,

@@ -28,8 +28,8 @@ pub(super) fn dependency(v: &Value) -> Option<&'static str> {
     match v["stage"].as_str()? {
         "returned" => Some("player_constructor_tail"),
         "failed" => Some("player_initializer_tail_failed"),
-        "manager_requests" => Some("player_initializer_manager_request"),
-        "selections" => Some("player_initializer_manager_association"),
+        // Only a release that finds a registered node pauses at this stage.
+        "manager_requests" => Some("geo_files_release_registered_file"),
         "predicate" => Some("initializer_predicate_field_unknown"),
         _ => Some("player_initializer_tail"),
     }
@@ -54,6 +54,7 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
             "vectors_written",
             "markers_written",
             "manager_requests_returned",
+            "geo_files",
             "selections",
             "item_final",
             "initializer_return",
@@ -142,6 +143,7 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
             },
         "initializer stores or manager request count precede their source order"
     );
+    validate_geo_files(v, &past)?;
     let selections = v["selections"].as_array().context("selections absent")?;
     ensure!(selections.len() == 5, "initializer has five selections");
     for s in selections {
@@ -180,11 +182,64 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Measured Tutorial checkpoint: every store before the first manager request.
-pub(super) fn validate_native(v: &Value) -> Result<()> {
+/// The static manager is level-bound at the first release. A registered player
+/// file can only leave the suffix paused at that release.
+fn validate_geo_files(v: &Value, past: &dyn Fn(&str) -> bool) -> Result<()> {
+    let g = &v["geo_files"];
+    let at_first = v["stage"] == "manager_requests" && v["manager_requests_returned"] == 0;
     ensure!(
-        v["stage"] == "manager_requests"
-            && v["pending_dependency"] == "player_initializer_manager_request"
+        if past("markers") && !at_first {
+            !g.is_null()
+        } else {
+            at_first || g.is_null()
+        },
+        "geo-file manager binding precedes or skips the first release"
+    );
+    if g.is_null() {
+        return Ok(());
+    }
+    closed(
+        g,
+        &[
+            "level_bound",
+            "level_binds",
+            "registered_files",
+            "player_file_registered",
+            "not_loaded_releases",
+            "associations",
+            "absent_associations",
+        ],
+    )?;
+    let files = g["registered_files"]
+        .as_array()
+        .context("registered files absent")?;
+    let registered = files.iter().any(|f| *f == 0x0102_0019_u64);
+    let returned = count(v, "manager_requests_returned")?;
+    let associated = v["selections"].as_array().map_or(0, |s| {
+        s.iter().filter(|s| s["associated"] == true).count() as u64
+    });
+    ensure!(
+        g["level_bound"] == true
+            && count(g, "level_binds")? > 0
+            && files
+                .iter()
+                .all(|f| f.as_u64().is_some_and(|f| f >> 24 == 1))
+            && g["player_file_registered"] == registered
+            && (!registered || (returned == 0 && v["stage"] == "manager_requests"))
+            && count(g, "not_loaded_releases")? >= returned
+            && count(g, "associations")? + count(g, "absent_associations")? >= associated,
+        "geo-file manager view differs from the reached releases"
+    );
+    Ok(())
+}
+
+/// Measured Tutorial checkpoint: the initializer returns after fourteen
+/// not-loaded releases and five associated selections.
+pub(super) fn validate_native(v: &Value) -> Result<()> {
+    let g = &v["geo_files"];
+    ensure!(
+        v["stage"] == "returned"
+            && v["pending_dependency"] == "player_constructor_tail"
             && v["predicate_reads"] == json!(["byte_5e4", "word_710"])
             && v["predicate_low_byte"] == 1
             && v["d08_written"] == true
@@ -195,17 +250,28 @@ pub(super) fn validate_native(v: &Value) -> Result<()> {
             && v["physics_flags"] == 0xc000
             && v["vectors_written"] == 3
             && v["markers_written"] == 4
-            && v["manager_requests_returned"] == 0
-            && v["item_final"].is_null()
-            && v["initializer_return"].is_null()
+            && v["manager_requests_returned"] == 14
+            && g["level_bound"] == true
+            && g["player_file_registered"] == false
+            && g["not_loaded_releases"] == 14
+            && g["associations"] == 5
+            && g["absent_associations"] == 0
+            && v["item_final"] == json!([2, 0])
+            && v["initializer_return"] == 1
             && v["failure"] == false,
-        "Tutorial initializer suffix does not stop at the first manager request"
+        "Tutorial initializer suffix does not return after its manager operations"
     );
     for s in v["selections"].as_array().context("selections absent")? {
+        let n = count(s, "count")?;
         ensure!(
-            s == &json!({"count":null,"drawn":false,"index":null,"start":null,
-                "key_known":false,"stored":false,"associated":false}),
-            "Tutorial initializer selections ran before manager requests"
+            n > 0
+                && s["drawn"] == true
+                && count(s, "index")? < n
+                && !s["start"].is_null()
+                && s["key_known"] == true
+                && s["stored"] == true
+                && s["associated"] == true,
+            "Tutorial initializer selection skipped its draw, store or association"
         );
     }
     Ok(())

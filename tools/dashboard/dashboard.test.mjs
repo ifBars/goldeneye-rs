@@ -4125,22 +4125,35 @@ const tailHelpers={
   hash:v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v),
 };
 function tailFixture() {
-  const selection={count:null,drawn:false,index:null,start:null,key_known:false,stored:false,associated:false};
-  const tail={stage:'manager_requests',pending_dependency:'player_initializer_manager_request',predicate_reads:['byte_5e4','word_710'],
+  const selection=(count,index,start)=>({count,drawn:true,index,start,key_known:true,stored:true,associated:true});
+  const tail={stage:'returned',pending_dependency:'player_constructor_tail',predicate_reads:['byte_5e4','word_710'],
     predicate_low_byte:1,d08_written:true,game_binding:{owner:1,epoch:1,slot:0,provenance:'host_reconstructed'},state_cache_known_bytes:0xdb00,
-    physics_present:true,physics_flags:0xc000,vectors_written:3,markers_written:4,manager_requests_returned:0,
-    selections:Array.from({length:5},()=>({...selection})),item_final:null,initializer_return:null,failure:false,state_sha256:'d'.repeat(64)};
+    physics_present:true,physics_flags:0xc000,vectors_written:3,markers_written:4,manager_requests_returned:14,
+    geo_files:{level_bound:true,level_binds:1,registered_files:[0x010a0001,0x010a0002],player_file_registered:false,not_loaded_releases:14,associations:5,absent_associations:0},
+    selections:[selection(3,1,0),selection(2,0,3),selection(1,0,5),selection(3,2,6),selection(2,1,9)],item_final:[2,0],initializer_return:1,failure:false,state_sha256:'d'.repeat(64)};
   return {tail,component:{stage:'player_initializer_tail_pending',pending_dependency:tail.pending_dependency,preload:{stage:'returned',helper_returned:true},initializer_tail:tail}};
 }
-test('initializer suffix waits at the first manager request without claiming selections or publication',async()=>{
+test('initializer suffix returns after not-loaded releases and associated selections without claiming publication',async()=>{
   const m=await preloadDashboardModule(),{tail,component}=tailFixture();
   assert.equal(m.tail(tail,component,tailHelpers),true);
-  assert.equal(m.tailDependency(tail),'player_initializer_manager_request');
+  assert.equal(m.tailDependency(tail),'player_constructor_tail');
   const text=m.tailSummary(tail);
-  assert.match(text,/0 of 14 manager requests returned/);
+  assert.match(text,/14 of 14 geo-file releases returned \(14 took the file-not-loaded return, 5 association records\)/);
   assert.match(text,/host reconstructed/);
-  assert.match(text,/not reached; player publication remains separate/);
+  assert.match(text,/complete; player publication remains separate/);
   assert.equal(m.tail(null,{stage:'player_initializer_tail_pending'},tailHelpers),false);
+});
+test('initializer suffix pauses at a registered player file before any release returns',async()=>{
+  const m=await preloadDashboardModule(),{tail,component}=tailFixture();
+  Object.assign(tail,{stage:'manager_requests',pending_dependency:'geo_files_release_registered_file',manager_requests_returned:0,item_final:null,initializer_return:null});
+  tail.selections=tail.selections.map(()=>({count:null,drawn:false,index:null,start:null,key_known:false,stored:false,associated:false}));
+  Object.assign(tail.geo_files,{registered_files:[0x01020019],player_file_registered:true,not_loaded_releases:0,associations:0});
+  component.pending_dependency=tail.pending_dependency;
+  assert.equal(m.tail(tail,component,tailHelpers),true);
+  tail.geo_files=null;
+  assert.equal(m.tail(tail,component,tailHelpers),true);
+  tail.manager_requests_returned=1;
+  assert.equal(m.tail(tail,component,tailHelpers),false);
 });
 test('initializer suffix rejects eager predicates untyped binding early preload and fabricated later stores',async()=>{
   const m=await preloadDashboardModule();
@@ -4154,11 +4167,16 @@ test('initializer suffix rejects eager predicates untyped binding early preload 
     (t)=>{t.state_cache_known_bytes=0x36c;},
     (t)=>{t.physics_flags=0x4000;},
     (t)=>{t.markers_written=3;},
-    (t)=>{t.manager_requests_returned=14;},
-    (t)=>{t.selections[0].count=2;},
-    (t)=>{t.selections[1].associated=true;},
-    (t)=>{t.item_final=[2,0];},
-    (t)=>{t.initializer_return=1;},
+    (t)=>{t.manager_requests_returned=13;},
+    (t)=>{t.geo_files=null;},
+    (t)=>{t.geo_files.player_file_registered=true;},
+    (t)=>{t.geo_files.not_loaded_releases=13;},
+    (t)=>{t.geo_files.associations=4;},
+    (t)=>{t.geo_files.registered_files=[0x81000000];},
+    (t)=>{t.selections[0].count=0;},
+    (t)=>{t.selections[1].stored=false;},
+    (t)=>{t.item_final=[2,1];},
+    (t)=>{t.initializer_return=null;},
     (t,c)=>{c.pending_dependency='player_initializer_post_preload';},
     (t)=>{t.unexpected=true;},
   ];

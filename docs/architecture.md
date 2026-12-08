@@ -765,7 +765,8 @@ the evaluating temporary's own skeleton. The native path completes all 168
 calls and 34 temporary entries, then clears the shared flag through its real
 final store and returns. The player initializer suffix then owns its typed
 game-settings slot reference (`mission::player::game_global`), resets the
-shared 64-row state cache and stops at its first resource-manager request.
+shared 64-row state cache, then releases from and associates with the static
+geo-file manager (`mission::geo_files`) and returns.
 Scalar snapshots for diagnostics do not issue source reads.
 Failed requests or unresolved dependency work preserve
 Pending rather than making cached bytes resident. The returned initializer receipt

@@ -186,7 +186,13 @@ pub(super) fn build(
                 .allocation(ge_core::mission::player::constructor::Kind::Array64)
                 .map_or(0, |allocation| allocation.known_payload_bytes()))
         })?;
-        initializer_tail::build(player, world, known, Some(hook.player_game_provenance()?))?
+        initializer_tail::build(
+            player,
+            world,
+            known,
+            Some(hook.player_game_provenance()?),
+            Some(hook.geo_files_view()?),
+        )?
     } else {
         None
     };

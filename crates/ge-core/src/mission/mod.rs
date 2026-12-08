@@ -3,6 +3,7 @@
 pub mod actor_definitions;
 pub mod animator;
 pub mod catalog;
+pub mod geo_files;
 pub mod loader;
 pub mod maps;
 pub mod objectives;
