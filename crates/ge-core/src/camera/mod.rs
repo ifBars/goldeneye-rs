@@ -9,14 +9,32 @@
 //! evidence; unresolved branches return [`CameraUnresolved`] instead of a
 //! substitute result.
 mod bob;
+mod bob_state;
+mod eye;
 mod frame;
 mod handler;
+mod init;
 mod shake;
+mod sources;
 mod trig;
 mod vector;
 mod view;
 
 pub use bob::{ViewBob, apply_view_bob};
+pub use bob_state::{
+    BobGlobals, BobPosture, BobPresets, BobState, initial_bob_state, update_bob_state, view_bob,
+};
+pub use eye::{
+    CacheRead, CameraBone, EyeInputs, EyeProduction, EyeUnresolved, EyeWrites, OwnerItemPose,
+    SourceReturn, ViewCacheSlot, produce_eye, read_view_cache,
+};
+pub use init::{
+    HandlerInit, HandlerInitGlobals, ModeChange, OrbitSeed, PhysicsFlags, TargetItem,
+    initialize_handler, seed_eye_mode0, seed_target, set_mode,
+};
+pub use sources::{
+    ShakeRequest, ShakeSlot, ShakeSourceTable, ShakeSourceUnresolved, ShakeTick, SourceOwner,
+};
 pub use frame::{CameraFrame, CameraFrameInputs, update_camera_frame};
 pub use handler::{
     CameraHandler, HandlerTransition, PlayerCameraSource, PlayerNewView, PlayerViewCache,
