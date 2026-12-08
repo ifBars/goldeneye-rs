@@ -241,8 +241,17 @@ impl GpuScene {
         })
     }
     pub fn update_camera(&self, queue: &wgpu::Queue, camera: Camera, aspect: f32) -> Result<()> {
-        let bytes = camera
-            .matrix(aspect)?
+        self.update_view_projection(queue, camera.matrix(aspect)?)
+    }
+    /// Upload a caller-built column-major `projection * view` matrix (for
+    /// example `ge_core::camera::column_major_view_projection`). This only
+    /// replaces the camera uniform; it establishes no gameplay readiness.
+    pub fn update_view_projection(&self, queue: &wgpu::Queue, matrix: [f32; 16]) -> Result<()> {
+        anyhow::ensure!(
+            matrix.iter().all(|v| v.is_finite()),
+            "non-finite view projection"
+        );
+        let bytes = matrix
             .into_iter()
             .flat_map(f32::to_ne_bytes)
             .collect::<Vec<_>>();

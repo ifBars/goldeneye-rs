@@ -1,6 +1,7 @@
 //! Independent runtime behavior. No file I/O, graphics, original code or wall-clock state.
 pub mod action_tables;
 pub mod animation;
+pub mod camera;
 pub mod collision;
 pub mod frame;
 pub mod frontend;
