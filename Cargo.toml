@@ -19,6 +19,10 @@ sha2 = "0.10"
 png = "0.18"
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 cpal = { version = "=0.18.2", default-features = false }
+# SDL3 (zlib) built from source and linked statically; only the gamepad subsystem is used.
+sdl3 = { version = "=0.22.1", default-features = false, features = ["build-from-source-static"] }
+# Trims the SDL source build to the joystick/gamepad stack (no audio, video or GPU).
+sdl3-sys = { version = "=0.7.3", default-features = false, features = ["no-sdl-audio", "no-sdl-video", "no-sdl-gpu", "no-sdl-render", "no-sdl-camera", "no-sdl-dialog", "no-sdl-tray"] }
 wgpu = {version="=30.0.1",default-features=false,features=["std","parking_lot","dx12","vulkan","wgsl"]}
 pollster = "0.4"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11"] }
@@ -27,6 +31,12 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync"] }
 bytes = "1"
+
+# Rust links the release C runtime on MSVC, so the static SDL build must not use
+# CMake's Debug configuration (/MDd). Any optimised dev level selects
+# RelWithDebInfo (/MD).
+[profile.dev.package.sdl3-sys]
+opt-level = 1
 
 [profile.release]
 lto = "thin"

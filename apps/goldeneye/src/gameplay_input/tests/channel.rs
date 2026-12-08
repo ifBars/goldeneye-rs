@@ -1,7 +1,8 @@
 use super::*;
 use crate::gameplay_input::{
     bindings::Bindings,
-    gamepad::{Gamepad, XInputGamepad},
+    devices::{PadSnapshot, button},
+    gamepad::Gamepad,
     keyboard::KeyboardMouse,
 };
 use ge_core::input::{Buttons, DEFAULT_AXIS_REMAP};
@@ -16,17 +17,17 @@ fn disconnect_releases_translated_pad_and_clears_axes_once() {
         auxiliary: 0x80,
         ..Default::default()
     };
-    let held = XInputGamepad {
-        buttons: 0x1000,
-        thumb_ly: 32767,
+    let held = PadSnapshot {
+        left: [0, -32767],
         ..Default::default()
-    };
-    channel.frame(true, pad.sample(Some(held)).as_ref(), context);
+    }
+    .with(&[button::SOUTH]);
+    channel.frame(true, Some(&pad.sample(&held)), context);
     let previous = *channel.state();
     assert_ne!(previous.held[0], Buttons::NONE);
     assert_ne!(previous.axes, [0.0; 4]);
     assert_eq!(
-        channel.frame(false, pad.sample(None).as_ref(), context),
+        channel.frame(false, None, context),
         HostUpdate::ReleasedDisconnected
     );
     assert_eq!(channel.state().released, previous.held);
@@ -35,7 +36,8 @@ fn disconnect_releases_translated_pad_and_clears_axes_once() {
     assert_eq!(channel.state().axis_remap, [3, 2, 1, 0]);
     channel.frame(false, None, context);
     assert_eq!(channel.state().released, [Buttons::NONE; 2]);
-    channel.frame(true, pad.sample(Some(held)).as_ref(), context);
+    let mut pad = Gamepad::new(Bindings::default().gamepad);
+    channel.frame(true, Some(&pad.sample(&held)), context);
     assert_ne!(channel.state().pressed[0], Buttons::NONE);
 }
 

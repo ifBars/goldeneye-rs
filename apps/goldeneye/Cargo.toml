@@ -21,3 +21,5 @@ winit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 cpal.workspace = true
+sdl3.workspace = true
+sdl3-sys.workspace = true
