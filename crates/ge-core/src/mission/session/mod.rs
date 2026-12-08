@@ -133,6 +133,7 @@ pub struct Session {
     descriptor: Option<Descriptor>,
     managers: Option<Managers>,
     member_records: Option<records::Owner>,
+    local_user_name: Option<Box<[u16]>>,
     pending: Option<SessionId>,
     active: Option<SessionId>,
     source_create_counter: u32,
@@ -156,6 +157,7 @@ impl Session {
             descriptor: None,
             managers: None,
             member_records: None,
+            local_user_name: None,
             pending: None,
             active: None,
             source_create_counter: 8,
@@ -236,7 +238,10 @@ impl Session {
                 self.member_records = Some(records);
                 self.stage = Stage::Admitting;
             }
-            OperationResult::Failed => self.stage = Stage::Failed(Failure::Create),
+            OperationResult::Failed => {
+                self.local_user_name = None;
+                self.stage = Stage::Failed(Failure::Create);
+            }
         }
         Ok(())
     }
@@ -269,6 +274,7 @@ impl Session {
             }
             OperationResult::Failed => {
                 self.pending = None;
+                self.local_user_name = None;
                 self.stage = Stage::Failed(Failure::Admission);
             }
         }
@@ -284,6 +290,7 @@ impl Session {
         self.descriptor = None;
         self.managers = None;
         self.member_records = None;
+        self.local_user_name = None;
         self.readiness_load = None;
         self.player_load = None;
         self.lifecycle_byte_40 = 0;

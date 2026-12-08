@@ -2,6 +2,8 @@
 //! The factory retains the supplied name; it does not select a profile.
 use anyhow::{Result, ensure};
 
+use super::super::{Session, Stage, player_load::PlayerRequest};
+
 /// The two reached local-user call sites use different names and record fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caller {
@@ -67,6 +69,48 @@ fn validate(units: &[u16]) -> Result<()> {
         "invalid local-user name snapshot"
     );
     Ok(())
+}
+
+impl Session {
+    /// Retain the caller's reached selection while constructing this session's
+    /// one local user. An unavailable record does not install a default. The
+    /// factory name cannot be replaced after construction.
+    pub fn capture_local_user_name(&mut self, selection: Selection<'_>) -> Result<()> {
+        ensure!(
+            self.stage == Stage::Creating,
+            "local-user name captured out of sequence"
+        );
+        ensure!(
+            self.local_user_name.is_none(),
+            "local-user name already captured"
+        );
+        let units = match selection {
+            Selection::PendingProfileName => return Ok(()),
+            Selection::CallerDefault(units) | Selection::ProfileOverride(units) => units,
+        };
+        validate(units)?;
+        self.local_user_name = Some(units.into());
+        Ok(())
+    }
+
+    /// Return the name only for the currently admitted creation request. A
+    /// captured empty slice is Some; None means the name was never observed.
+    pub fn local_user_name_for_player(&self, request: &PlayerRequest) -> Result<Option<&[u16]>> {
+        ensure!(
+            self.stage == Stage::Active && self.active == Some(self.session_id),
+            "local-user name requires an active session"
+        );
+        ensure!(
+            self.player_load.is_some_and(|attempt| {
+                attempt.session() == request.session()
+                    && attempt.user() == request.user()
+                    && attempt.attempt() == request.attempt()
+            }) && request.session() == self.session_id
+                && request.user() == self.user_id,
+            "local-user name request has a stale or foreign owner"
+        );
+        Ok(self.local_user_name.as_deref())
+    }
 }
 
 #[cfg(test)]
