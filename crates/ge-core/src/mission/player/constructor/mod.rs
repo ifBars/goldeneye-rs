@@ -3,7 +3,9 @@
 mod allocation;
 pub mod component_tail;
 pub mod continuation;
+pub mod final_tail;
 pub mod initializer_prefix;
+pub mod initializer_tail;
 pub mod pose;
 pub mod preload;
 mod preload_storage;
