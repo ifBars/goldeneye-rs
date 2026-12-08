@@ -1,5 +1,6 @@
 mod menu;
 mod mission;
+mod notice_packages;
 mod parity;
 mod report;
 mod startup;
@@ -1230,6 +1231,28 @@ fn notices() -> Result<()> {
             host,
         ],
     )?)?;
+    // Metadata can include optional source crates activated only in its
+    // resolution graph (not in the host build). Use Cargo's feature-aware
+    // build tree to select normal/build dependencies before reading licenses.
+    let tree = String::from_utf8(output(
+        Path::new("cargo"),
+        &[
+            "tree",
+            "--locked",
+            "--workspace",
+            "--target",
+            host,
+            "--edges",
+            "normal,build",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+            "--color",
+            "never",
+        ],
+    )?)?;
+    let enabled = notice_packages::parse_tree(&tree)?;
     let mut text = format!(
         "# Third-party notices\n\nGenerated from Cargo.lock for {host}. Includes transitive and build dependencies for this host; no original game code.\n\n",
     );
@@ -1237,7 +1260,14 @@ fn notices() -> Result<()> {
         .as_array()
         .context("packages")?
         .iter()
-        .filter(|p| !p["source"].is_null())
+        .filter(|p| {
+            !p["source"].is_null()
+                && enabled.contains(&format!(
+                    "{} v{}",
+                    p["name"].as_str().unwrap_or(""),
+                    p["version"].as_str().unwrap_or("")
+                ))
+        })
         .collect();
     packages.sort_by_key(|p| p["name"].as_str().unwrap_or(""));
     for p in packages {
