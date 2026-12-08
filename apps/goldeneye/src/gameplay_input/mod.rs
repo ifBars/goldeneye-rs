@@ -16,5 +16,6 @@
     )
 )]
 pub mod bindings;
+pub mod channel;
 pub mod gamepad;
 pub mod keyboard;

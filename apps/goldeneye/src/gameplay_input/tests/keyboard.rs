@@ -84,3 +84,14 @@ fn samples_feed_the_core_translation() {
     assert_eq!(channel.pointer.position, [0.5, 0.5]);
     assert!(channel.pointer.valid);
 }
+
+#[test]
+fn background_cursor_event_does_not_resurface_after_focus_returns() {
+    let mut input = device();
+    input.focus(false);
+    input.cursor_moved([100.0, 100.0], [640, 480]);
+    input.focus(true);
+    assert_eq!(input.sample().pointer_valid, 0);
+    input.cursor_moved([100.0, 100.0], [640, 480]);
+    assert_eq!(input.sample().pointer_valid, 1);
+}

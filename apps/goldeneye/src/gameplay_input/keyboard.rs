@@ -35,7 +35,9 @@ impl KeyboardMouse {
     }
 
     pub fn cursor_moved(&mut self, position: [f64; 2], window_size: [u32; 2]) {
-        self.cursor = Some((position, window_size));
+        if self.focused {
+            self.cursor = Some((position, window_size));
+        }
     }
 
     pub fn cursor_left(&mut self) {

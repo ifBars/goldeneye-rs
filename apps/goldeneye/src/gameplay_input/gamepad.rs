@@ -17,6 +17,7 @@ pub struct XInputGamepad {
 pub struct Gamepad {
     bindings: GamepadBindings,
     previous_hold: u32,
+    focused: bool,
 }
 
 impl Gamepad {
@@ -24,7 +25,14 @@ impl Gamepad {
         Self {
             bindings,
             previous_hold: 0,
+            focused: true,
         }
+    }
+
+    /// Background polling must not steer or fire. Keep the connection while
+    /// producing a neutral sample, including one release edge for held buttons.
+    pub fn focus(&mut self, focused: bool) {
+        self.focused = focused;
     }
 
     /// `None` means no pad is connected; the channel then has no sample.
@@ -33,17 +41,25 @@ impl Gamepad {
             self.previous_hold = 0;
             return None;
         };
+        let pad = if self.focused {
+            pad
+        } else {
+            XInputGamepad::default()
+        };
         let threshold = self.bindings.trigger_threshold;
         let hold = self
             .bindings
             .buttons
             .iter()
-            .filter(|(button, _)| match button.xinput_bit() {
-                Some(bit) => pad.buttons & bit != 0,
-                None if *button == super::bindings::PadButton::LeftTrigger => {
-                    pad.left_trigger >= threshold
-                }
-                None => pad.right_trigger >= threshold,
+            .filter(|(button, _)| {
+                self.focused
+                    && match button.xinput_bit() {
+                        Some(bit) => pad.buttons & bit != 0,
+                        None if *button == super::bindings::PadButton::LeftTrigger => {
+                            pad.left_trigger >= threshold
+                        }
+                        None => pad.right_trigger >= threshold,
+                    }
             })
             .fold(0, |acc, (_, classic)| acc | classic.kpad_bit());
         let changed = hold ^ self.previous_hold;

@@ -74,6 +74,28 @@ but not drawn, because their textures are not located yet.
 
 ## Open inputs
 
+### Retained sprite mutations
+
+`ge-core::hud::sprite` now covers the reached sprite position and visibility
+writes and the animation selector used by the hint picture. It accepts supplied
+owner fields rather than constructing an unverified HUD. Panel updates preserve
+unrelated flags; setting position also sets bit 2 (`801a3ff0`).
+
+The picture selector (`801a4380`) is an animation seek, not a texture index.
+It checks the sprite object and its animation separately. Unknown bindings stay
+pending. A zero selector seeks zero without reading the divisor; otherwise the
+unsigned selector is converted to single precision and divided by sprite `+0x10`.
+The final argument selects virtual slot `+0x28` or `+0x2c`. Only after that call
+returns does the helper set or clear flag bit 0 according to the playback byte.
+The host callback may fail without committing that flag write. Null bindings
+skip both the callback and flag write. Zero divisors are not silently repaired.
+
+Synthetic tests cover those branches and retained fields. This does not load
+sprite assets, evaluate their animations, produce quads or connect a live HUD.
+The full constructor and render path remain separate work.
+
+### Remaining providers
+
 - Sprite textures and sizes for the panel elements, and the meaning of the
   picture selector.
 - The pause owner, the continue input, owner mode 5 and the post-layout gate

@@ -11,6 +11,7 @@
 //! mode gates. Callers pass those as explicit raw inputs.
 pub mod hints;
 pub mod notices;
+pub mod sprite;
 pub mod text_box;
 
 #[cfg(test)]

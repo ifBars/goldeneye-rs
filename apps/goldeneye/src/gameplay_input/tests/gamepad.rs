@@ -69,3 +69,31 @@ fn classic_samples_reach_the_translation_when_allowed() {
     );
     assert_eq!(channel.axes[3], -1.0);
 }
+
+#[test]
+fn unfocused_pad_releases_once_and_ignores_all_polled_controls() {
+    let mut bindings = Bindings::default().gamepad;
+    bindings.trigger_threshold = 0;
+    let mut pad = Gamepad::new(bindings);
+    let state = XInputGamepad {
+        buttons: 0x1000,
+        thumb_lx: 32767,
+        thumb_ry: 32767,
+        ..Default::default()
+    };
+    let held = classic(&pad.sample(Some(state)).unwrap()).hold;
+    assert_ne!(held, 0);
+    pad.focus(false);
+    let neutral = classic(&pad.sample(Some(state)).unwrap());
+    assert_eq!(
+        (neutral.hold, neutral.trigger, neutral.release),
+        (0, 0, held)
+    );
+    assert_eq!(
+        (neutral.left_stick, neutral.right_stick),
+        ([0.0; 2], [0.0; 2])
+    );
+    assert_eq!(classic(&pad.sample(Some(state)).unwrap()).release, 0);
+    pad.focus(true);
+    assert_eq!(classic(&pad.sample(Some(state)).unwrap()).trigger, held);
+}
