@@ -163,3 +163,27 @@ Next reconstruct actor-manager `80303110`, component virtual slot `0x48` and
 backend `8027eb20`, before connecting the full clearance state and typed body
 activation. Manager-owned live population, mutation/cache invalidation, skinning
 and original numeric/runtime comparisons remain open.
+
+### Actor line scaffolding
+
+Three pure, callback-driven `ge-core` modules now cover the actor side of line
+queries without claiming live integration:
+
+- `collision::actor_line` walks manager items, components, Script nested
+  children and ordinary children in linked order. It keeps the item pose as the
+  dispatch parent, passes the sticky pose context by value to handlers, applies
+  the cached stop byte with its distinct item/Script capture points, and clears
+  poses in source order. Linked visits, virtual calls and depth are budgeted.
+- `collision::actor_pose` resolves one placement cache entry: cache hits read no
+  inputs, the force flag implies placement, extra/incoming parents compose by
+  flag, and failure commits no cache or context state. Missing caches or parents
+  are errors, never identity fallbacks.
+- `collision::actor_frame` builds the current Entity line frame by inverting only
+  the upper 3x3, copying translation and the homogeneous row, and maps world line
+  values through it without a homogeneous divide.
+
+Their tests use synthetic matrices and fixtures only. Host reciprocal and
+trigonometric seeds stand in for console estimates, so exact original floating
+point behavior is unverified. Virtual handler kinds, the typed line backend,
+manager-owned population and the snapshot adapter remain unbound; nothing
+registers these modules as live gameplay.

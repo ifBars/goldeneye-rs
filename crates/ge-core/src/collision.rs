@@ -1,6 +1,9 @@
 //! Native type-three oriented boxes and mesh-local triangle contact construction.
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+pub mod actor_frame;
+pub mod actor_line;
+pub mod actor_pose;
 pub mod batch;
 pub mod bounds;
 pub mod bsp_segment;
