@@ -2,6 +2,7 @@
 pub mod action_tables;
 pub mod animation;
 pub mod collision;
+pub mod frame;
 pub mod frontend;
 pub mod frontend_animation;
 pub mod frontend_fade;
