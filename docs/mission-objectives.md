@@ -42,13 +42,17 @@ unresolved:
   the per-trigger script interpreter. A trigger whose mask has bit 26 and a
   non-negative script index starts that interpreter on activation. Opcode
   0xb7 runs the state command and 0xba the second command family. The
-  map-owned script table they read is not yet decoded.
+  script table and interpreter are now reconstructed as unwired rules; see
+  docs/trigger-scripts.md.
 - The Tutorial's mission-end trigger. The mission-flow end request takes a
   reason code. Reason 2 changes to the frontend level `01080004`; the others
   are tally continue, restart, checkpoint restart and load-pending-level.
   Static analysis shows only menu callers. On the Tutorial, the pause-menu
-  quit action opens a dedicated menu page. The success path is not
-  established.
+  quit action opens a dedicated menu page. Static analysis now traces a
+  success path that does not use the end request: a final Tutorial script
+  messages a level-exit trigger, which stores a pending level that the app
+  update hands to the level change. See docs/trigger-scripts.md. One hop in
+  that chain and its runtime behavior remain unverified.
 
 Notice tokens are identifiers only. The hint table and the notice list are
 described in [tutorial-hud.md](tutorial-hud.md). None of this establishes original-runtime parity.

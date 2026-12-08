@@ -7,6 +7,7 @@ pub mod map_runtime;
 pub mod maps;
 pub mod objectives;
 pub mod startpoints;
+pub mod trigger_scripts;
 mod triggers;
 pub mod tutorial_hints;
 pub mod world;
