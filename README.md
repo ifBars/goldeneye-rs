@@ -133,8 +133,9 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Back | Esc |
 
 Gameplay controls will be documented once the player is playable. Keyboard and
-mouse act as a Wii Remote and Nunchuk. Gamepad support (Xbox, PlayStation,
-GameCube adapter and Wii Remote) is planned.
+mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)
+maps Xbox, PlayStation, Switch Pro, GameCube adapter and Wii Remote devices.
+Gameplay does not use it yet, and no device has been tested on real hardware.
 
 ## Development
 

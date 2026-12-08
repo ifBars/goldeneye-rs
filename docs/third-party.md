@@ -7,6 +7,12 @@ Rust versions are pinned in Cargo.lock. Direct dependencies include nod, wgpu,
 winit, cpal, jpeg-decoder, png, serde, clap, anyhow, sha2 and pollster. Cargo
 downloads their code separately; it is not vendored in this repository.
 
+The native executable on Windows also links SDL3, which the `sdl3` crate builds
+from source (zlib License). SDL's bundled HIDAPI is used under its BSD-style
+option. `cargo xtask notices` copies both texts from the downloaded
+`sdl3-src` crate. SDL contains other permissively licensed components; review
+them for the enabled subsystems before distributing binaries.
+
 The networking transport crate, `ge-net-transport`, adds quinn, rustls, rcgen,
 tokio and bytes, all MIT and/or Apache-2.0 (rustls also ISC). Its TLS provider
 is ring, under Apache-2.0 and ISC. The native executable does not link this

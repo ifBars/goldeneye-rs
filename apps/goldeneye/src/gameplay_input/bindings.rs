@@ -205,7 +205,9 @@ pub struct KeyboardBindings {
     pub nunchuk_stick: StickKeys,
 }
 
-/// XInput button names (the `XINPUT_GAMEPAD` bit layout).
+/// Generic gamepad buttons by position, named after the Xbox labels in that
+/// position (`A` is the bottom face button, SDL's south). Stored names are
+/// stable across the XInput-era and SDL backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PadButton {
     DpadUp,
@@ -214,6 +216,7 @@ pub enum PadButton {
     DpadRight,
     Start,
     Back,
+    Guide,
     LeftThumb,
     RightThumb,
     LeftShoulder,
@@ -227,23 +230,25 @@ pub enum PadButton {
 }
 
 impl PadButton {
-    /// Bit in `XINPUT_GAMEPAD::wButtons`; triggers are analog and have none.
-    pub const fn xinput_bit(self) -> Option<u16> {
+    /// SDL gamepad button index; triggers are analog and have none.
+    pub const fn sdl_button(self) -> Option<u8> {
+        use super::devices::button;
         Some(match self {
-            Self::DpadUp => 0x0001,
-            Self::DpadDown => 0x0002,
-            Self::DpadLeft => 0x0004,
-            Self::DpadRight => 0x0008,
-            Self::Start => 0x0010,
-            Self::Back => 0x0020,
-            Self::LeftThumb => 0x0040,
-            Self::RightThumb => 0x0080,
-            Self::LeftShoulder => 0x0100,
-            Self::RightShoulder => 0x0200,
-            Self::A => 0x1000,
-            Self::B => 0x2000,
-            Self::X => 0x4000,
-            Self::Y => 0x8000,
+            Self::DpadUp => button::DPAD_UP,
+            Self::DpadDown => button::DPAD_DOWN,
+            Self::DpadLeft => button::DPAD_LEFT,
+            Self::DpadRight => button::DPAD_RIGHT,
+            Self::Start => button::START,
+            Self::Back => button::BACK,
+            Self::Guide => button::GUIDE,
+            Self::LeftThumb => button::LEFT_STICK,
+            Self::RightThumb => button::RIGHT_STICK,
+            Self::LeftShoulder => button::LEFT_SHOULDER,
+            Self::RightShoulder => button::RIGHT_SHOULDER,
+            Self::A => button::SOUTH,
+            Self::B => button::EAST,
+            Self::X => button::WEST,
+            Self::Y => button::NORTH,
             Self::LeftTrigger | Self::RightTrigger => return None,
         })
     }
@@ -253,9 +258,12 @@ impl PadButton {
 #[serde(deny_unknown_fields)]
 pub struct GamepadBindings {
     pub buttons: Vec<(PadButton, ClassicButton)>,
-    /// Analog trigger value (0..255) at which a trigger counts as pressed.
+    /// Trigger travel on a 0..255 scale (SDL's 0..32767 rescaled) at which a
+    /// trigger counts as pressed.
     pub trigger_threshold: u8,
-    /// Radial thumbstick dead zones on the raw -32768..32767 scale.
+    /// Radial thumbstick dead zones on SDL's -32768..32767 scale. They apply
+    /// only to generic pads; Wii Remote and GameCube sticks keep their
+    /// original-path handling.
     pub left_dead_zone: u16,
     pub right_dead_zone: u16,
 }
@@ -314,7 +322,8 @@ impl Default for Bindings {
                     (PadButton::DpadLeft, ClassicButton::Left),
                     (PadButton::DpadRight, ClassicButton::Right),
                 ],
-                // XInput's documented XINPUT_GAMEPAD_* threshold constants.
+                // XInput's documented XINPUT_GAMEPAD_* threshold constants,
+                // kept as port defaults on SDL's matching axis scale.
                 trigger_threshold: 30,
                 left_dead_zone: 7849,
                 right_dead_zone: 8689,

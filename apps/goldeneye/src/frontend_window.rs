@@ -99,6 +99,8 @@ pub fn run(
         last_cursor: None,
         active: true,
         retry_at: None,
+        #[cfg(windows)]
+        gamepads: start_gamepads(options),
     };
     let window_result = event_loop.run_app(&mut app);
     let result = (|| -> Result<Viewed> {
@@ -382,6 +384,31 @@ struct App<'a> {
     last_cursor: Option<PhysicalPosition<f64>>,
     active: bool,
     retry_at: Option<Instant>,
+    /// SDL gamepad backend; `None` when it is off or failed to start, which
+    /// means no gamepad input.
+    #[cfg(windows)]
+    gamepads: Option<crate::gameplay_input::sdl::SdlInput>,
+}
+
+/// Bounded and hidden probes must not depend on host devices, so they never
+/// start the gamepad backend. A malformed bindings file is reported and left
+/// untouched; the backend then stays off.
+#[cfg(windows)]
+fn start_gamepads(options: &Options) -> Option<crate::gameplay_input::sdl::SdlInput> {
+    use crate::gameplay_input::{bindings, sdl::SdlInput};
+    if options.hidden || options.frames.is_some() {
+        return None;
+    }
+    let result = bindings::default_path()
+        .and_then(|path| bindings::load(&path))
+        .and_then(|bindings| SdlInput::new(bindings.gamepad));
+    match result {
+        Ok(input) => Some(input),
+        Err(error) => {
+            eprintln!("gamepad input unavailable: {error:#}");
+            None
+        }
+    }
 }
 impl App<'_> {
     /// All keyboard, pointer and bounded-probe commands cross this boundary.
@@ -661,6 +688,13 @@ impl ApplicationHandler for App<'_> {
         }
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // Gamepad frames are read here but not yet consumed by gameplay. An
+        // inactive window still pumps, so devices read as neutral and
+        // hot-plug stays current.
+        #[cfg(windows)]
+        if let Some(gamepads) = &mut self.gamepads {
+            gamepads.pump(self.active);
+        }
         if !self.active && self.options.frames.is_none() {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;

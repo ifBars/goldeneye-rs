@@ -1201,6 +1201,18 @@ fn asset_smoke(disc: &Path) -> Result<Value> {
     )
 }
 
+/// Notices of libraries that a source crate builds into the executable.
+/// `sdl3-src` carries SDL (zlib) and SDL's bundled HIDAPI, which this project
+/// uses under its BSD-style option (`LICENSE.txt` records the choice).
+const EMBEDDED_NOTICES: &[(&str, &[&str])] = &[(
+    "sdl3-src",
+    &[
+        "SDL/LICENSE.txt",
+        "SDL/src/hidapi/LICENSE.txt",
+        "SDL/src/hidapi/LICENSE-bsd.txt",
+    ],
+)];
+
 fn notices() -> Result<()> {
     let rustc = String::from_utf8(output(Path::new("rustc"), &["-vV"])?)?;
     let host = rustc
@@ -1259,6 +1271,22 @@ fn notices() -> Result<()> {
                 license_paths.push(path);
             }
         }
+        // Source crates whose bundled library is compiled into the executable
+        // keep that library's notices below their own root.
+        let name = p["name"].as_str().context("package name")?;
+        for (crate_name, paths) in EMBEDDED_NOTICES {
+            if name == *crate_name {
+                for path in *paths {
+                    let path = root.join(path);
+                    ensure!(
+                        path.is_file(),
+                        "embedded notice {} missing for {name}; inspect upstream before packaging",
+                        path.display()
+                    );
+                    license_paths.push(path);
+                }
+            }
+        }
         license_paths.sort();
         license_paths.dedup();
         // Some upstream crates omit workspace-root licenses from their published crate.
@@ -1278,7 +1306,11 @@ fn notices() -> Result<()> {
         for path in license_paths {
             text.push_str(&format!(
                 "### {}\n\n```text\n{}\n```\n\n",
-                path.file_name().unwrap_or_default().to_string_lossy(),
+                // Crate-relative paths keep same-named embedded notices apart.
+                path.strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/"),
                 fs::read_to_string(&path)?
             ));
         }

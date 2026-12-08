@@ -1,5 +1,6 @@
 use super::*;
 use crate::gameplay_input::bindings::Bindings;
+use crate::gameplay_input::devices::button;
 use ge_core::input::{Buttons, ChannelState, RemoteFrameContext};
 
 fn classic(status: &RemoteStatus) -> ClassicStatus {
@@ -10,41 +11,56 @@ fn classic(status: &RemoteStatus) -> ClassicStatus {
 }
 
 #[test]
-fn disconnected_pad_has_no_sample_and_resets_edges() {
+fn a_fresh_device_reports_a_new_press() {
+    let held = PadSnapshot::default().with(&[button::SOUTH]);
     let mut pad = Gamepad::new(Bindings::default().gamepad);
-    let held = XInputGamepad {
-        buttons: 0x1000,
-        ..Default::default()
-    };
-    assert_eq!(classic(&pad.sample(Some(held)).unwrap()).trigger, 0x0040);
-    assert!(pad.sample(None).is_none());
+    assert_eq!(classic(&pad.sample(&held)).trigger, 0x0040);
+    assert_eq!(classic(&pad.sample(&held)).trigger, 0, "still held");
+    let mut reconnected = Gamepad::new(Bindings::default().gamepad);
     assert_eq!(
-        classic(&pad.sample(Some(held)).unwrap()).trigger,
+        classic(&reconnected.sample(&held)).trigger,
         0x0040,
-        "reconnect reports a fresh press"
+        "reconnect starts with nothing held"
     );
+}
+
+#[test]
+fn positional_faces_follow_the_classic_layout() {
+    let mut pad = Gamepad::new(Bindings::default().gamepad);
+    let all = PadSnapshot::default().with(&[
+        button::SOUTH,
+        button::EAST,
+        button::WEST,
+        button::NORTH,
+        button::START,
+        button::BACK,
+    ]);
+    // b 0x40, a 0x10, y 0x20, x 0x08, + 0x400, - 0x1000.
+    assert_eq!(classic(&pad.sample(&all)).hold, 0x1478);
 }
 
 #[test]
 fn triggers_use_the_configured_threshold() {
     let mut pad = Gamepad::new(Bindings::default().gamepad);
-    let mut state = XInputGamepad {
-        left_trigger: 29,
-        right_trigger: 30,
+    // 30/255 of SDL's 0..32767 trigger travel is 3855.
+    let mut state = PadSnapshot {
+        triggers: [3790, 3856],
         ..Default::default()
     };
-    assert_eq!(classic(&pad.sample(Some(state)).unwrap()).hold, 0x0004);
-    state.left_trigger = 255;
-    assert_eq!(classic(&pad.sample(Some(state)).unwrap()).hold, 0x0084);
+    assert_eq!(classic(&pad.sample(&state)).hold, 0x0004);
+    state.triggers[0] = AXIS_MAX;
+    assert_eq!(classic(&pad.sample(&state)).hold, 0x0084);
+    assert_eq!(trigger_byte(AXIS_MAX), 255);
+    assert_eq!(trigger_byte(0), 0);
 }
 
 #[test]
-fn thumbsticks_have_radial_dead_zones_and_unit_travel() {
-    assert_eq!(stick(7000, 0, 7849), [0.0, 0.0]);
-    assert_eq!(stick(32767, 0, 7849), [1.0, 0.0]);
-    let [x, y] = stick(-32768, -32768, 7849);
-    assert!((x.hypot(y) - 1.0).abs() < 1e-6 && x < 0.0 && y < 0.0);
-    let [_, half] = stick(0, 20308, 7849);
+fn thumbsticks_have_radial_dead_zones_unit_travel_and_y_up() {
+    assert_eq!(stick([7000, 0], 7849), [0.0, 0.0]);
+    assert_eq!(stick([32767, 0], 7849), [1.0, 0.0]);
+    let [x, y] = stick([-32768, -32768], 7849);
+    assert!((x.hypot(y) - 1.0).abs() < 1e-6 && x < 0.0 && y > 0.0);
+    let [_, half] = stick([0, -20308], 7849);
     assert!((half - 0.5).abs() < 1e-3, "{half}");
 }
 
@@ -52,17 +68,17 @@ fn thumbsticks_have_radial_dead_zones_and_unit_travel() {
 fn classic_samples_reach_the_translation_when_allowed() {
     let mut pad = Gamepad::new(Bindings::default().gamepad);
     let mut channel = ChannelState::new([0, 1, 2, 3]);
-    let state = XInputGamepad {
-        buttons: 0x0200,
-        right_trigger: 255,
-        thumb_ry: 32767,
+    let state = PadSnapshot {
+        right: [0, -32768],
+        triggers: [0, AXIS_MAX],
         ..Default::default()
-    };
+    }
+    .with(&[button::RIGHT_SHOULDER]);
     let context = RemoteFrameContext {
         classic_allowed: true,
         ..Default::default()
     };
-    channel.update_remote(pad.sample(Some(state)).as_ref(), context);
+    channel.update_remote(Some(&pad.sample(&state)), context);
     assert_eq!(
         channel.held[0],
         Buttons::R | Buttons::ZR | Buttons::STICK2_UP

@@ -94,6 +94,10 @@ Native evidence keeps using the hidden, muted New Game probes and exact gates.
 
 ## Track 2: gamepad backend
 
+**Status:** the backend, mapping and synthetic tests are in place; see
+[gamepad backend](gamepad-backend.md). Gameplay does not consume it yet, and no
+family has been tested on real hardware.
+
 ### Backend choice
 
 Use SDL3's gamepad and joystick subsystems through the `sdl3` crate, built from
