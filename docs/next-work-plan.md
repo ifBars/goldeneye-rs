@@ -80,8 +80,10 @@ the original behavior when switched off:
 
 With a real profile name supplied, continue native New Game:
 
-1. Apply the user string in `80108230`, including `P+990` formatting and
-   `notify(2)`, then return from the constructor.
+1. Bind the captured user name to the live destination and notification owners in
+   `80108230`. The tested effect sequence skips the name write for empty or
+   unchanged input, but still delivers `notify(2)` if enabled and a receiver exists.
+   The live adapter and constructor return are not wired yet.
 2. Wire `mission::session::player_load::publication` into the native path.
 3. Wire the phase-21 cursor (`poll_phase21`, `binds_player`, `Phase21`) and the
    camera creation it performs. Reconstruct world-view registration
