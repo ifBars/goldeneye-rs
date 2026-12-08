@@ -41,8 +41,16 @@ fn core_bits_follow_the_recovered_table() {
     for (kpad, internal) in rows {
         assert_eq!(core_buttons(kpad), internal, "kpad {kpad:#x}");
     }
-    assert_eq!(core_buttons(0x8000), Buttons::NONE, "HOME is not an internal bit");
-    assert_eq!(core_buttons(0x00e0), Buttons::NONE, "unused bits stay unused");
+    assert_eq!(
+        core_buttons(0x8000),
+        Buttons::NONE,
+        "HOME is not an internal bit"
+    );
+    assert_eq!(
+        core_buttons(0x00e0),
+        Buttons::NONE,
+        "unused bits stay unused"
+    );
 }
 
 #[test]
@@ -85,13 +93,15 @@ fn remote_edges_come_from_kpad_words_not_a_held_diff() {
 fn nunchuk_stick_sets_direction_bits_past_strict_threshold() {
     let mut channel = ChannelState::new(IDENTITY);
     let mut sample = remote(0, 0, 0, DeviceType::Nunchuk);
-    sample.extension = RemoteExtension::Nunchuk {
-        stick: [0.75, 0.8],
-    };
+    sample.extension = RemoteExtension::Nunchuk { stick: [0.75, 0.8] };
     channel.update_remote(Some(&sample), RemoteFrameContext::default());
     assert_eq!(channel.axes[0], 0.75);
     assert_eq!(channel.axes[1], -0.8);
-    assert_eq!(channel.held[0], Buttons::STICK1_UP, "0.75 itself is not past");
+    assert_eq!(
+        channel.held[0],
+        Buttons::STICK1_UP,
+        "0.75 itself is not past"
+    );
     assert_eq!(channel.pressed[0], Buttons::STICK1_UP);
     // Held stick produces no new press on the next frame.
     channel.update_remote(Some(&sample), RemoteFrameContext::default());
@@ -190,7 +200,10 @@ fn home_is_requested_or_suppressed_but_never_a_button() {
         home_suppressed: true,
         ..Default::default()
     };
-    assert_eq!(channel.update_remote(Some(&home), suppressed), updated(false));
+    assert_eq!(
+        channel.update_remote(Some(&home), suppressed),
+        updated(false)
+    );
     assert_eq!(channel.held[0], Buttons::NONE);
 }
 
@@ -275,7 +288,11 @@ fn look_layouts_select_components_in_source_order() {
         (9, [0.3, 0.4]),
     ];
     for (raw, look) in cases {
-        assert_eq!(select_look(LookLayout::from_raw(raw), sticks), look, "{raw}");
+        assert_eq!(
+            select_look(LookLayout::from_raw(raw), sticks),
+            look,
+            "{raw}"
+        );
     }
 }
 

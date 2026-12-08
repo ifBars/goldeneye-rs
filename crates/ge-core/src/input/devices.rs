@@ -48,7 +48,9 @@ pub enum RemoteExtension {
     None,
     /// Normalised Nunchuk stick, y positive up. Nunchuk C/Z arrive in the core
     /// button words (KPAD 0x4000 / 0x2000).
-    Nunchuk { stick: [f32; 2] },
+    Nunchuk {
+        stick: [f32; 2],
+    },
     Classic(ClassicStatus),
 }
 

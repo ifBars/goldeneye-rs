@@ -1,0 +1,86 @@
+use super::*;
+use crate::gameplay_input::bindings::Bindings;
+use ge_core::input::{Buttons, ChannelState, RemoteFrameContext};
+
+fn device() -> KeyboardMouse {
+    KeyboardMouse::new(Bindings::default().keyboard)
+}
+
+fn stick(status: &RemoteStatus) -> [f32; 2] {
+    match status.extension {
+        RemoteExtension::Nunchuk { stick } => stick,
+        other => panic!("expected nunchuk, got {other:?}"),
+    }
+}
+
+#[test]
+fn buttons_produce_kpad_edges_once() {
+    let mut input = device();
+    input.mouse_button(MouseButton::Left, true);
+    let first = input.sample();
+    assert_eq!(
+        (first.hold, first.trigger, first.release),
+        (0x0400, 0x0400, 0)
+    );
+    let second = input.sample();
+    assert_eq!((second.hold, second.trigger), (0x0400, 0));
+    input.mouse_button(MouseButton::Left, false);
+    let third = input.sample();
+    assert_eq!((third.hold, third.release), (0, 0x0400));
+}
+
+#[test]
+fn wasd_deflects_the_nunchuk_with_unit_diagonals() {
+    let mut input = device();
+    input.key(KeyCode::KeyW, true);
+    assert_eq!(stick(&input.sample()), [0.0, 1.0]);
+    input.key(KeyCode::KeyD, true);
+    let [x, y] = stick(&input.sample());
+    assert!((x.hypot(y) - 1.0).abs() < 1e-6 && x > 0.0 && y > 0.0);
+    input.key(KeyCode::KeyS, true);
+    assert_eq!(stick(&input.sample()), [1.0, 0.0], "opposites cancel");
+}
+
+#[test]
+fn cursor_inside_the_window_is_a_valid_pointer() {
+    let mut input = device();
+    assert_eq!(input.sample().pointer_valid, 0);
+    input.cursor_moved([0.0, 300.0], [800, 600]);
+    let status = input.sample();
+    assert_eq!(status.pointer_valid, 1);
+    assert_eq!(status.pointer, [-1.0, 0.0]);
+    input.cursor_moved([800.0, 10.0], [800, 600]);
+    assert_eq!(input.sample().pointer_valid, 0, "right edge is outside");
+    input.cursor_moved([10.0, 10.0], [800, 600]);
+    input.cursor_left();
+    assert_eq!(input.sample().pointer_valid, 0);
+}
+
+#[test]
+fn focus_loss_releases_held_inputs() {
+    let mut input = device();
+    input.key(KeyCode::KeyE, true);
+    input.cursor_moved([10.0, 10.0], [800, 600]);
+    assert_eq!(input.sample().hold, 0x0800);
+    input.focus(false);
+    let status = input.sample();
+    assert_eq!(
+        (status.hold, status.release, status.pointer_valid),
+        (0, 0x0800, 0)
+    );
+    input.key(KeyCode::KeyE, true);
+    assert_eq!(input.sample().hold, 0, "unfocused presses are ignored");
+}
+
+#[test]
+fn samples_feed_the_core_translation() {
+    let mut input = device();
+    let mut channel = ChannelState::new([0, 1, 2, 3]);
+    input.mouse_button(MouseButton::Right, true);
+    input.key(KeyCode::KeyA, true);
+    input.cursor_moved([400.0, 300.0], [800, 600]);
+    channel.update_remote(Some(&input.sample()), RemoteFrameContext::default());
+    assert_eq!(channel.held[0], Buttons::Z | Buttons::STICK1_LEFT);
+    assert_eq!(channel.pointer.position, [0.5, 0.5]);
+    assert!(channel.pointer.valid);
+}

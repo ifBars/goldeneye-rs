@@ -2,8 +2,8 @@
 use super::{
     Buttons, DeviceType, GameCubeStatus, RemoteExtension, RemoteStatus,
     translate::{
-        GAMECUBE_STICK_DIVISOR, GAMECUBE_SUBSTICK_DIVISOR, GAMECUBE_TRIGGER_CLAMP,
-        classic_buttons, core_buttons, gamecube_buttons, gamecube_stick_bits, wii_stick_bits,
+        GAMECUBE_STICK_DIVISOR, GAMECUBE_SUBSTICK_DIVISOR, GAMECUBE_TRIGGER_CLAMP, classic_buttons,
+        core_buttons, gamecube_buttons, gamecube_stick_bits, wii_stick_bits,
     },
 };
 use serde::{Deserialize, Serialize};

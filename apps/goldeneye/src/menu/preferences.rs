@@ -80,44 +80,50 @@ impl Preferences {
         if settings == self.saved {
             return Ok(false);
         }
-        let parent = self
-            .path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(std::path::Path::new("."));
-        fs::create_dir_all(parent)?;
-        let name = self
-            .path
-            .file_name()
-            .context("settings path has no filename")?
-            .to_string_lossy();
-        let temporary = parent.join(format!(
-            ".{name}.{}-{}.tmp",
-            std::process::id(),
-            NEXT_FILE.fetch_add(1, Ordering::Relaxed)
-        ));
         let bytes = serde_json::to_vec_pretty(&Document {
             schema_version: 1,
             settings,
         })?;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        let result = (|| -> Result<()> {
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result.with_context(|| format!("saving settings {}", self.path.display()))?;
+        write_atomic(&self.path, &bytes)
+            .with_context(|| format!("saving settings {}", self.path.display()))?;
         self.saved = settings;
         Ok(true)
     }
+}
+
+/// Writes `bytes` beside `path` and renames it into place only after a
+/// complete, flushed write. A failed write removes its temporary file and
+/// preserves the prior document.
+pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    fs::create_dir_all(parent)?;
+    let name = path
+        .file_name()
+        .context("settings path has no filename")?
+        .to_string_lossy();
+    let temporary = parent.join(format!(
+        ".{name}.{}-{}.tmp",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let result = (|| -> Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 #[cfg(test)]
