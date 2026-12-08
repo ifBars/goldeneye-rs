@@ -766,7 +766,8 @@ calls and 34 temporary entries, then clears the shared flag through its real
 final store and returns. The player initializer suffix then owns its typed
 game-settings slot reference (`mission::player::game_global`), resets the
 shared 64-row state cache, then releases from and associates with the static
-geo-file manager (`mission::geo_files`) and returns.
+geo-file manager (`mission::geo_files`) and returns. The constructor's final
+tail applies the StartPoint pose and zone and waits at the local user's name.
 Scalar snapshots for diagnostics do not issue source reads.
 Failed requests or unresolved dependency work preserve
 Pending rather than making cached bytes resident. The returned initializer receipt

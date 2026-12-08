@@ -4143,6 +4143,13 @@ test('initializer suffix returns after not-loaded releases and associated select
   assert.match(text,/complete; player publication remains separate/);
   assert.equal(m.tail(null,{stage:'player_initializer_tail_pending'},tailHelpers),false);
 });
+test('a later final tail roots the component without changing the returned initializer suffix',async()=>{
+  const m=await preloadDashboardModule(),{tail,component}=tailFixture();
+  Object.assign(component,{stage:'player_final_tail_pending',pending_dependency:'player_local_user_name_string',final_tail:{stage:'user_string'}});
+  assert.equal(m.tail(tail,component,tailHelpers),true);
+  tail.stage='selections';
+  assert.equal(m.tail(tail,component,tailHelpers),false);
+});
 test('initializer suffix pauses at a registered player file before any release returns',async()=>{
   const m=await preloadDashboardModule(),{tail,component}=tailFixture();
   Object.assign(tail,{stage:'manager_requests',pending_dependency:'geo_files_release_registered_file',manager_requests_returned:0,item_final:null,initializer_return:null});

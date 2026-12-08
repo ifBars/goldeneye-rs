@@ -159,7 +159,8 @@ After preload returns, the initializer suffix completes its validity clear,
 predicate, typed game-slot binding, state-cache reset, physics flag, vectors
 and markers. Its 14 geo-file releases take the file-not-loaded return, its five
 RNG selections append association records, and it writes the final item bytes
-and returns. The constructor's final tail, StartPoint pose application, player publication, completion registration and
+and returns. The constructor's final tail stores the StartPoint pose and zone, then
+waits at the local user's name string. Player publication, completion registration and
 the gameplay camera follow. Frame scheduling for live player poses is also
 unimplemented. The preload owner's sampled locals belong to destroyed
 temporaries, so they do not supply a player pose. No playable mission or

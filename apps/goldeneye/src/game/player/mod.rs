@@ -5,6 +5,7 @@ mod component_tail;
 pub(super) mod components;
 mod constructor_tail;
 mod evidence;
+mod final_tail;
 mod initializer;
 mod initializer_tail;
 mod loadout;
@@ -57,6 +58,7 @@ pub(super) struct Owned {
     initializer_prefix: Option<ge_core::mission::player::constructor::initializer_prefix::Pending>,
     preload: Option<preload::Owned>,
     initializer_tail: Option<ge_core::mission::player::constructor::initializer_tail::Pending>,
+    final_tail: Option<ge_core::mission::player::constructor::final_tail::Pending>,
     operations: usize,
     catalog_entries: usize,
     rng_reads: usize,
@@ -173,6 +175,7 @@ impl Owned {
             initializer_prefix: None,
             preload: None,
             initializer_tail: None,
+            final_tail: None,
             operations,
             catalog_entries,
             rng_reads: provider.rng_reads,
@@ -238,6 +241,7 @@ impl Owned {
     }
     pub fn initialize_components(
         &mut self,
+        mission: &crate::mission::MissionContext,
         sources: components::Sources<'_>,
         world: &mut World,
         hook: &world_hooks::Attempt,
@@ -279,6 +283,7 @@ impl Owned {
                 assets: sources.assets,
             },
             hook,
-        )
+        )?;
+        final_tail::initialize(self, world, mission, hook)
     }
 }

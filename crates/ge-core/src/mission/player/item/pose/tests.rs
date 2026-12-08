@@ -39,3 +39,20 @@ fn scale_and_dirty_stores_keep_other_item_flags_and_pose() {
     assert_eq!((item.position, item.rotation), pose);
     assert_eq!(item.flags, flags);
 }
+
+#[test]
+fn start_point_pairs_replace_only_their_lanes_and_clear_8e() {
+    let mut item = Item::pose_fixture(PlayerId::new(4).unwrap());
+    item.store_constructor_scale([9; 4]);
+    item.store_start_point_pair(false, false, [1, 2]);
+    item.store_start_point_pair(false, true, [3, 4]);
+    item.store_start_point_pair(true, true, [7, 8]);
+    assert_eq!(item.position_bits(), [1, 2, 3, 4]);
+    assert_eq!(item.rotation_bits(), [0, 0, 7, 8]);
+    assert_eq!(item.scale_bits(), [9; 4]);
+    item.clear_start_point_dirty().unwrap();
+    assert_eq!(item.factory().unwrap().byte_8e(), 0);
+    let world = WorldId::new(2).unwrap();
+    let mut bare = Item::from_constructor(world, ItemId::new(world, 3).unwrap(), 5).unwrap();
+    assert!(bare.clear_start_point_dirty().is_err());
+}

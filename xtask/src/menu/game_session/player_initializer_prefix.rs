@@ -120,7 +120,7 @@ pub(super) fn validate(p: &Value, c: &Value) -> Result<()> {
                 && c["stage"] == "player_preload_temporary_pending")
             || (stage == 9
                 && !c["initializer_tail"].is_null()
-                && c["stage"] == "player_initializer_tail_pending"))
+                && c["stage"] == super::player_selector::tail_root(c)))
             && p["pending_dependency"] == dependency,
         "initializer root/dependency differs from its actual reached stage"
     );

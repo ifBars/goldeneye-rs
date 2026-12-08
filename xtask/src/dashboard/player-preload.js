@@ -11,6 +11,7 @@ const playerPreloadDashboard = (() => {
   // Initializer suffix after the actual preload return, in source order.
   const tailStages = ['validity_clear','predicate','game_binding','state_cache','base_1bc','physics','vectors','markers','manager_requests','selections','final_item','returned'];
   const tailDependency = v => ({returned:'player_constructor_tail',failed:'player_initializer_tail_failed',manager_requests:'geo_files_release_registered_file',predicate:'initializer_predicate_field_unknown'})[v?.stage] ?? (tailStages.includes(v?.stage)?'player_initializer_tail':null);
+  const tailRoot = c => c?.final_tail!=null?'player_final_tail_pending':'player_initializer_tail_pending';
   const tailReached = (c,stage) => c?.initializer_tail!=null&&tailStages.indexOf(c.initializer_tail.stage)>=tailStages.indexOf(stage);
   const equivalent = (a,b) => {
     if(a===b) return true;
@@ -195,7 +196,7 @@ const playerPreloadDashboard = (() => {
       const {closed,count,hash,cacheStateValid}=h,word=v=>count(v)&&v<=0xffffffff;
       if(!closed(p,['stage','pending_dependency','entry_flag','cache_enabled','raw_flags_written','entry_keys_written','registry_count','source_row','rows_visited','enabled_rows','current_weapon','call_in_row','completed_calls','current_call','temporary','post_bind','script_publication','outputs','completion','allocations','caches','flag_cleared','helper_returned','state_sha256'])) return false;
       const s=stages.indexOf(p.stage),prefix=c.initializer_prefix;
-      if(s<0||prefix?.stage!=='awaiting_preload'||prefix.cache_enabled!==1||prefix.invalidated!==false||!equivalent(prefix.receivers_found,[true,true])||!hash(p.state_sha256)||!count(p.cache_enabled)||p.cache_enabled>255||typeof p.flag_cleared!=='boolean'||p.helper_returned!==(s===9)||!count(p.raw_flags_written)||p.raw_flags_written>32||!count(p.entry_keys_written)||p.entry_keys_written>34||!count(p.call_in_row)||p.call_in_row>=6||p.pending_dependency!==dependency(p)||(c.initializer_tail!=null?s!==9||c.stage!=='player_initializer_tail_pending':c.pending_dependency!==dependency(p)||c.stage!==root(p))) return false;
+      if(s<0||prefix?.stage!=='awaiting_preload'||prefix.cache_enabled!==1||prefix.invalidated!==false||!equivalent(prefix.receivers_found,[true,true])||!hash(p.state_sha256)||!count(p.cache_enabled)||p.cache_enabled>255||typeof p.flag_cleared!=='boolean'||p.helper_returned!==(s===9)||!count(p.raw_flags_written)||p.raw_flags_written>32||!count(p.entry_keys_written)||p.entry_keys_written>34||!count(p.call_in_row)||p.call_in_row>=6||p.pending_dependency!==dependency(p)||(c.initializer_tail!=null?s!==9||c.stage!==tailRoot(c):c.pending_dependency!==dependency(p)||c.stage!==root(p))) return false;
       if(s===0?p.entry_flag!==null:!count(p.entry_flag)||p.entry_flag>255) return false;
       if(s>=2&&!(s===9&&p.entry_flag===0)&&p.raw_flags_written!==32||((s>=3&&s<9)||p.flag_cleared)&&p.entry_keys_written!==34) return false;
       if(!['rows_visited','enabled_rows','source_row'].every(k=>count(p[k]))) return false;
@@ -285,11 +286,11 @@ const playerPreloadDashboard = (() => {
   function tail(v,c,h) {
     try {
       // A skipped preload (missing receiver) reaches the root without a suffix cursor.
-      if(v===null) return c.stage!=='player_initializer_tail_pending'||c.preload===null&&c.initializer_prefix?.stage==='awaiting_tail';
+      if(v===null) return c.stage!==tailRoot(c)||c.preload===null&&c.initializer_prefix?.stage==='awaiting_tail';
       const {closed,count,hash}=h;
       if(!closed(v,['stage','pending_dependency','predicate_reads','predicate_low_byte','d08_written','game_binding','state_cache_known_bytes','physics_present','physics_flags','vectors_written','markers_written','manager_requests_returned','geo_files','selections','item_final','initializer_return','failure','state_sha256'])) return false;
       const failed=v.stage==='failed',at=tailStages.indexOf(v.stage),past=k=>at>tailStages.indexOf(k);
-      if(c.preload?.stage!=='returned'||c.preload.helper_returned!==true||!failed&&at<0||v.failure!==failed||v.pending_dependency!==tailDependency(v)||c.pending_dependency!==v.pending_dependency||c.stage!=='player_initializer_tail_pending'||!hash(v.state_sha256)) return false;
+      if(c.preload?.stage!=='returned'||c.preload.helper_returned!==true||!failed&&at<0||v.failure!==failed||v.pending_dependency!==tailDependency(v)||(c.final_tail!=null?v.stage!=='returned'||c.stage!=='player_final_tail_pending':c.pending_dependency!==v.pending_dependency||c.stage!=='player_initializer_tail_pending')||!hash(v.state_sha256)) return false;
       if(failed) return true;
       const reads=Array.isArray(v.predicate_reads)?v.predicate_reads.join(','):null;
       if(!['','byte_5e4','byte_5e4,word_1024','byte_5e4,word_1024,byte_bd9','byte_5e4,word_710','byte_5e4,word_710,byte_d24'].includes(reads)||(reads==='')!==!past('validity_clear')||(v.predicate_low_byte===null)!==!past('predicate')||v.d08_written!==(past('predicate')&&count(v.predicate_low_byte)&&v.predicate_low_byte!==0)) return false;

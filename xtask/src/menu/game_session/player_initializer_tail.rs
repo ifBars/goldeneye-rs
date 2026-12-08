@@ -72,8 +72,12 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
         (failed || at.is_some())
             && v["failure"] == failed
             && dependency(v).is_some_and(|d| v["pending_dependency"] == d)
-            && c["pending_dependency"] == v["pending_dependency"]
-            && c["stage"] == "player_initializer_tail_pending"
+            && if c["final_tail"].is_null() {
+                c["pending_dependency"] == v["pending_dependency"]
+                    && c["stage"] == "player_initializer_tail_pending"
+            } else {
+                v["stage"] == "returned" && c["stage"] == "player_final_tail_pending"
+            }
             && v["state_sha256"]
                 .as_str()
                 .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),

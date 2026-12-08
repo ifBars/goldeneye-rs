@@ -73,8 +73,10 @@ These are checkpoints, not equal shares of the remaining effort.
 temporary animation setups complete, two of them sampling real animation frames,
 and the preload flag clears through its actual path. The initializer suffix
 then returns: its 14 geo-file releases find no loaded player file, and its five
-random selections are recorded with the manager. The constructor's final tail,
-player publication, the gameplay camera and controls are unfinished.
+random selections are recorded with the manager. The constructor then applies
+the StartPoint pose and zone and waits at the local user's name string, whose
+profile source is not reconstructed. Player publication, the gameplay camera and
+controls are unfinished.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 

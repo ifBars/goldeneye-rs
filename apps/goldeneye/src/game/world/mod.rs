@@ -344,6 +344,7 @@ impl OwnedWorld {
                         hook,
                     )?;
                     player.initialize_components(
+                        context,
                         super::player::components::Sources {
                             session,
                             definitions: &mut self.definitions,

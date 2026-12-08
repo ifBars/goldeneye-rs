@@ -15,6 +15,7 @@ mod component_tail;
 mod constructor_tail;
 mod control_capture;
 mod dispatch;
+mod final_tail;
 mod first_person;
 mod fp_dispatch;
 mod initializer_prefix;
@@ -37,6 +38,7 @@ pub use command::CommandBody;
 pub use component_tail::ComponentTail;
 pub use constructor_tail::ConstructorTail;
 pub use control_capture::ThirdPersonCapture;
+pub use final_tail::FinalTail;
 pub use first_person::FirstPersonBinding;
 pub use initializer_prefix::InitializerPrefix;
 pub use initializer_tail::InitializerTail;
@@ -115,6 +117,7 @@ pub struct ComponentInitialization {
     pub initializer_prefix: Option<initializer_prefix::InitializerPrefix>,
     pub preload: Option<Preload>,
     pub initializer_tail: Option<InitializerTail>,
+    pub final_tail: Option<FinalTail>,
     pub scope: &'static str,
 }
 pub(super) fn build(
@@ -196,7 +199,10 @@ pub(super) fn build(
     } else {
         None
     };
-    let (stage, pending_dependency) = if let Some(tail) = &initializer_tail {
+    let final_tail = final_tail::build(player, world)?;
+    let (stage, pending_dependency) = if let Some(tail) = &final_tail {
+        ("player_final_tail_pending", tail.pending_dependency)
+    } else if let Some(tail) = &initializer_tail {
         ("player_initializer_tail_pending", tail.pending_dependency)
     } else if let Some(preload) = &preload {
         if preload.stage == "awaiting_temporary" {
@@ -281,6 +287,7 @@ pub(super) fn build(
         initializer_prefix,
         preload,
         initializer_tail,
+        final_tail,
         scope: "TP selection and command effects use the same resident component base. Returned class-four factories copy the old head position, insert typed list members and apply scalar/post-word writes in source order. Only returned bodies are acknowledged before selector continuation. The setter preserves its actual tracked/untracked history gates. TP dispatch applies reached blend-coordinate writes and re-enters existing scripts with initflag1, retaining their file/cache/clip owners and separate update traces. Other factory classes, wrapper allocation and cleanup remain explicit dependencies when reached. The first action receipt stays immutable while the repeated action records its own setters, captured seek, override stores and second suffix. Callback return comes only from its separate tail receipt. Constructor continuation, pose postprocessing, scheduling, completed player and camera remain incomplete.",
     }))
 }

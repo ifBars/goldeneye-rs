@@ -29,8 +29,18 @@ pub(super) fn dependency(stage: &Value) -> Option<&'static str> {
         _ => None,
     }
 }
+/// Root stage once the initializer suffix exists; the final tail supersedes it.
+pub(super) fn tail_root(c: &Value) -> &'static str {
+    if c["final_tail"].is_null() {
+        "player_initializer_tail_pending"
+    } else {
+        "player_final_tail_pending"
+    }
+}
 pub(super) fn dependency_for(component: &Value) -> Option<&'static str> {
-    if !component["initializer_tail"].is_null() {
+    if !component["final_tail"].is_null() {
+        super::player_final_tail::dependency(&component["final_tail"])
+    } else if !component["initializer_tail"].is_null() {
         super::player_initializer_tail::dependency(&component["initializer_tail"])
     } else if !component["preload"].is_null() {
         super::player_preload::dependency(&component["preload"])
@@ -47,7 +57,9 @@ pub(super) fn root_rank(stage: &Value) -> Option<u8> {
         "player_component_tail_pending" => Some(4),
         "player_initializer_pending" => Some(5),
         "player_transform_caches_pending" => Some(6),
-        "player_animation_preload_pending" | "player_initializer_tail_pending" => Some(7),
+        "player_animation_preload_pending"
+        | "player_initializer_tail_pending"
+        | "player_final_tail_pending" => Some(7),
         "player_preload_temporary_pending" => Some(8),
         _ => None,
     }

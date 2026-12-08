@@ -985,7 +985,7 @@ pub(super) fn validate(p: &Value, c: &Value) -> Result<()> {
     ensure!(
         c["stage"]
             == if tail_entered(c) {
-                "player_initializer_tail_pending"
+                super::player_selector::tail_root(c)
             } else if stage == 7 {
                 "player_preload_temporary_pending"
             } else {

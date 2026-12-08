@@ -13,6 +13,7 @@ mod player_command;
 mod player_component_tail;
 mod player_constructor_tail;
 mod player_dispatch;
+mod player_final_tail;
 mod player_first_person;
 mod player_fp;
 mod player_initializer_prefix;
@@ -1053,6 +1054,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
             "initializer_prefix",
             "preload",
             "initializer_tail",
+            "final_tail",
             "scope",
         ],
     )?;
@@ -1118,6 +1120,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
     player_initializer_prefix::validate(&component["initializer_prefix"], component)?;
     player_preload::validate(&component["preload"], component)?;
     player_initializer_tail::validate(&component["initializer_tail"], component)?;
+    player_final_tail::validate(&component["final_tail"], component)?;
     let capture = &component["initial_action"]["tp_capture"];
     ensure!(
         capture["bones_per_control"] == component["skeleton_binding"]["bones"]
@@ -3864,7 +3867,7 @@ mod tests {
             "visual_postbind":player_postbind::tests::fixture(),
             "callbacks":player_callbacks::tests::fixture(),
             "first_person":player_first_person::tests::fixture(),
-            "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,"initializer_tail":null,
+            "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,"initializer_tail":null,"final_tail":null,
             "scope":"Authored TP control capture; TP mode selector remains pending"});
         probe
     }
