@@ -59,6 +59,7 @@ pub(super) struct Owned {
     preload: Option<preload::Owned>,
     initializer_tail: Option<ge_core::mission::player::constructor::initializer_tail::Pending>,
     final_tail: Option<ge_core::mission::player::constructor::final_tail::Pending>,
+    final_name: Option<ge_core::mission::player::constructor::final_tail::name::Application>,
     operations: usize,
     catalog_entries: usize,
     rng_reads: usize,
@@ -176,6 +177,7 @@ impl Owned {
             preload: None,
             initializer_tail: None,
             final_tail: None,
+            final_name: None,
             operations,
             catalog_entries,
             rng_reads: provider.rng_reads,
@@ -284,6 +286,6 @@ impl Owned {
             },
             hook,
         )?;
-        final_tail::initialize(self, world, mission, hook)
+        final_tail::initialize(self, world, mission, session, hook)
     }
 }

@@ -41,7 +41,7 @@ pub struct Owner {
     reset_calls: usize,
     completed_resets: usize,
     nested_initialized: bool,
-    reset_string: Option<String>,
+    player_name: Option<Box<[u16]>>,
     item: Option<ItemId>,
     visual_skeleton: Option<super::components::Identity>,
     game_settings: Option<super::game_global::SettingsSlotRef>,
@@ -59,7 +59,7 @@ impl Owner {
             reset_calls: 0,
             completed_resets: 0,
             nested_initialized: false,
-            reset_string: None,
+            player_name: None,
             item: None,
             visual_skeleton: None,
             game_settings: None,
@@ -123,6 +123,26 @@ impl Owner {
     pub fn byte(&self, offset: u16) -> Option<u8> {
         self.bytes.get(&offset).copied()
     }
+    /// Name stored by the player constructor/reset; unknown is not empty.
+    pub fn player_name(&self) -> Option<&[u16]> {
+        self.player_name.as_deref()
+    }
+
+    /// Update the existing semantic string owner, never a raw native pointer.
+    pub fn write_player_name(&mut self, name: &[u16]) -> Result<()> {
+        ensure!(
+            self.player_name.is_some(),
+            "player name owner is unavailable"
+        );
+        ensure!(
+            !name.is_empty() && name.len() <= usize::from(u16::MAX) && !name.contains(&0),
+            "invalid replacement player name"
+        );
+        self.player_name = Some(name.into());
+        self.bindings.insert(0x990, Binding::PlayerName);
+        Ok(())
+    }
+
     pub fn known_words(&self) -> impl Iterator<Item = (u16, u32)> + '_ {
         self.words.iter().map(|(&offset, &bits)| (offset, bits))
     }
@@ -178,9 +198,10 @@ impl Owner {
             emit(value as u32);
         }
         emit(u32::from(self.nested_initialized));
-        emit(u32::from(self.reset_string.is_some()));
-        if let Some(value) = &self.reset_string {
+        emit(u32::from(self.player_name.is_some()));
+        if let Some(value) = &self.player_name {
             emit(value.len() as u32);
+            value.iter().for_each(|unit| emit(u32::from(*unit)));
         }
         emit(self.words.len() as u32);
         for (&offset, &bits) in &self.words {

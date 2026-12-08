@@ -238,3 +238,23 @@ fn source_order_is_checked_and_canonical_visitor_includes_partial_state() {
     assert!(owner.known_words().any(|(offset, _)| offset == 0x1c8));
     assert!(!owner.known_words().any(|(offset, _)| offset == 0x224));
 }
+
+#[test]
+fn player_display_name_starts_unknown_and_the_reset_owns_its_empty_value() {
+    let mut provider = Providers::new();
+    let mut owner = prefix(&mut provider);
+    assert_eq!(owner.player_name(), None);
+    assert!(owner.write_player_name(&[0x41]).is_err());
+
+    owner.apply_reset(0, &mut provider).unwrap();
+    assert_eq!(owner.player_name(), Some(&[][..]));
+    owner.write_player_name(&[0x41, 0x517]).unwrap();
+    assert_eq!(owner.player_name(), Some(&[0x41, 0x517][..]));
+    assert_eq!(owner.word(0x990), None);
+    assert!(owner.write_player_name(&[0x41, 0]).is_err());
+    assert_eq!(owner.player_name(), Some(&[0x41, 0x517][..]));
+
+    owner.finish_basic().unwrap();
+    owner.apply_reset(0, &mut provider).unwrap();
+    assert_eq!(owner.player_name(), Some(&[][..]));
+}

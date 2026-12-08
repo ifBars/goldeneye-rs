@@ -77,7 +77,7 @@ impl Owner {
             return Err(error).context("shared base reset global write failed");
         }
         // Actual source empty-string constructor/reset; no asset text/pointer.
-        self.reset_string = Some(String::new());
+        self.player_name = Some(Box::default());
         self.words.remove(&0x990);
         self.bindings.insert(0x990, Binding::EmptyString);
         self.zero_bytes(0x994, 0x996);
