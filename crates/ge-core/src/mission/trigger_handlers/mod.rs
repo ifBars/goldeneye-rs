@@ -1,0 +1,142 @@
+//! Per-kind trigger runtime handlers for the kinds the Tutorial map uses,
+//! other than Generic and CommonBe (owned by the shared trigger runtime).
+//!
+//! Each handler is a pure rule over a [`Runtime`] snapshot plus a [`Host`]
+//! that supplies the shared runtime's services (base message handler,
+//! synchronous delivery, inside and occupant tests, resource provider) and
+//! kind-specific opaque effects. A missing service yields [`Pending`], never a
+//! default answer. Handlers do not schedule anything: the scheduler applies
+//! the returned [`Status`].
+//!
+//! Nothing here is wired into the mission worker. Native addresses name the
+//! audited SJBE52 rev 0 entries; parity with the original is unverified.
+mod contract;
+
+pub mod a3;
+pub mod actor12;
+pub mod ad;
+pub mod messages;
+pub mod radius06;
+pub mod range;
+pub mod relay;
+pub mod resource08;
+pub mod volumes;
+
+pub use contract::{
+    FLAG_ACTIVE, FLAG_FINISHED, FLAG_SEND_PENDING, HEADER_DISABLED, Host, InsideQuery, ItemHandle,
+    KindEffect, KindReply, Link, Message, Missing, Occupant, OccupantQuery, Outcome, Pending,
+    Runtime, Slot, Status, Target,
+};
+
+use crate::mission::triggers::TriggerKind;
+
+/// Who owns a slot's behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Coverage {
+    /// Implemented by this module.
+    Here,
+    /// The default receive slot `80023c70`: base handler, then status 2 for a
+    /// zero low halfword and 3 otherwise. Owned by the shared runtime.
+    DefaultReceive,
+    /// Generic and CommonBe, owned by the shared runtime.
+    SharedRuntime,
+    /// Native body identified but not decoded.
+    Undecoded(u32),
+    /// Kind absent from the Tutorial survey; not examined by this module.
+    NotSurveyed,
+}
+
+/// Coverage for one kind's three slots, in [`Slot`] order.
+pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
+    use Coverage::*;
+    match kind {
+        TriggerKind::Generic | TriggerKind::CommonBe => [SharedRuntime; 3],
+        TriggerKind::A3 | TriggerKind::Radius06 | TriggerKind::Radius74 => {
+            [Here, Here, DefaultReceive]
+        }
+        TriggerKind::Shape71 | TriggerKind::AuxAc => [Here, Here, DefaultReceive],
+        TriggerKind::Active91
+        | TriggerKind::Resource08
+        | TriggerKind::Common09
+        | TriggerKind::Common8A
+        | TriggerKind::Ad
+        | TriggerKind::Actor12
+        | TriggerKind::Range0c
+        | TriggerKind::Range82 => [Here, Here, Here],
+        TriggerKind::Range27 => [Undecoded(0x800c_8090), Undecoded(0x800c_81c0), Here],
+        TriggerKind::Radius1b => [Undecoded(0x8004_2030), Undecoded(0x8004_2440), Here],
+        TriggerKind::Radius03 => [
+            Undecoded(0x8003_c130),
+            Undecoded(0x8003_c3a0),
+            Undecoded(0x8003_c5b0),
+        ],
+        TriggerKind::StartPoint => [Undecoded(0x8003_f4d0), Here, Undecoded(0x8003_f530)],
+        TriggerKind::Radius88 => [NotSurveyed; 3],
+    }
+}
+
+/// Runs one slot for one kind. `msg` is required for
+/// [`Slot::ReceiveMessage`]. Slots this module does not own report pending
+/// with the native entry they would need.
+pub fn dispatch<H: Host + ?Sized>(
+    kind: TriggerKind,
+    slot: Slot,
+    rt: &mut Runtime,
+    host: &mut H,
+    msg: Option<Message>,
+) -> Outcome {
+    use TriggerKind as K;
+    let column = match slot {
+        Slot::ActiveUpdate => 0,
+        Slot::InactivePoll => 1,
+        Slot::ReceiveMessage => 2,
+    };
+    let unowned = |entry| Err(contract::pending(slot, Missing::UndecodedPath(entry)));
+    match coverage(kind)[column] {
+        Coverage::Here => {}
+        Coverage::DefaultReceive => return unowned(0x8002_3c70),
+        Coverage::SharedRuntime => return unowned(0),
+        Coverage::Undecoded(entry) => return unowned(entry),
+        Coverage::NotSurveyed => return unowned(0),
+    }
+    let message = || msg.ok_or(contract::pending(slot, Missing::KindStep));
+    match (kind, slot) {
+        (K::A3, Slot::ActiveUpdate) => a3::active_update(rt, host),
+        (K::A3, Slot::InactivePoll) => a3::inactive_poll(rt, host),
+        (K::Radius06, Slot::ActiveUpdate) => radius06::active_update(rt, host),
+        (K::Radius06, Slot::InactivePoll) => radius06::inactive_poll(rt, host),
+        (K::Radius74, Slot::ActiveUpdate) => volumes::radius74_active_update(rt, host),
+        (K::Radius74, Slot::InactivePoll) => volumes::radius74_inactive_poll(rt, host),
+        (K::Shape71, Slot::ActiveUpdate) => volumes::shape71_active_update(rt, host),
+        (K::Shape71, Slot::InactivePoll) => volumes::shape71_inactive_poll(rt, host),
+        (K::AuxAc, Slot::ActiveUpdate) => volumes::aux_ac_active_update(rt, host),
+        (K::AuxAc, Slot::InactivePoll) => volumes::aux_ac_inactive_poll(rt, host),
+        (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::ActiveUpdate) => {
+            Ok(relay::constant_active_update())
+        }
+        (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::InactivePoll)
+        | (K::StartPoint, Slot::InactivePoll) => Ok(relay::constant_inactive_poll()),
+        (K::Active91, Slot::ReceiveMessage) => relay::active91_receive(rt, host, message()?),
+        (K::Common09, Slot::ReceiveMessage) => relay::common09_receive(rt, host, message()?),
+        (K::Resource08, Slot::ReceiveMessage) => resource08::receive(rt, host, message()?),
+        (K::Common8A, Slot::ReceiveMessage) => messages::common8a_receive(rt, host, message()?),
+        (K::Radius1b, Slot::ReceiveMessage) => messages::radius1b_receive(rt, host, message()?),
+        (K::Ad, Slot::ActiveUpdate) => ad::active_update(rt, host),
+        (K::Ad, Slot::InactivePoll) => ad::inactive_poll(rt, host),
+        (K::Ad, Slot::ReceiveMessage) => ad::receive(rt, host, message()?),
+        (K::Actor12, Slot::ActiveUpdate) => actor12::active_update(rt, host),
+        (K::Actor12, Slot::InactivePoll) => actor12::inactive_poll(rt, host),
+        (K::Actor12, Slot::ReceiveMessage) => actor12::receive(rt, host, message()?),
+        (K::Range0c | K::Range82, Slot::ActiveUpdate) => range::active_update(rt, host),
+        (K::Range0c | K::Range82, Slot::InactivePoll) => range::inactive_poll(rt, host),
+        (K::Range0c | K::Range27, Slot::ReceiveMessage) => {
+            range::receive_tail(rt, host, message()?)
+        }
+        (K::Range82, Slot::ReceiveMessage) => range::range82_receive(rt, host, message()?),
+        _ => unowned(0),
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/mod.rs"]
+mod tests;

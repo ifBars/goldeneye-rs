@@ -38,8 +38,17 @@ unresolved:
 - Which runtime value supplies the active difficulty byte. The native code
   compares against a mission-owner halfword's low byte, and the link to the
   menu difficulty is unverified.
-- The dispatcher that issues objective commands.
-- The Tutorial's mission-end trigger.
+- The script content that issues objective commands. Commands are opcodes of
+  the per-trigger script interpreter. A trigger whose mask has bit 26 and a
+  non-negative script index starts that interpreter on activation. Opcode
+  0xb7 runs the state command and 0xba the second command family. The
+  map-owned script table they read is not yet decoded.
+- The Tutorial's mission-end trigger. The mission-flow end request takes a
+  reason code. Reason 2 changes to the frontend level `01080004`; the others
+  are tally continue, restart, checkpoint restart and load-pending-level.
+  Static analysis shows only menu callers. On the Tutorial, the pause-menu
+  quit action opens a dedicated menu page. The success path is not
+  established.
 - The hint-table source.
 
 Notice tokens are identifiers only. HUD display and string lookup are separate

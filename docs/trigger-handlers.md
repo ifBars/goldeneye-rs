@@ -1,0 +1,80 @@
+# Per-kind trigger handlers
+
+`ge-core::mission::trigger_handlers` holds the runtime slot rules for the
+Tutorial trigger kinds other than Generic and CommonBe. The shared trigger
+runtime owns those two kinds, the scheduler, the default receive slot, the
+base message handler and the inside test. Nothing here runs in the mission
+worker yet.
+
+## Scheduler contract
+
+Each tick, the native scheduler (`8027d880`) skips finished triggers
+(flag bit1). Otherwise it calls one slot: the active update (vtable +0x14)
+when flag bit0 is set, or the inactive poll (+0x18). The receive slot (+0x1c)
+handles messages. Status values are raw:
+
+| raw | `Status` | scheduler effect |
+|---|---|---|
+| 0 | `Finish` | deactivate if active, then set bit1 |
+| 1 | `Deactivate` | from active only: clear bit0, run the deactivate hook |
+| 2 | `Activate` | from idle only: set bit0 (and bit2 when header bit1), run the activate hook |
+| 3 | `Unchanged` | nothing |
+
+Synchronous delivery (`8027ddd0`) applies only the 2 and 1 transitions.
+It skips finished targets.
+
+## Integration
+
+The shared runtime implements `trigger_handlers::Host`:
+
+- Copy the trigger's fields into a `Runtime` before the call and write them
+  back afterwards: mask, header, flags, W74, W78, radius squared bits, the
+  byte counter, numeric slots, links and the owned item.
+- Call `dispatch(kind, slot, &mut runtime, &mut host, msg)`.
+- Apply the returned `Status` with the scheduler rules above.
+- Effects run in call order. `deliver` must run the target's receive slot
+  synchronously.
+- Any query may return `None`. The handler then returns `Pending`, and the
+  writes it made before that point stay in the `Runtime`. Do not substitute a
+  default answer.
+- `kind_effect` names opaque native operations, such as spawns, AI orders,
+  HUD markers and global sets. Each reply variant is documented on
+  `KindEffect`.
+
+Some slots are not handled here. `dispatch` returns `Pending` with an
+`UndecodedPath(entry)` that names the native entry:
+
+- Default receive slot `80023c70`: shared runtime.
+- Generic and CommonBe: shared runtime.
+- Range27 update and poll.
+- Radius1b update and poll.
+- All Radius03 slots.
+- StartPoint update and receive.
+- The Range82 item-control messages 0x10, 0x11, 0xa5, 0xa6 and 0xa9.
+- The Actor12 distance/despawn tail.
+
+SourceNull rows create no runtime object.
+
+## Covered behavior
+
+- A3 watches a typed `5320xxxx` objective. It activates while the state is 1
+  and drives a HUD marker. When the marker radius is nonzero and the player is
+  inside, it sends itself messages `4108007d` and `410800b1`.
+- Radius06 activates on an occupant. Optional checks are line of sight,
+  occupant marking and resource notification. It can re-arm its outgoing
+  message while occupied.
+- Active91 starts active unless disabled. Messages 0x22 and 0x21 toggle it,
+  and it relays messages to links 0–6.
+- Resource08 counts messages: 0x53 decrements, 0x64 resets, anything else
+  increments. Reaching numeric0 while idle activates it and sends its message.
+- Common09 forwards numeric0 to its links on message 0x10.
+- AD spawns its actor group once, on message or entry. The spawned and gone
+  bits in numeric1 block a second spawn.
+- Actor12 releases its hold on messages 0 or 0x22, issues AI orders on 0x9d
+  and 0xb0, and gates spawning on variant, resource and window queries. A lost
+  actor deactivates it, or finishes it when flag 0x400 is set.
+- Range0c/82, Radius74, Shape71, AuxAc and Common8a follow the slot rules in
+  the module sources.
+
+Host-side `f32` arithmetic, such as the 0.1 radius scale, is unverified
+against PPC execution. None of this is reference parity.

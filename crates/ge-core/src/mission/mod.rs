@@ -14,6 +14,7 @@ pub mod resource_state;
 pub mod session;
 pub mod source_rng;
 pub mod spawn;
+pub mod trigger_handlers;
 pub mod triggers;
 pub mod world;
 pub mod world_hooks;
