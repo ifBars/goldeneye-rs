@@ -1,7 +1,5 @@
 use super::*;
-use crate::animation::root_motion::{
-    Animator, FLAG_SINGLE_SAMPLE, SlotHeader, sample_root_motion,
-};
+use crate::animation::root_motion::{Animator, FLAG_SINGLE_SAMPLE, SlotHeader, sample_root_motion};
 
 /// Independent synthetic type-102 payload: one bone, sparse translation on
 /// bone 0, every scalar one linear segment `c0 + c1 * frame / frames`.
@@ -112,8 +110,16 @@ fn run(
     let mut out = vec![None; request.selectors.len()];
     let mut trace = Trace::default();
     let mut chunks = Chunks(chunks, Vec::new());
-    let result = sample(node, request, globals, &mut chunks, budget(), &mut out, &mut trace)
-        .expect("sample");
+    let result = sample(
+        node,
+        request,
+        globals,
+        &mut chunks,
+        budget(),
+        &mut out,
+        &mut trace,
+    )
+    .expect("sample");
     (result, out.into_iter().map(Option::unwrap).collect(), trace)
 }
 
@@ -365,9 +371,19 @@ fn shifted_selector_applies_only_to_looping_nodes() {
     let payload = walk_payload();
     let clips = [clip(body(&payload, KEEP))];
     let req = request(3 | 0x40, &[1, 2], 1.0);
-    let (_, still, _) = run(&node(&clips, 0, 0.25), &req, globals(Some(2.0)), Read::Unknown);
+    let (_, still, _) = run(
+        &node(&clips, 0, 0.25),
+        &req,
+        globals(Some(2.0)),
+        Read::Unknown,
+    );
     assert_eq!(t(&still[0]), [0.0, 1.0, 0.5, 0.0]);
-    let (_, shifted, _) = run(&node(&clips, 1, 0.25), &req, globals(Some(2.0)), Read::Unknown);
+    let (_, shifted, _) = run(
+        &node(&clips, 1, 0.25),
+        &req,
+        globals(Some(2.0)),
+        Read::Unknown,
+    );
     // 1 → 2 (current) and 2 → 3 (next).
     assert_eq!(t(&shifted[0]), [2.0, 1.0, 0.5, 0.0]);
     assert_eq!(t(&shifted[1]), [4.0, 1.0, 0.5, 0.0]);
@@ -376,8 +392,7 @@ fn shifted_selector_applies_only_to_looping_nodes() {
 #[test]
 fn two_clip_selection_blends_with_fraction() {
     let walk = walk_payload();
-    let run_payload =
-        linear_payload([(0., 16.), (1., 0.), (0., 0.), (0., 0.), (0., 0.), (0., 0.)]);
+    let run_payload = linear_payload([(0., 16.), (1., 0.), (0., 0.), (0., 0.), (0., 0.), (0., 0.)]);
     let clips = [clip(body(&walk, KEEP)), clip(body(&run_payload, KEEP))];
     let keys = [Read::Known(0.0f32.to_bits()), Read::Known(1.0f32.to_bits())];
     let n = ScriptNode {
@@ -480,7 +495,9 @@ fn outer_sampler_yields_one_tick_of_root_motion_and_reports_pauses() {
     assert_eq!(delta.rotation, [0., 0., 0., 1.]);
     // Base nodes answer 8; unknown classes pause through an error.
     assert_eq!(
-        sample_root_motion(&animator(0), &mut sampler, 3, 3).unwrap().0,
+        sample_root_motion(&animator(0), &mut sampler, 3, 3)
+            .unwrap()
+            .0,
         NO_SAMPLE
     );
     assert!(sample_root_motion(&animator(9), &mut sampler, 3, 3).is_err());

@@ -405,7 +405,11 @@ impl<'a> Clip<'a> {
         }
         if node_flags & 1 == 0 {
             position = if position >= self.last {
-                if position <= self.last { position } else { self.last }
+                if position <= self.last {
+                    position
+                } else {
+                    self.last
+                }
             } else if position <= limit {
                 position
             } else {
