@@ -8,10 +8,10 @@ when code and receipts land.
 ## Where things stand
 
 Native New Game completes animation preload and the player initializer. The
-constructor's final tail stores the StartPoint pose and zone. It then waits for
-the local user's name string (`user+1c`, read by `80108230`). The local-user
-factory (`801d04b0`) fills that string from a default literal or a profile
-record's name. That provider is not reconstructed. See
+constructor's final tail stores the StartPoint pose and zone before applying
+the local user's name. The native host now supplies a fresh, unsaved campaign
+record during session admission; original saves and profile selection are not
+reconstructed. This connection still needs a New Game run. See
 [player creation](player-creation.md).
 
 Several systems now exist as pure, tested `ge-core` rules but are not wired into
@@ -43,7 +43,8 @@ only a host feature. They also unblock the critical path.
   `+0x7c` and `+0x298` after the shared owner’s `+0xe8` prefix, respectively.
   The fields are null-terminated 16-bit strings in runtime memory, not proven
   save-file offsets. A reached empty record still overrides the caller default.
-  The pure name selection rule exists; the live record provider is still pending.
+  The live campaign path supplies the fresh first field from startup; the
+  alternate name field and saved-profile providers are not bound.
 - Decode the profile record layout, slot count, name length and character set,
   and how the original creates, selects, renames and deletes profiles,
   including the Select Profile page tree and its text IDs.
@@ -80,10 +81,9 @@ the original behavior when switched off:
 
 With a real profile name supplied, continue native New Game:
 
-1. Supply the actual profile record to the local-user factory. The live constructor
-   now applies a captured name to its own destination and treats a known NULL
-   notification receiver as absent. An unknown name or callback remains pending;
-   no native constructor return has been verified.
+1. Run the native New Game probe with a supported image and verify that the
+   fresh profile name reaches the display-name owner and the constructor returns.
+   An unreadable record or unhandled bound notification still stays pending.
 2. Wire `mission::session::player_load::publication` into the native path.
 3. Wire the phase-21 cursor (`poll_phase21`, `binds_player`, `Phase21`) and the
    camera creation it performs. Reconstruct world-view registration

@@ -37,14 +37,14 @@ fn request() -> NewGameRequest {
 }
 
 fn controller() -> Controller {
-    Controller::new(PathBuf::from("authored-not-opened.rvz"))
+    Controller::new(PathBuf::from("authored-not-opened.rvz"), None)
 }
 
 fn start_fake(controller: &mut Controller) -> Receiver<bool> {
     let (dropped, observed) = mpsc::channel();
     controller
         .start_with(request(), |_, request, identity| {
-            loading::spawn_with(request, identity, move |_| {
+            loading::spawn_with(request, identity, None, move |_| {
                 Ok(NonSendMission {
                     _local: Rc::new(()),
                     dropped,
@@ -136,7 +136,7 @@ fn start_blocked(controller: &mut Controller) -> (Sender<()>, Receiver<()>) {
     let (entered, observe) = mpsc::channel();
     controller
         .start_with(request(), |_, request, identity| {
-            loading::spawn_with(request, identity, move |_| {
+            loading::spawn_with(request, identity, None, move |_| {
                 entered.send(()).unwrap();
                 wait.recv_timeout(Duration::from_secs(3))?;
                 let (dropped, _) = mpsc::channel();
@@ -200,7 +200,7 @@ fn loader_error_has_generic_category_and_allows_cancel_then_restart() {
     let mut controller = controller();
     controller
         .start_with(request(), |_, request, identity| {
-            loading::spawn_with(request, identity, |_| -> Result<NonSendMission> {
+            loading::spawn_with(request, identity, None, |_| -> Result<NonSendMission> {
                 anyhow::bail!("authored private C:/original/game/secret.edb")
             })
         })
@@ -229,7 +229,7 @@ fn invalid_semantic_identity_fails_admission_without_opening_assets() {
     controller.next_identity = 0;
     controller
         .start_with(request(), |_, request, identity| {
-            loading::spawn_with(request, identity, |_| -> Result<NonSendMission> {
+            loading::spawn_with(request, identity, None, |_| -> Result<NonSendMission> {
                 panic!("failed admission must not call loader")
             })
         })
@@ -370,7 +370,7 @@ fn finalizer_failure_releases_worker_owned_resources_without_loaded_event() {
     let (entered, entry) = mpsc::channel();
     controller
         .start_with(request(), |_, request, identity| {
-            loading::spawn_with(request, identity, move |_| {
+            loading::spawn_with(request, identity, None, move |_| {
                 Ok(FinalizingMission {
                     retained: NonSendMission {
                         _local: Rc::new(()),
@@ -402,7 +402,7 @@ fn cancellation_during_finalization_does_not_publish_old_completion() {
     let (resume, wait) = mpsc::channel();
     controller
         .start_with(request(), |_, request, identity| {
-            loading::spawn_with(request, identity, move |_| {
+            loading::spawn_with(request, identity, None, move |_| {
                 Ok(FinalizingMission {
                     retained: NonSendMission {
                         _local: Rc::new(()),

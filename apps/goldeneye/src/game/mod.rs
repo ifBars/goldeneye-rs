@@ -5,6 +5,7 @@ mod actors;
 mod evidence;
 mod loading;
 mod player;
+pub(crate) mod profile;
 mod resource_states;
 pub mod view;
 mod world;
@@ -31,6 +32,7 @@ const MAX_RETIRED: usize = 2;
 
 pub struct Controller {
     path: PathBuf,
+    profile: Option<profile::FreshCampaignProfile>,
     resource_states: resource_states::Shared,
     world_hooks: world_hooks::Shared,
     current: Option<loading::Worker>,
@@ -45,9 +47,10 @@ pub struct Controller {
 }
 
 impl Controller {
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf, profile: Option<profile::FreshCampaignProfile>) -> Self {
         Self {
             path,
+            profile,
             resource_states: resource_states::Shared::from_constructor(),
             world_hooks: world_hooks::Shared::from_constructor(),
             current: None,
@@ -63,11 +66,12 @@ impl Controller {
     }
 
     pub fn start(&mut self, request: NewGameRequest) -> Result<()> {
+        let profile = self.profile.clone();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
         self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
-            let result = loading::spawn(path, request, identity, resource_states, attempt);
+            let result = loading::spawn(path, request, identity, profile, resource_states, attempt);
             if result.is_err() {
                 world_hooks.invalidate();
             }

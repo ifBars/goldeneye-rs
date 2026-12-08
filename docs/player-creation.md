@@ -416,7 +416,7 @@ pose-input read. The pose and outer component helpers now return, and the
 initializer builds the separate shared transform caches before waiting for
 animation preload. Preload now completes on the native path: 168 calls, 34
 temporary animators (two of them sampling real frames), the real flag clear and
-helper return. After that return, the initializer suffix runs in source order. It clears the selected cache's validity bytes and evaluates its lazy predicate (the Tutorial reads two fields), then stores the 1.0 scalar. It binds the base's game-settings slot through a typed owner whose provenance is host-reconstructed, not the original boot state. It resets all 64 state-cache rows (56,064 known bytes), writes the base word, sets physics flag 0x8000, and stores three default vectors and four markers. It then performs the 14 releases against the static geo-file manager. Each attempt's level bind clears that manager's file nodes (host-reconstructed provenance); the attempt's reached post-trigger and third-person visual GetFile registrations follow. The player file has no node, so every release takes the source's file-not-loaded diagnostic return. The five selections then draw full words from the shared source RNG, store each key before its association, and append five section records to the manager's association list, which a level bind does not clear. The item's final bytes are written and the initializer returns 1. A release that finds a registered node stays pending. Loader stages this host does not reproduce are not in that registration census. The constructor's final tail then copies the selected StartPoint position and rotation into the item as paired stores, clearing +8e after each, and stores the high half of the world-zone word queried at that new position. It waits at the incoming user string: the local user's +1c name, which the local-user factory assigns from a default literal unless a profile record supplies a name. That profile provider is not reconstructed, so the string application, the constructor return, player publication and phase 21 are not reached. See
+helper return. After that return, the initializer suffix runs in source order. It clears the selected cache's validity bytes and evaluates its lazy predicate (the Tutorial reads two fields), then stores the 1.0 scalar. It binds the base's game-settings slot through a typed owner whose provenance is host-reconstructed, not the original boot state. It resets all 64 state-cache rows (56,064 known bytes), writes the base word, sets physics flag 0x8000, and stores three default vectors and four markers. It then performs the 14 releases against the static geo-file manager. Each attempt's level bind clears that manager's file nodes (host-reconstructed provenance); the attempt's reached post-trigger and third-person visual GetFile registrations follow. The player file has no node, so every release takes the source's file-not-loaded diagnostic return. The five selections then draw full words from the shared source RNG, store each key before its association, and append five section records to the manager's association list, which a level bind does not clear. The item's final bytes are written and the initializer returns 1. A release that finds a registered node stays pending. Loader stages this host does not reproduce are not in that registration census. The constructor's final tail then copies the selected StartPoint position and rotation into the item as paired stores, clearing +8e after each, and stores the high half of the world-zone word queried at that new position. The last recorded run stopped at the incoming user string. The host now supplies that input for a fresh campaign profile, but a new image-backed run has not verified the constructor return, player publication or phase 21. See
 [animation preload](animation-preload.md), [player pose setup](player-pose-setup.md),
 [constructor continuation](constructor-continuation.md),
 [the repeated action](repeated-player-action.md),
@@ -438,3 +438,21 @@ remain incomplete. The native checkpoint says **Preparing player**. Progress
 evidence reports the reached constructor prefix and pending dependency, with
 original history and timing explicitly unverified. It hashes private state and
 does not export original pose arrays, source pointers or executable code.
+
+
+### Fresh campaign profile name
+
+The original profile initializer at `8022c160` establishes the first name
+as `Player` with a terminator, and independently clears the alternate
+name field. The unsaved-profile refresh at `8022ffa0` seeds the first name
+and then checks text ID `430014cb`. A lookup hit copies up to sixteen code
+units, stopping on the copied terminator; a miss leaves the seed in place.
+This is runtime record evidence, not a save-file layout.
+
+The native frontend keeps a new unsaved campaign profile for the launch. It
+reads the English text using the supplied image's existing EDB reader, retains
+a successful empty string, and uses the seed only when the checked lookup
+returns no entry. A failed lookup or a value that cannot fit with a terminator
+leaves the record unavailable. The worker captures this profile's name when it
+creates its sole local user, before admission completes. This does not select
+or import a Wii profile, and it does not supply the alternate caller's field.

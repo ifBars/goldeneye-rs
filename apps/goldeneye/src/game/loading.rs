@@ -8,9 +8,15 @@ use std::{
 
 use anyhow::{Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::mission::session::{NewGameRequest, OperationResult, Session, SessionId, UserId};
+use ge_core::mission::session::{
+    NewGameRequest, OperationResult, Session, SessionId, UserId,
+    local_users::name::{self, Caller, ProfileName},
+};
 
-use super::{FailureCategory, SessionStage, Snapshot, WorldEvidence, world::OwnedWorld};
+use super::{
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, profile::FreshCampaignProfile,
+    world::OwnedWorld,
+};
 use crate::mission::MissionContext;
 
 #[derive(Debug, Clone)]
@@ -83,10 +89,11 @@ pub(super) fn spawn(
     path: PathBuf,
     request: NewGameRequest,
     identity: u64,
+    profile: Option<FreshCampaignProfile>,
     resource_states: super::resource_states::Shared,
     world_hooks: super::world_hooks::Attempt,
 ) -> Result<Worker> {
-    spawn_with(request, identity, move |request| {
+    spawn_with(request, identity, profile, move |request| {
         // The typed NewGame request corresponds to source handoff flag1.
         // Reset values before mission loading while retaining the shared owner.
         world_hooks.ensure_current()?;
@@ -140,7 +147,12 @@ pub(super) fn spawn(
 
 /// R deliberately has no Send bound: its value is constructed and destroyed
 /// inside the spawned closure, and only Counts leave the thread.
-pub(super) fn spawn_with<F, R>(request: NewGameRequest, identity: u64, load: F) -> Result<Worker>
+pub(super) fn spawn_with<F, R>(
+    request: NewGameRequest,
+    identity: u64,
+    profile: Option<FreshCampaignProfile>,
+    load: F,
+) -> Result<Worker>
 where
     F: FnOnce(NewGameRequest) -> Result<R> + Send + 'static,
     R: Retained + 'static,
@@ -150,7 +162,7 @@ where
     let handle = thread::Builder::new()
         .name("goldeneye-game-session".to_owned())
         .spawn(move || {
-            let admitted = admit(request, identity);
+            let admitted = admit(request, identity, profile.as_ref());
             let mut session = match admitted {
                 Ok(session) => Admission(session),
                 Err(_) => {
@@ -245,12 +257,22 @@ fn stopped(cancelled: &Receiver<()>) -> bool {
 
 /// Explicit single-player host provider adaptation. Native operation scheduling,
 /// external provider handles and account/profile history are not reproduced.
-fn admit(request: NewGameRequest, identity: u64) -> Result<Session> {
+fn admit(
+    request: NewGameRequest,
+    identity: u64,
+    profile: Option<&FreshCampaignProfile>,
+) -> Result<Session> {
     let id = SessionId::new(identity)?;
     let user = UserId::new(identity)?;
     let mut session = Session::begin(request, id, user);
     session.mode_result(OperationResult::Succeeded)?;
     session.begin_create()?;
+    // The campaign path supplies one local user (ordinal zero). A failed
+    // provider read is not an empty profile and cannot select a caller default.
+    let record = profile.map_or(ProfileName::Unavailable, |profile| {
+        ProfileName::Captured(profile.name())
+    });
+    session.capture_local_user_name(name::select(Caller::SessionSetup, 0, &[], record)?)?;
     session.create_result(OperationResult::Succeeded)?;
     ensure!(
         session.select_pending(id)?,

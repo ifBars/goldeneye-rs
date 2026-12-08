@@ -41,7 +41,7 @@ fn stale_player_setter_is_rejected_after_lock_without_publishing_a_record() {
 #[test]
 fn attempts_share_actual_mutable_owner_and_cancellation_does_not_reset_it() {
     let mut controller =
-        crate::game::Controller::new(std::path::PathBuf::from("authored-unused.rvz"));
+        crate::game::Controller::new(std::path::PathBuf::from("authored-unused.rvz"), None);
     let shared = controller.resource_states.clone();
     let mut first = Attempt::new(shared.clone());
     assert_eq!(first.lookup(0x4200_0042, 0x1234_5678).unwrap(), 0x1234_5678);
