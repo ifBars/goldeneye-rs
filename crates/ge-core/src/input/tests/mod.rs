@@ -302,3 +302,15 @@ fn host_edges_from_hold_match_a_single_kpad_sample() {
     assert_eq!(sample.trigger, 0b0100);
     assert_eq!(sample.release, 0b0001);
 }
+
+mod actions;
+mod look_frame;
+mod presets;
+mod turn;
+
+#[test]
+fn manager_defaults() {
+    assert_eq!(DEFAULT_AXIS_REMAP, [0, 1, 2, 3]);
+    let defaults = [CLASSIC_ALLOWED_DEFAULT];
+    assert_eq!(defaults, [true]);
+}

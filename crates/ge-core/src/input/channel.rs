@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 /// Channels 0..3 are Wii Remotes; GameCube pad `n` is channel `n + 4`.
 pub const GAMECUBE_CHANNEL_BASE: u8 = 4;
+/// Axis remap written by the input manager constructor (identity).
+pub const DEFAULT_AXIS_REMAP: [u8; 4] = [0, 1, 2, 3];
+/// Classic-allowed manager flag as set by KPAD initialisation.
+pub const CLASSIC_ALLOWED_DEFAULT: bool = true;
 const KPAD_HOME: u32 = 0x8000;
 const KPAD_CLASSIC_HOME: u32 = 0x0800;
 
@@ -43,7 +47,8 @@ pub enum UpdateOutcome {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteFrameContext {
     /// Manager flag permitting Classic Controller input; when clear a Classic
-    /// sample is read as a bare Remote.
+    /// sample is read as a bare Remote. The manager starts with it set
+    /// ([`CLASSIC_ALLOWED_DEFAULT`]); `Default` here is a cleared test value.
     pub classic_allowed: bool,
     /// Manager countdown that suppresses HOME is non-zero.
     pub home_suppressed: bool,
@@ -64,8 +69,8 @@ pub struct ChannelState {
     /// GameCube analog L/R after clamp, divided by the clamp.
     pub triggers: [f32; 2],
     pub pointer: PointerSample,
-    /// `GetAxis(i)` reads `axes[axis_remap[i]]`. The default table is
-    /// unresolved, so the caller supplies it.
+    /// `GetAxis(i)` reads `axes[axis_remap[i]]`. The manager constructor
+    /// initialises this to [`DEFAULT_AXIS_REMAP`].
     pub axis_remap: [u8; 4],
 }
 
