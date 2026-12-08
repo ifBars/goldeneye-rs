@@ -32,8 +32,10 @@ through the rigid inverse shared with `collision::frame` (`802a5220`). The
 horizontal distance feeds a global whose consumer is unknown. The stage then
 copies local velocity to +0xe68 and adds the displacement to +0xc30.
 
-The Euler order-four builder (`802a5a14`) is unresolved. Callers must supply it.
-Its composition differs from order six (`docs/placement-transforms.md`).
+The Euler order-four builder (`802a5a14`) is Ry·Rx·Rz. It differs from order
+six (`docs/placement-transforms.md`). `animation::rotation::euler_order4_matrix`
+provides it, and `RootMotionSample::from_root` converts a sampler record. See
+`docs/locomotion-root-motion.md`.
 
 ## Physics step
 
@@ -73,7 +75,7 @@ above 40 requests `80110170`, whose meaning is unverified.
 
 ## Open
 
-- Euler order four, root-motion sampler and quaternion conversion.
+- The script node's root-sample virtual (`80322e70`) behind the sampler.
 - Physics-manager call order and the contact gather.
 - Movement input, crouch and lean selection.
 - Broadway `frsqrte` estimate bits; the host seed keeps only the Newton step

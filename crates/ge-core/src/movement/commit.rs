@@ -3,6 +3,7 @@
 //! the animator's root motion; no walk/run speed constants are applied here.
 use super::body::{ItemPose, PathBody};
 use super::math::{self, Vec4, ZERO};
+use crate::animation::root_motion::{self, RootSample};
 use crate::collision::frame::CollisionFrame;
 use anyhow::Result;
 
@@ -32,11 +33,22 @@ pub struct PlayerMotion {
 }
 
 /// Outputs of animator sampler 80307aa0 and quaternion conversion 8036da60
-/// (Euler order four). Both helpers are unresolved and stay caller-supplied.
+/// (Euler order four). Build it with [`RootMotionSample::from_root`] from
+/// [`crate::animation::root_motion::sample_root_motion`]; the script node's
+/// root virtual behind that sampler stays caller-supplied.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RootMotionSample {
     pub translation: Vec4,
     pub euler: Vec4,
+}
+
+impl RootMotionSample {
+    /// Source 80101dc0 between the sampler call and the dt division: the
+    /// translation is copied and the rotation delta becomes Euler order four.
+    pub fn from_root(sample: &RootSample) -> Self {
+        let (translation, euler) = root_motion::locomotion_delta(sample);
+        Self { translation, euler }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,9 +86,9 @@ pub fn apply_root_motion(motion: &mut PlayerMotion, sample: RootMotionSample) {
     motion.angular_velocity = math::scale(sample.euler, inverse);
 }
 
-/// Source 80101ec0. `euler_order4` stands for 802a54d0 with order code four,
-/// whose axis composition is unresolved; it must return a column-major matrix.
-/// Nothing is written when it fails.
+/// Source 80101ec0. `euler_order4` stands for 802a54d0 with order code four;
+/// pass [`crate::animation::rotation::euler_order4_matrix`] (Ry·Rx·Rz,
+/// column-major). Nothing is written when it fails.
 pub fn commit(
     motion: &mut PlayerMotion,
     item: &mut ItemPose,

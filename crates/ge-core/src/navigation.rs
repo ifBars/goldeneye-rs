@@ -12,6 +12,7 @@ mod manager_edge;
 pub use manager_edge::manager_navigation_edge;
 mod actor_action;
 mod actor_target;
+pub(crate) use actor_action::angle_difference;
 pub use actor_action::{
     ActorTargetActionResult, ActorTargetActionState, ActorTargetGate, ActorTargetMotion,
     ActorTargetOwner, ActorTargetRecord, ActorTargetSelection, actor_target_gate,

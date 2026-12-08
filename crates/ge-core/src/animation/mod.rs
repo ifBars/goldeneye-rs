@@ -10,6 +10,8 @@ pub mod frame;
 pub mod layers;
 pub mod mode;
 pub mod nodes;
+pub mod root_motion;
+pub mod rotation;
 pub mod scratch;
 pub mod script_child;
 pub mod skeleton;

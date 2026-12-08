@@ -141,7 +141,9 @@ fn positive_turn(value: f32) -> f32 {
         TAU + remainder
     }
 }
-fn angle_difference(from: f32, to: f32) -> f32 {
+/// Source `80340800`: positive-turn normalization of both angles, f32
+/// subtraction `to - from`, then one signed half-turn adjustment.
+pub(crate) fn angle_difference(from: f32, to: f32) -> f32 {
     let difference = positive_turn(to) - positive_turn(from);
     if difference.abs() < PI {
         difference

@@ -256,3 +256,42 @@ fn stage_gate_and_absent_component() {
     .unwrap();
     assert_eq!(b.displacement, [1., 0., 0., 0.]);
 }
+
+#[test]
+fn sampler_delta_commits_through_order_four_facing() {
+    use crate::animation::root_motion::RootSample;
+    use crate::animation::rotation::euler_order4_matrix;
+    let mut m = motion();
+    let mut i = item();
+    i.rotation = [0., std::f32::consts::FRAC_PI_2, 0., 0.];
+    let mut b = body();
+    b.flags = FLAG_NO_HORIZONTAL_CLAMP;
+    let root = RootSample {
+        translation: [0., 0., 1., 0.],
+        rotation: [0., 0., 0., 1.],
+    };
+    let sample = RootMotionSample::from_root(&root);
+    assert_eq!(sample.translation, [0., 0., 1., 0.]);
+    assert!(sample.euler.iter().all(|v| v.abs() < 1e-7));
+    locomotion_stage(
+        &mut m,
+        &mut i,
+        Some(&mut b),
+        false,
+        Some(sample),
+        &euler_order4_matrix,
+    )
+    .unwrap();
+    // Local forward +Z under a quarter yaw (Ry·Rx·Rz) commits as world +X.
+    assert!(
+        (b.displacement[0] - 1.).abs() < 1e-6,
+        "{:?}",
+        b.displacement
+    );
+    assert!(b.displacement[2].abs() < 1e-6);
+    assert!(
+        (m.local_velocity[2] - 2.).abs() < 1e-5,
+        "{:?}",
+        m.local_velocity
+    );
+}
