@@ -23,7 +23,10 @@ use ge_core::mission::{
         identity::PlayerId,
         world::World,
     },
-    session::{Session, player_load::PlayerRequest},
+    session::{
+        LoadBinding, Session,
+        player_load::{PlayerRequest, publication},
+    },
 };
 use providers::Provider;
 
@@ -59,6 +62,7 @@ pub(super) struct Owned {
     preload: Option<preload::Owned>,
     initializer_tail: Option<ge_core::mission::player::constructor::initializer_tail::Pending>,
     final_tail: Option<ge_core::mission::player::constructor::final_tail::Pending>,
+    publication: Option<publication::FreshPrefix>,
     final_name: Option<ge_core::mission::player::constructor::final_tail::name::Application>,
     operations: usize,
     catalog_entries: usize,
@@ -177,6 +181,7 @@ impl Owned {
             preload: None,
             initializer_tail: None,
             final_tail: None,
+            publication: None,
             final_name: None,
             operations,
             catalog_entries,
@@ -196,9 +201,31 @@ impl Owned {
             && self.request.user() == attempt.user()
             && self.request.source_flag_raw() == attempt.source_flag_raw()
     }
+    pub fn advance_creation_publication(
+        &mut self,
+        session: &mut Session,
+        binding: &LoadBinding,
+        hook: &world_hooks::Attempt,
+    ) -> Result<()> {
+        hook.ensure_current()?;
+        if let Some(tail) = &self.final_tail {
+            publication::advance_fresh_prefix(
+                &mut self.publication,
+                tail,
+                &mut self.base,
+                session,
+                binding,
+                &self.request,
+            )?;
+        }
+        hook.ensure_current()
+    }
+
     pub fn dependency(&self) -> ge_core::mission::session::player_load::PlayerDependency {
         use ge_core::mission::session::player_load::PlayerDependency;
-        if self.flag.is_none() {
+        if self.publication.is_some() {
+            PlayerDependency::CompletionRegistry
+        } else if self.flag.is_none() {
             PlayerDependency::SourceUserFlag
         } else if self.virtual_init.stage() == virtual_init::Stage::BasicComplete {
             PlayerDependency::ComponentInitialization

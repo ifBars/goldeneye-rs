@@ -33,6 +33,7 @@ pub struct Record {
     id: RecordId,
     kind_raw: u32,
     payload: Payload,
+    player_slot_dirty: bool,
 }
 impl Record {
     pub const fn id(&self) -> RecordId {
@@ -40,6 +41,11 @@ impl Record {
     }
     pub const fn kind_raw(&self) -> u32 {
         self.kind_raw
+    }
+    /// The reached member-slot update sets mask 4 in this record's dirty
+    /// channel. This does not describe other bits or original prior history.
+    pub const fn player_slot_dirty(&self) -> bool {
+        self.player_slot_dirty
     }
     pub fn payload(&self) -> &Payload {
         &self.payload
@@ -120,6 +126,7 @@ impl Owner {
             id,
             kind_raw: kind,
             payload: Payload::Member(member),
+            player_slot_dirty: false,
         });
         self.next_sequence = next;
         Ok(id)
@@ -155,6 +162,28 @@ impl Owner {
         match &mut row.payload {
             Payload::Member(member) => member.replace_field_snapshot(snapshot),
         }
+    }
+
+    pub(super) fn update_player_slot(
+        &mut self,
+        session: SessionId,
+        user: UserId,
+        slot_raw: u32,
+    ) -> Result<()> {
+        let id = self
+            .member_snapshot(session, user)?
+            .record_id()
+            .context("member slot update lacks its record backlink")?;
+        let row = self
+            .records
+            .iter_mut()
+            .find(|row| row.id == id)
+            .context("member slot update lost its linked record")?;
+        match &mut row.payload {
+            Payload::Member(member) => member.store_player_slot(slot_raw),
+        }
+        row.player_slot_dirty = true;
+        Ok(())
     }
 
     /// Execute the source kind2 predicate over retained rows. No request count,

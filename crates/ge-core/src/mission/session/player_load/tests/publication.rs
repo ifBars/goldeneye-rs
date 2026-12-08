@@ -1,0 +1,180 @@
+use super::super::*;
+use super::fixtures::{ready, registry};
+use crate::mission::{
+    player::{base_handler::Owner, constructor::final_tail, identity::PlayerId},
+    spawn,
+};
+use anyhow::Result;
+use publication::{Stage, Step, advance_fresh_prefix};
+
+struct ConstructorTarget;
+impl final_tail::Target for ConstructorTarget {
+    fn store_item_pair(&mut self, _: final_tail::PairRegion, _: [u32; 2]) -> Result<()> {
+        Ok(())
+    }
+    fn clear_item_dirty(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn query_world_zone(&mut self, _: [u32; 4]) -> Result<Step<u32>> {
+        Ok(Step::Done(0))
+    }
+    fn store_item_zone(&mut self, _: u16) -> Result<()> {
+        Ok(())
+    }
+    fn apply_user_string(&mut self) -> Result<Step<()>> {
+        Ok(Step::Done(()))
+    }
+}
+
+fn fixture() -> (Session, LoadBinding, PlayerRequest) {
+    let (mut session, binding) = ready();
+    let PlayerAttemptOutcome::Started(request) = session
+        .begin_player_attempt(
+            &binding,
+            &OperationOwner::fresh(OperationBudget { entries: 0 }).unwrap(),
+            &registry(&[1], true),
+            spawn::Budget {
+                entries: 2,
+                visits: 4,
+            },
+        )
+        .unwrap()
+    else {
+        panic!("fixture did not dispatch the player")
+    };
+    (session, binding, request)
+}
+
+#[test]
+fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
+    let (mut session, binding, request) = fixture();
+    session.managers.as_mut().unwrap().member_slots[0] = -1;
+    let mut base =
+        Owner::publication_fixture(PlayerId::new(binding.attempt().get()).unwrap(), Some(0));
+    let mut returned = final_tail::Pending::begin(Some(1), request.pose()).unwrap();
+    let mut cursor = None;
+
+    advance_fresh_prefix(
+        &mut cursor,
+        &returned,
+        &mut base,
+        &mut session,
+        &binding,
+        &request,
+    )
+    .unwrap();
+    assert!(cursor.is_none());
+    assert_eq!(base.word(0x998), Some(u32::MAX));
+
+    returned.advance(&mut ConstructorTarget).unwrap();
+    for _ in 0..2 {
+        advance_fresh_prefix(
+            &mut cursor,
+            &returned,
+            &mut base,
+            &mut session,
+            &binding,
+            &request,
+        )
+        .unwrap();
+        let state = cursor.as_ref().unwrap().cursor();
+        assert_eq!(state.stage(), Stage::Completion);
+        assert_eq!(state.slot(), Some(Some(1)));
+        assert_eq!(state.pending(), Some("player_creation_completion_object"));
+        assert_eq!(base.word(0x998), Some(1));
+        assert_eq!(
+            session.managers().unwrap().member_slots,
+            [-1, 1, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(session.managers().unwrap().user.created_byte_raw, 0);
+        assert!(
+            session
+                .lookup_local_user_for_player(base.player())
+                .unwrap()
+                .matched
+                .is_none()
+        );
+        let record = &session.member_records().unwrap().records()[0];
+        assert_eq!(record.member().player_slot_raw(), Some(1));
+        assert!(record.player_slot_dirty());
+    }
+    session.teardown().unwrap();
+    assert!(
+        advance_fresh_prefix(
+            &mut cursor,
+            &returned,
+            &mut base,
+            &mut session,
+            &binding,
+            &request
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn unknown_and_bound_interfaces_hold_before_member_metadata() {
+    for (interface, dependency) in [
+        (None, "completion_interface_unknown"),
+        (Some(9), "player_creation_interface_notification"),
+    ] {
+        let (mut session, binding, request) = fixture();
+        let mut base =
+            Owner::publication_fixture(PlayerId::new(binding.attempt().get()).unwrap(), interface);
+        let mut returned = final_tail::Pending::begin(Some(1), request.pose()).unwrap();
+        returned.advance(&mut ConstructorTarget).unwrap();
+        let mut cursor = None;
+        advance_fresh_prefix(
+            &mut cursor,
+            &returned,
+            &mut base,
+            &mut session,
+            &binding,
+            &request,
+        )
+        .unwrap();
+        assert_eq!(cursor.unwrap().cursor().pending(), Some(dependency));
+        assert_eq!(base.word(0x998), Some(0));
+        let record = &session.member_records().unwrap().records()[0];
+        assert_eq!(record.member().player_slot_raw(), Some(u32::MAX));
+        assert!(!record.player_slot_dirty());
+    }
+}
+
+#[test]
+fn foreign_player_and_full_table_do_not_claim_a_slot() {
+    let (mut session, binding, request) = fixture();
+    let mut returned = final_tail::Pending::begin(Some(1), request.pose()).unwrap();
+    returned.advance(&mut ConstructorTarget).unwrap();
+    let mut cursor = None;
+    let mut foreign = Owner::publication_fixture(PlayerId::new(91).unwrap(), Some(0));
+    assert!(
+        advance_fresh_prefix(
+            &mut cursor,
+            &returned,
+            &mut foreign,
+            &mut session,
+            &binding,
+            &request
+        )
+        .is_err()
+    );
+    assert!(cursor.is_none());
+    session.managers.as_mut().unwrap().member_slots = [1; publication::MEMBER_SLOTS];
+    let mut base =
+        Owner::publication_fixture(PlayerId::new(binding.attempt().get()).unwrap(), Some(0));
+    advance_fresh_prefix(
+        &mut cursor,
+        &returned,
+        &mut base,
+        &mut session,
+        &binding,
+        &request,
+    )
+    .unwrap();
+    assert_eq!(cursor.unwrap().cursor().slot(), Some(None));
+    assert_eq!(base.word(0x998), Some(u32::MAX));
+    let record = &session.member_records().unwrap().records()[0];
+    assert_eq!(record.member().player_slot_raw(), Some(u32::MAX));
+    assert!(record.player_slot_dirty());
+}

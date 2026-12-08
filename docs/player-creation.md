@@ -426,6 +426,21 @@ failure prefixes and the current native checkpoint.
 See [script initialization](animation-script-initialization.md) for the source
 ordering, partial-failure behavior and remaining dependencies.
 
+### Creation publication prefix
+After the constructor tail really returns, the creation operation at
+`801d8ab0` scans its fresh manager's eight signed slot bytes. At the first
+zero it marks the byte occupied and writes the index to player word `+998`.
+The slot notification checks the player's actual `+4f8`: known NULL skips it,
+while unknown or bound receivers wait for a provider. The same-user member
+lookup then uses `80211fe0` to copy the player's slot word to metadata `+1c`.
+The host updates its validated kind-2 record and tracks the set of mask 4 on
+that record's linked dirty channel, without inventing unrelated flag bits.
+
+The mode-3 cursor stops at completion-object creation. This is **before**
+registration, either local-user player-link store, the post-publication virtual,
+and the caller's created byte. Phase 21 remains gated. Synthetic tests exercise
+the live owner adapter; an image-backed New Game run is still outstanding.
+
 The controller arena retains actual player, item and physics objects, their
 registry rows and actor memberships across cancellation. Worker teardown leaves
 no item reference pointing at a dropped player. The global world is constructed

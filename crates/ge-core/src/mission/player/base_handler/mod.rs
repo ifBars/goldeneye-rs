@@ -117,6 +117,17 @@ impl Owner {
     pub fn word(&self, offset: u16) -> Option<u32> {
         self.words.get(&offset).copied()
     }
+    /// Player word +998 receives the member slot after the constructor returns.
+    pub(crate) fn store_creation_member_slot(&mut self, slot: u8) -> Result<()> {
+        self.validate_creation_member_slot(slot)?;
+        self.w(0x998, u32::from(slot));
+        Ok(())
+    }
+    pub(crate) fn validate_creation_member_slot(&self, slot: u8) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        ensure!(slot < 8, "creation member slot outside source table");
+        Ok(())
+    }
     pub fn halfword(&self, offset: u16) -> Option<u16> {
         self.halves.get(&offset).copied()
     }
