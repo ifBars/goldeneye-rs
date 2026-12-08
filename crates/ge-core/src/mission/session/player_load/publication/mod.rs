@@ -10,6 +10,9 @@
 //!
 //! Effects go through [`Target`]; the module owns order, branching and the
 //! resumable cursor. Nothing here marks the camera ready.
+mod fresh;
+pub use fresh::{FreshPrefix, advance_fresh_prefix};
+
 use anyhow::{Result, ensure};
 
 pub use crate::mission::player::constructor::initializer_tail::Step;

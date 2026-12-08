@@ -19,6 +19,7 @@ pub struct MemberSnapshot {
     origin: Origin,
     interface_kind_raw: Option<u32>,
     record: Option<RecordId>,
+    player_slot_raw: Option<u32>,
 }
 
 impl MemberSnapshot {
@@ -32,6 +33,7 @@ impl MemberSnapshot {
             origin: Origin::FreshConstructor,
             interface_kind_raw: Some(2),
             record: None,
+            player_slot_raw: Some(u32::MAX),
         }
     }
 
@@ -49,6 +51,7 @@ impl MemberSnapshot {
             origin: Origin::SuppliedSnapshot,
             interface_kind_raw: None,
             record: None,
+            player_slot_raw: None,
         }
     }
 
@@ -68,6 +71,14 @@ impl MemberSnapshot {
     pub const fn interface_kind_raw(self) -> Option<u32> {
         self.interface_kind_raw
     }
+    pub const fn player_slot_raw(self) -> Option<u32> {
+        self.player_slot_raw
+    }
+
+    pub(super) fn store_player_slot(&mut self, slot_raw: u32) {
+        self.player_slot_raw = Some(slot_raw);
+    }
+
     pub const fn record_id(self) -> Option<RecordId> {
         self.record
     }

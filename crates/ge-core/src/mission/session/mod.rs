@@ -120,6 +120,7 @@ pub struct Managers {
     pub local_user_count: u32,
     pub readiness_flags_raw: u32,
     pub user: UserSnapshot,
+    member_slots: [i8; player_load::publication::MEMBER_SLOTS],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,6 +215,7 @@ impl Session {
                 self.managers = Some(Managers {
                     local_user_count: 1,
                     readiness_flags_raw: 0,
+                    member_slots: [0; player_load::publication::MEMBER_SLOTS],
                     user: UserSnapshot {
                         identity: self.user_id,
                         flags_raw: 0,
