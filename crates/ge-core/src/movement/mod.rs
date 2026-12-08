@@ -15,14 +15,16 @@
 //!   physics manager pass order live in [`contact`].
 //!
 //! The Euler order-four matrix builder and the root-motion sampler's combine
-//! logic live in `animation::rotation` and `animation::root_motion`. The script
-//! node's root virtual (80322e70) and the shape/triangle distance kernels
-//! remain caller-supplied unknowns.
+//! logic live in `animation::rotation` and `animation::root_motion` (including
+//! the script node's root virtual 80322e70). The command intake's stick polar
+//! step is [`stick::intake`]. The shape/triangle distance kernels remain
+//! caller-supplied unknowns.
 pub mod body;
 pub mod commit;
 pub mod contact;
 pub mod fall;
 pub mod math;
+pub mod stick;
 
 #[cfg(test)]
 mod tests;

@@ -75,11 +75,30 @@ player +0x3ac is computed only when both global gates are set. Sounds, the
 damage virtual, the probe and mode selection stay with the caller. A distance
 above 40 requests `80110170`, whose meaning is unverified.
 
+## Command intake
+
+The controller generator (`801d17a0` → `801ca8b0`) fills a 0x40-byte
+`XNetUserCommand`. `80108350(player, command)` copies its pairs to player
++0x500..+0x51c, its step and flag bytes to +0x528..+0x532, and its button
+words to +0x534/+0x538. In two network modes (`805a5460`+0x30 is 1 or 2) it
+sets player +0x578 from the command (`803ee30c`). Otherwise +0x578 is
+`806e9e50 × 806e9e64`. `movement::stick::intake` reconstructs the polar step.
+Each pair becomes atan2(x, y) and a length with a 0.25 dead zone, remapped
+linearly to 1. The full threshold is 0.7 for pairs A and B when the look
+layout is 2 or 3. Pair B (command +0x10, the smoothed stick) is the move
+input. `8010c880` approaches +0xc74 toward the clamped +0x564, then writes the
+local velocity +0x968 from sin/cos(+0x560 − π/2). The airborne prefix keeps
+only that routine's turn rate. The blend weights in `80137070` approach
+constants (`806e94f8..806e9508`), not stick values.
+
 ## Open
 
-- The script node's root-sample virtual (`80322e70`) behind the sampler.
+- The script node's fractional-frame decoder (`8029ca30`) and other paths that
+  [`root_motion::script`](locomotion-root-motion.md) reports as pending.
 - The capsule/triangle kernel and the integrator's frame position (see
   [player contacts](player-contacts.md)).
-- Movement input, crouch and lean selection.
+- How the move magnitude reaches the locomotion script's blend coordinate
+  (child +0x60 pointee) and the mode hash at player +0x710. Crouch and lean
+  selection.
 - Broadway `frsqrte` estimate bits; the host seed keeps only the Newton step
   order.
