@@ -18,6 +18,7 @@ macro_rules! identity {
 }
 identity!(WorldId);
 identity!(PlayerId);
+identity!(CompletionId);
 identity!(PhysicsId);
 identity!(ComponentId);
 

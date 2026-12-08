@@ -436,10 +436,17 @@ lookup then uses `80211fe0` to copy the player's slot word to metadata `+1c`.
 The host updates its validated kind-2 record and tracks the set of mask 4 on
 that record's linked dirty channel, without inventing unrelated flag bits.
 
-The mode-3 cursor stops at completion-object creation. This is **before**
-registration, either local-user player-link store, the post-publication virtual,
-and the caller's created byte. Phase 21 remains gated. Synthetic tests exercise
-the live owner adapter; an image-backed New Game run is still outstanding.
+The mode-3 cursor constructs the type-4 completion object from the player's
+embedded interface. The interface's `+10` backlink and player `+4f8` are the
+same field. It links the object to this exact player, notifies the object's
+dirty channel with mask 1, and registers the identity in the session's
+one-player collection. The object's eight status bytes start at 1.
+This is semantic ownership, not a replay of SDK backing storage or slot allocation.
+
+The cursor stops at the user-interface link, **before** either local-user
+player-link store, the post-publication virtual, and the caller's created byte.
+Phase 21 remains gated. Synthetic tests exercise the owner adapter; an
+image-backed New Game run is still outstanding.
 
 The controller arena retains actual player, item and physics objects, their
 registry rows and actor memberships across cancellation. Worker teardown leaves

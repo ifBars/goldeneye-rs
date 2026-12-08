@@ -10,7 +10,9 @@
 //!
 //! Effects go through [`Target`]; the module owns order, branching and the
 //! resumable cursor. Nothing here marks the camera ready.
+mod completion;
 mod fresh;
+pub use completion::OwnedCompletion;
 pub use fresh::{FreshPrefix, advance_fresh_prefix};
 
 use anyhow::{Result, ensure};
@@ -47,7 +49,7 @@ pub trait Target {
     /// Allocate and construct the completion object for embedded +4e8 and
     /// link interface+10 and object+4c. `false` is a genuine NULL object.
     fn construct_completion(&mut self) -> Result<Step<bool>>;
-    /// Object notification (1) when the interface is present.
+    /// Object notification (1) through the linked embedded interface.
     fn notify_completion(&mut self) -> Result<Step<()>>;
     /// Register the completion handle in the user's manager collection.
     fn register_completion(&mut self) -> Result<Step<()>>;

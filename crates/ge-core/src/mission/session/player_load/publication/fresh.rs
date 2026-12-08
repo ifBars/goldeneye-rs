@@ -1,8 +1,8 @@
 //! Live adapter for the single-local-user mode-3 publication prefix.
-//! Completion allocation/linkage and later publication are deliberately pending.
+//! Runs through semantic completion registration, before linking the local user.
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{MEMBER_SLOTS, Pending, Step, Target};
+use super::{MEMBER_SLOTS, OwnedCompletion, Pending, Step, Target};
 use crate::mission::{
     loader::phase::AttemptId,
     player::{base_handler, constructor::final_tail},
@@ -13,9 +13,17 @@ use crate::mission::{
 pub struct FreshPrefix {
     owner: (SessionId, UserId, AttemptId),
     cursor: Pending,
+    completion: Option<OwnedCompletion>,
+    completion_registered: bool,
 }
 
 impl FreshPrefix {
+    pub fn completion(&self) -> Option<OwnedCompletion> {
+        self.completion
+    }
+    pub fn completion_registered(&self) -> bool {
+        self.completion_registered
+    }
     pub fn cursor(&self) -> &Pending {
         &self.cursor
     }
@@ -64,6 +72,8 @@ pub fn advance_fresh_prefix(
         *cursor = Some(FreshPrefix {
             owner,
             cursor: Pending::begin(returned.constructor_returned())?,
+            completion: None,
+            completion_registered: false,
         });
     }
     let cursor = cursor.as_mut().expect("creation cursor retained");
@@ -71,12 +81,19 @@ pub fn advance_fresh_prefix(
         cursor.owner == owner,
         "creation cursor belongs to a different owner"
     );
-    cursor.cursor.advance(&mut Owners { base, session })
+    cursor.cursor.advance(&mut Owners {
+        base,
+        session,
+        completion: &mut cursor.completion,
+        completion_registered: &mut cursor.completion_registered,
+    })
 }
 
 struct Owners<'a> {
     base: &'a mut base_handler::Owner,
     session: &'a mut Session,
+    completion: &'a mut Option<OwnedCompletion>,
+    completion_registered: &'a mut bool,
 }
 
 impl Target for Owners<'_> {
@@ -106,7 +123,11 @@ impl Target for Owners<'_> {
     }
 
     fn completion_interface_present(&mut self) -> Result<Option<bool>> {
-        Ok(self.base.word(0x4f8).map(|word| word != 0))
+        Ok(if self.base.completion().is_some() {
+            Some(true)
+        } else {
+            self.base.word(0x4f8).map(|word| word != 0)
+        })
     }
 
     fn notify_interface(&mut self, kind: u32) -> Result<Step<()>> {
@@ -137,17 +158,56 @@ impl Target for Owners<'_> {
     }
 
     fn construct_completion(&mut self) -> Result<Step<bool>> {
-        Ok(Step::Pending("player_creation_completion_object"))
+        let Some(kind) = self.base.completion_interface_kind() else {
+            return Ok(Step::Pending("player_creation_embedded_interface"));
+        };
+        if self.base.word(0x4f8) != Some(0) {
+            return Ok(Step::Pending("player_creation_completion_backlink"));
+        }
+        let completion = OwnedCompletion::new(self.base.player(), kind)?;
+        ensure!(self.completion.is_none(), "completion construction replays");
+        // Interface +10 and player +4f8 alias. Replace the known NULL with
+        // the real object identity, not another independent receiver slot.
+        self.base.bind_completion(completion.id())?;
+        *self.completion = Some(completion);
+        Ok(Step::Done(true))
     }
 
     fn notify_completion(&mut self) -> Result<Step<()>> {
-        bail!("completion not bound")
+        let object = self
+            .completion
+            .as_mut()
+            .context("completion object absent")?;
+        ensure!(
+            self.base.completion() == Some(object.id()) && object.player() == self.base.player(),
+            "completion notification lacks the matching backlink"
+        );
+        object.notify_linked();
+        Ok(Step::Done(()))
     }
     fn register_completion(&mut self) -> Result<Step<()>> {
-        bail!("completion not registered")
+        let object = self.completion.context("completion object absent")?;
+        ensure!(
+            self.base.completion() == Some(object.id()) && object.dirty_mask() & 1 != 0,
+            "completion registration precedes linkage or notification"
+        );
+        let managers = self
+            .session
+            .managers
+            .as_mut()
+            .context("creation manager absent")?;
+        ensure!(
+            managers.completion.is_none() && !*self.completion_registered,
+            "completion registry already contains a player"
+        );
+        // This is the supported one-local-user semantic collection, not the
+        // source's SDK backing allocation, bucket ordering or slot index.
+        managers.completion = Some(object.id());
+        *self.completion_registered = true;
+        Ok(Step::Done(()))
     }
     fn link_user_interface(&mut self) -> Result<Step<()>> {
-        bail!("completion not linked")
+        Ok(Step::Pending("player_creation_user_interface_link"))
     }
     fn publish_user_player(&mut self) -> Result<()> {
         bail!("player publication not bound")
