@@ -5,6 +5,7 @@ pub mod animator;
 pub mod catalog;
 pub mod loader;
 pub mod maps;
+pub mod objectives;
 pub mod player;
 pub mod post_trigger;
 pub mod registration;
