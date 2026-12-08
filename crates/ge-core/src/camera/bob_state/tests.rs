@@ -39,7 +39,10 @@ fn constructor_starts_on_standing_preset_with_unit_gain_scale() {
         (state.horizontal, state.vertical, state.gain),
         (0.5, 0.25, 1.0)
     );
-    assert_eq!((state.phase, state.gain_scale, state.gain_scale_initial), (0.0, 1.0, 1.0));
+    assert_eq!(
+        (state.phase, state.gain_scale, state.gain_scale_initial),
+        (0.0, 1.0, 1.0)
+    );
     assert!(!state.dip_active);
     assert_eq!((state.dip_phase, state.dip_rising), (0.0, 1.0));
 }
@@ -57,7 +60,10 @@ fn amplitudes_approach_the_posture_preset_linearly() {
     assert_eq!(next.vertical, 0.125);
     assert_eq!(next.gain, 1.0, "a zero gap lands on the target");
     let landed = update_bob_state(&next, &crouch, &PRESETS, &BobGlobals::initial());
-    assert_eq!(landed.vertical, 0.0625, "step covers the gap: lands on target");
+    assert_eq!(
+        landed.vertical, 0.0625,
+        "step covers the gap: lands on target"
+    );
     let rising = update_bob_state(
         &state,
         &BobPosture {
@@ -155,7 +161,10 @@ fn disabled_global_only_runs_the_dip() {
     let mut state = initial_bob_state(&PRESETS);
     state.dip_active = true;
     let next = update_bob_state(&state, &posture(), &PRESETS, &globals);
-    assert_eq!((next.horizontal, next.phase, next.gain_scale), (0.5, 0.0, 1.0));
+    assert_eq!(
+        (next.horizontal, next.phase, next.gain_scale),
+        (0.5, 0.0, 1.0)
+    );
     assert!(next.dip_phase > 0.0);
     let bob = view_bob(&next, &posture(), &globals, 0.1);
     assert!(!bob.enabled && bob.dip_active);

@@ -36,9 +36,16 @@ pub enum WaitPoll {
 fn supported_phase(phase: u8) -> bool {
     matches!(phase, 6..=8 | 10..=19 | 21)
 }
+/// Phase 22 is reachable only as phase 21's queued successor; its body is not
+/// reconstructed, so it is not an accepted initial snapshot.
+fn queueable_phase(phase: u8) -> bool {
+    supported_phase(phase) || phase == 22
+}
 fn transition(current: u8, next: u8) -> bool {
-    matches!((current, next), (6, 6 | 7) | (7, 8) | (8, 10) | (19, 21))
-        || ((10..=18).contains(&current) && next == current + 1)
+    matches!(
+        (current, next),
+        (6, 6 | 7) | (7, 8) | (8, 10) | (19, 21) | (21, 22)
+    ) || ((10..=18).contains(&current) && next == current + 1)
 }
 
 #[derive(Debug)]
@@ -73,7 +80,7 @@ impl PhaseState {
             "loader is already waiting"
         );
         ensure!(
-            supported_phase(next) && transition(self.current, next),
+            queueable_phase(next) && transition(self.current, next),
             "unsupported loader phase transition"
         );
         Ok(())
@@ -134,6 +141,14 @@ impl PhaseState {
         byte.raw = Some(10);
         byte.resets = resets;
         self.queue(attempt, 10)
+    }
+    /// Phase-21 completion stores (0x8000f4e0..f4ec): wait phase 28 with
+    /// pending 22. Callers reach this only after the phase-21 cursor returns
+    /// its completion; promotion to 22 dispatches nothing.
+    pub fn apply_case21(&mut self, attempt: AttemptId) -> Result<()> {
+        self.ensure_queue(attempt, 22)?;
+        ensure!(self.current == 21, "phase21 completion is out of sequence");
+        self.queue(attempt, 22)
     }
     pub fn apply_case16(
         &mut self,

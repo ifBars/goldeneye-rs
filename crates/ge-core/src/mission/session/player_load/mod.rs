@@ -3,6 +3,7 @@
 //! The admitted Managers.user is the narrow host-owned per-user association.
 //! This does not replay the original heterogeneous registry's RTTI traversal.
 mod operations;
+pub mod phase21;
 pub mod publication;
 mod types;
 pub use operations::{

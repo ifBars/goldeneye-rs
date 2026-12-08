@@ -132,7 +132,9 @@ pub fn produce_eye(inputs: &EyeInputs<'_>) -> Result<EyeProduction, EyeUnresolve
     }
     let full = match inputs.bone {
         CameraBone::ComponentAbsent => {
-            return Ok(EyeProduction::Returned(SourceReturn::NoFirstPersonComponent));
+            return Ok(EyeProduction::Returned(
+                SourceReturn::NoFirstPersonComponent,
+            ));
         }
         CameraBone::SkeletonAbsent => {
             return Ok(EyeProduction::Returned(SourceReturn::NoSkeleton));
@@ -161,7 +163,11 @@ pub fn produce_eye(inputs: &EyeInputs<'_>) -> Result<EyeProduction, EyeUnresolve
     let forward = row3(&basis, 2);
     let unbobbed = PlayerViewCache {
         eye,
-        target: [eye[0] - forward[0], eye[1] - forward[1], eye[2] - forward[2]],
+        target: [
+            eye[0] - forward[0],
+            eye[1] - forward[1],
+            eye[2] - forward[2],
+        ],
         up: row3(&basis, 1),
     };
     let view = apply_view_bob(unbobbed, row3(&basis, 0), row3(&basis, 1), &inputs.bob);

@@ -22,7 +22,10 @@ fn init_clears_amplitude_roll_mode_and_transition() {
 #[test]
 fn target_seed_raises_item_position_by_height() {
     let height = HandlerInitGlobals::initial().height;
-    assert_eq!(seed_target(Some(&ITEM), height), [2.0, height + 1.0, -3.0, 0.0]);
+    assert_eq!(
+        seed_target(Some(&ITEM), height),
+        [2.0, height + 1.0, -3.0, 0.0]
+    );
     assert_eq!(seed_target(None, height), [0.0; 4]);
     let init = initialize_handler(Some(&ITEM), HandlerInitGlobals::initial());
     assert_eq!(init.handler.target, [2.0, height + 1.0, -3.0]);
@@ -59,7 +62,10 @@ fn eye_seed_without_item_orbits_the_origin_and_honors_floor() {
 #[test]
 fn mode_setter_keeps_zero_for_seven_and_reports_hooks() {
     let mut handler = initialize_handler(None, HandlerInitGlobals::initial()).handler;
-    assert_eq!(set_mode(&mut handler, 7, true), ModeChange::KeptZeroForSeven);
+    assert_eq!(
+        set_mode(&mut handler, 7, true),
+        ModeChange::KeptZeroForSeven
+    );
     assert_eq!(handler.mode, 0);
     assert_eq!(
         set_mode(&mut handler, 0, true),

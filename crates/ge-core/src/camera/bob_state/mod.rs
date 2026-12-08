@@ -172,7 +172,11 @@ pub fn update_bob_state(
     let preset = if posture.e59 {
         presets.e59
     } else if posture.c54 {
-        if posture.d00 { presets.c54_d00 } else { presets.c54 }
+        if posture.d00 {
+            presets.c54_d00
+        } else {
+            presets.c54
+        }
     } else if posture.d00 {
         presets.d00
     } else {
@@ -215,7 +219,12 @@ pub fn update_bob_state(
 }
 
 /// Fields read by the view bob from this state (lane-C [`ViewBob`]).
-pub fn view_bob(state: &BobState, posture: &BobPosture, globals: &BobGlobals, dip_scale: f32) -> ViewBob {
+pub fn view_bob(
+    state: &BobState,
+    posture: &BobPosture,
+    globals: &BobGlobals,
+    dip_scale: f32,
+) -> ViewBob {
     ViewBob {
         enabled: globals.enabled,
         scale: posture.speed_scale,

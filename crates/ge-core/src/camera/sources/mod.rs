@@ -163,7 +163,11 @@ impl ShakeSourceTable {
     /// 0x8025eb30: advance every active slot in index order. `owner_position`
     /// answers the world-list membership test (0x8033cd30) with the owner's
     /// current position lanes, or `None` when it is no longer listed.
-    pub fn tick(&mut self, tick: ShakeTick, owner_position: impl Fn(SourceOwner) -> Option<[f32; 4]>) {
+    pub fn tick(
+        &mut self,
+        tick: ShakeTick,
+        owner_position: impl Fn(SourceOwner) -> Option<[f32; 4]>,
+    ) {
         if tick.app_state_four {
             return;
         }

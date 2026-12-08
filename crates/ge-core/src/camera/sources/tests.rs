@@ -25,9 +25,7 @@ fn absent(_: SourceOwner) -> Option<[f32; 4]> {
 fn zeroed_table_has_no_active_source_or_intensity() {
     let table = ShakeSourceTable::zeroed();
     assert!(table.slots().iter().all(|slot| !slot.active));
-    let intensities = table
-        .proximity_intensities(Some([0.0; 4]), absent)
-        .unwrap();
+    let intensities = table.proximity_intensities(Some([0.0; 4]), absent).unwrap();
     assert_eq!(intensities, [None; PROXIMITY_SOURCE_COUNT]);
 }
 
@@ -161,12 +159,18 @@ fn ownerless_source_is_global_until_an_owner_is_lost() {
     table.add(None, request(100.0)).unwrap();
     table.tick(TICK, absent);
     let far = Some([100.0, 0.0, 0.0, 0.0]);
-    assert_eq!(table.proximity_intensities(far, absent).unwrap()[0], Some(0.5));
+    assert_eq!(
+        table.proximity_intensities(far, absent).unwrap()[0],
+        Some(0.5)
+    );
 
     let mut lost = ShakeSourceTable::zeroed();
     lost.add(Some(SourceOwner(2)), request(100.0)).unwrap();
     lost.tick(TICK, |_| Some([0.0; 4]));
     lost.tick(TICK, absent);
     // Lost owner: attenuated against the retained last position.
-    assert_eq!(lost.proximity_intensities(far, absent).unwrap()[0], Some(0.0));
+    assert_eq!(
+        lost.proximity_intensities(far, absent).unwrap()[0],
+        Some(0.0)
+    );
 }

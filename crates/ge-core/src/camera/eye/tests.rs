@@ -149,7 +149,10 @@ fn source_returns_and_pending_inputs_stay_distinct() {
         Ok(EyeProduction::Returned(SourceReturn::NoOwnerItem))
     );
     for (bone, expected) in [
-        (CameraBone::ComponentAbsent, SourceReturn::NoFirstPersonComponent),
+        (
+            CameraBone::ComponentAbsent,
+            SourceReturn::NoFirstPersonComponent,
+        ),
         (CameraBone::SkeletonAbsent, SourceReturn::NoSkeleton),
         (CameraBone::TagUnresolved, SourceReturn::CameraTagUnresolved),
     ] {

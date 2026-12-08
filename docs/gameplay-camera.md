@@ -34,6 +34,32 @@ renderer's right-handed zero-to-one depth matrix, which
 `ge_render::GpuScene::update_view_projection` uploads. Aspect and the view
 origin are explicit inputs.
 
+## Producers and creation
+
+These pure rules exist with synthetic tests. None of them is wired into live
+gameplay yet.
+
+- `camera::produce_eye` builds the first-person eye from the camera bone's
+  full matrix and the owner item's world matrix. Orientation comes from the
+  item's euler order 4, which the caller supplies. `read_view_cache`
+  reproduces the lazy +0x5b0 flag. An unresolved or pending bone, or the
+  third-person branch, stays explicit.
+- `camera::ShakeSourceTable` is the 10-slot table: add, tick, clear and
+  proximity intensities. Slot eviction is not reconstructed.
+- `camera::update_bob_state` and `view_bob` cover the bob phase and amplitude
+  writers. The preset tables are caller-supplied data.
+- `camera::initialize_handler` and `set_mode` cover handler construction and
+  mode changes at camera creation.
+- `mission::session::player_load::phase21::Phase21` is the phase-21 cursor.
+  Per user, it binds the player, sets user+34 to the player's own item,
+  refreshes the snapshot, links the StartPoint, creates the camera item and
+  sets mode 0. The view tail registers the world view and runs each handler's
+  update once. Completion returns `QueuePhase22`; the caller then calls
+  `PhaseState::apply_case21`. The phase-22 body is not reconstructed.
+
+The frame counter is the app owner's +0xac word. The in-mission update
+increments it after the camera pass.
+
 ## Unresolved
 
 These branches return `CameraUnresolved` and never produce a substitute:
@@ -41,12 +67,13 @@ handler mode 10, the player view override, the post-blend hook and a missing
 render camera. Callers must supply the inputs whose producers are not
 reconstructed yet:
 
-- the player eye producer: camera bone pose and owner transform
+- the third-person eye branch, euler order 4 and the owner world matrix
 - aim and look input, which writes the actor yaw and pitch, including
   sensitivity, smoothing, limits and aim assist
-- the shake amplitude writer, the frame counter and the shake-source
-  intensities
-- the bob phase and amplitude writers
+- shake-slot eviction, and the remaining writers of the view override
+  (+0x724) beyond the identified Tutorial paths
+- 0x8032b450 world-view registration and 0x802cbbf0 view configuration bodies
+- the network snapshot and join branches of phase 21
 
 Paired-single trigonometry, reciprocal square root estimates and GX depth
 are not bit-reproduced.

@@ -154,3 +154,28 @@ fn phase16_writes_separate_scalar_owner_in_source_order_without_float_arithmetic
     assert!(stale.apply_case16(attempt(8), &mut unbound).is_err());
     assert_eq!(unbound, LoaderScalars::unbound());
 }
+
+#[test]
+fn phase21_completion_queues_twenty_two_which_is_not_an_initial_snapshot() {
+    let id = attempt(8);
+    assert!(PhaseState::new(id, 22).is_err());
+    let mut early = PhaseState::new(id, 19).unwrap();
+    assert!(early.apply_case21(id).is_err());
+    assert!(early.queue(id, 22).is_err());
+    let mut phase = PhaseState::new(id, 21).unwrap();
+    assert!(phase.apply_case21(attempt(9)).is_err());
+    phase.apply_case21(id).unwrap();
+    assert_eq!((phase.current(), phase.pending()), (28, Some(22)));
+    assert!(phase.apply_case21(id).is_err());
+    assert_eq!(
+        phase
+            .poll(id, &work_owner(id), || Ok(ResourcePoll::Complete))
+            .unwrap(),
+        WaitPoll::Promoted { phase: 22 }
+    );
+    assert_eq!((phase.current(), phase.pending()), (22, None));
+    // Phase 22 has no reconstructed successor.
+    for next in [21, 23, 28] {
+        assert!(phase.queue(id, next).is_err());
+    }
+}
