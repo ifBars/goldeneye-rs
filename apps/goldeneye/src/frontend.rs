@@ -299,6 +299,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
     );
     let assets = Assets::load(&mut source)?;
     let catalog = super::frontend_media::Catalog::load(&mut source)?;
+    let profile = match crate::game::profile::FreshCampaignProfile::load(&mut source) {
+        Ok(profile) => Some(profile),
+        Err(error) => {
+            eprintln!("fresh campaign profile unavailable: {error:#}");
+            None
+        }
+    };
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -315,7 +322,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.smoke_confirm_title,
         options.title_aspect.into(),
         session,
-        crate::game::Controller::new(path),
+        crate::game::Controller::new(path, profile),
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {
         super::write_new(path, &super::encode_png(image)?)?;
