@@ -59,10 +59,12 @@ writers are not audited, so the product is an input.
 
 ## Contact pass tail
 
-`800f12d0` clears the contact word on entry. The contact gather is not
-reconstructed. Its epilogue applies the push-out with W cleared and converts
-latches into ground and touch bits. A touching body whose height stays within
-±0.001 for more than 100 consecutive passes becomes grounded.
+`800f12d0` clears the contact word on entry. Its gather, classification and
+resolver are in [player contacts](player-contacts.md). Its epilogue applies the
+push-out with W cleared and converts latches into ground and touch bits. A
+touching body whose height stays within ±0.001 for more than 100 consecutive
+passes becomes grounded. With no gathered contacts the depth metric is left
+unchanged.
 
 ## Airborne update
 
@@ -76,7 +78,8 @@ above 40 requests `80110170`, whose meaning is unverified.
 ## Open
 
 - The script node's root-sample virtual (`80322e70`) behind the sampler.
-- Physics-manager call order and the contact gather.
+- The capsule/triangle kernel and the integrator's frame position (see
+  [player contacts](player-contacts.md)).
 - Movement input, crouch and lean selection.
 - Broadway `frsqrte` estimate bits; the host seed keeps only the Newton step
   order.

@@ -97,7 +97,7 @@ s. That is a consequence of the source rule, not an invented fixed step.
 | --- | --- | --- |
 | Input | `InputPrelude` | Controller poll and channel connection checks, before any world work |
 | Player | `ItemPreUpdate`, `ItemHandlerPasses` (ordinary pass) | The player step's first external caller is unresolved |
-| Movement/physics | `PhysicsScaled`, `PhysicsSecondary`, `PhysicsComponents` | Physics precedes handler updates in the same frame |
+| Movement/physics | `PhysicsScaled`, `PhysicsSecondary`, `PhysicsComponents` | Physics precedes handler updates in the same frame. Both physics slots run `movement::contact::manager::step` (see [player contacts](player-contacts.md)) |
 | Camera | `ItemHandlerPasses` (camera pass) | Strictly after every non-camera item |
 | Animation | handler/component hooks | Use `StepGlobals::seconds_step` / `animation_scaled_step` |
 | World hooks | `WorldClockOwner`, `SessionLevelManager`, `NavigationManager` | Existing retained owners |

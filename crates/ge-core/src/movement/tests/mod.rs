@@ -2,6 +2,7 @@
 //! extracted game data.
 mod body;
 mod commit;
+mod contact;
 mod fall;
 
 use super::body::{ItemPose, PathBody};

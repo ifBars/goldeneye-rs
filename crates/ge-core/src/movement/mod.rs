@@ -11,12 +11,16 @@
 //!   moves the item ([`body::PathBody::step`]); its contact pass ends with
 //!   [`body::PathBody::finish_contact_pass`].
 //!
+//! - The contact pass gather, the shape extent, the zone lookup and the
+//!   physics manager pass order live in [`contact`].
+//!
 //! The Euler order-four matrix builder and the root-motion sampler's combine
 //! logic live in `animation::rotation` and `animation::root_motion`. The script
-//! node's root virtual (80322e70), the contact gather and the physics-manager
-//! call order remain caller-supplied unknowns.
+//! node's root virtual (80322e70) and the shape/triangle distance kernels
+//! remain caller-supplied unknowns.
 pub mod body;
 pub mod commit;
+pub mod contact;
 pub mod fall;
 pub mod math;
 

@@ -1,6 +1,6 @@
 //! Source `XItemPhysics_Path` per-frame step (vtable+8, 800eece0) and the
-//! contact-pass epilogue (tail of vtable+0x60, 800f12d0). The contact gather
-//! that fills the latches and push-out is not reconstructed here.
+//! contact-pass epilogue (tail of vtable+0x60, 800f12d0). The gather that
+//! fills the contact word and push-out lives in [`super::contact`].
 use super::math::{self, Vec4, ZERO};
 use crate::mission::player::physics::Owner as PhysicsOwner;
 use anyhow::{Context, Result, ensure};
@@ -270,11 +270,13 @@ impl PathBody {
         self.contact = 0;
     }
 
-    /// Tail of 800f12d0 after the (unreconstructed) gather. `contact_depths`
-    /// lists each gathered record's +0x40 value with its +0x4e bit 0x8 state,
-    /// in source order; it is consulted only when +0x1ff is set.
+    /// Tail of 800f12d0 after the gather ([`super::contact::pass`]).
+    /// `contact_depths` lists every gathered record's +0x40 value with its
+    /// +0x4e bit 0x8 state, in source order. The depth block runs only when
+    /// +0x1ff is set and at least one contact was gathered: an empty request
+    /// branches past it (800f15dc), leaving +0x17c unchanged.
     pub fn finish_contact_pass(&mut self, item: &mut ItemPose, contact_depths: &[(f32, bool)]) {
-        if self.tracks_contact_depth != 0 {
+        if self.tracks_contact_depth != 0 && !contact_depths.is_empty() {
             let mut depth = 0f32;
             for &(value, excluded) in contact_depths {
                 if !excluded && value > depth {
