@@ -44,6 +44,7 @@ pub struct Owner {
     reset_string: Option<String>,
     item: Option<ItemId>,
     visual_skeleton: Option<super::components::Identity>,
+    game_settings: Option<super::game_global::SettingsSlotRef>,
 }
 impl Owner {
     pub fn new(player: PlayerId) -> Self {
@@ -61,6 +62,7 @@ impl Owner {
             reset_string: None,
             item: None,
             visual_skeleton: None,
+            game_settings: None,
         }
     }
     fn require(&self, stage: Stage) -> Result<()> {
@@ -206,6 +208,11 @@ impl Owner {
                 emit((id >> 32) as u32);
                 emit(id as u32);
             }
+        }
+        if let Some(reference) = self.game_settings {
+            // Present only after the initializer's typed +94 store.
+            emit(0x94);
+            reference.visit_state_words(&mut emit);
         }
         emit(u32::from(self.visual_skeleton.is_some()));
         if let Some(identity) = self.visual_skeleton {

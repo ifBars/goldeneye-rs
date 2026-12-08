@@ -8,6 +8,10 @@ const playerPreloadDashboard = (() => {
   const dependency = p => p?.stage==='returned'?'player_initializer_post_preload':p?.completion?.destruction?destructionDependency(p.completion.destruction):p?.outputs?(p.outputs.pending_dependency??'preload_temporary_bone_outputs'):p?.post_bind ? (postDependency(p.post_bind)??'preload_temporary_post_bind') : p?.stage === 'awaiting_temporary' ? (temporaryEvaluationDependency(p.temporary)??(p.temporary?.bind_return===1?'preload_temporary_post_bind':'preload_temporary_bind')) : stages.includes(p?.stage) ? 'player_animation_preload' : null;
   const destructionDependency = d => d.stage==='destroyed'?'preload_temporary_entry_commit':d.pending_dependency??'preload_temporary_destructor';
   const root = p => p?.stage === 'awaiting_temporary' ? 'player_preload_temporary_pending' : 'player_animation_preload_pending';
+  // Initializer suffix after the actual preload return, in source order.
+  const tailStages = ['validity_clear','predicate','game_binding','state_cache','base_1bc','physics','vectors','markers','manager_requests','selections','final_item','returned'];
+  const tailDependency = v => ({returned:'player_constructor_tail',failed:'player_initializer_tail_failed',manager_requests:'player_initializer_manager_request',selections:'player_initializer_manager_association',predicate:'initializer_predicate_field_unknown'})[v?.stage] ?? (tailStages.includes(v?.stage)?'player_initializer_tail':null);
+  const tailReached = (c,stage) => c?.initializer_tail!=null&&tailStages.indexOf(c.initializer_tail.stage)>=tailStages.indexOf(stage);
   const equivalent = (a,b) => {
     if(a===b) return true;
     if(a===null||b===null||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b)) return false;
@@ -191,7 +195,7 @@ const playerPreloadDashboard = (() => {
       const {closed,count,hash,cacheStateValid}=h,word=v=>count(v)&&v<=0xffffffff;
       if(!closed(p,['stage','pending_dependency','entry_flag','cache_enabled','raw_flags_written','entry_keys_written','registry_count','source_row','rows_visited','enabled_rows','current_weapon','call_in_row','completed_calls','current_call','temporary','post_bind','script_publication','outputs','completion','allocations','caches','flag_cleared','helper_returned','state_sha256'])) return false;
       const s=stages.indexOf(p.stage),prefix=c.initializer_prefix;
-      if(s<0||prefix?.stage!=='awaiting_preload'||prefix.cache_enabled!==1||prefix.invalidated!==false||!equivalent(prefix.receivers_found,[true,true])||!hash(p.state_sha256)||!count(p.cache_enabled)||p.cache_enabled>255||typeof p.flag_cleared!=='boolean'||p.helper_returned!==(s===9)||!count(p.raw_flags_written)||p.raw_flags_written>32||!count(p.entry_keys_written)||p.entry_keys_written>34||!count(p.call_in_row)||p.call_in_row>=6||p.pending_dependency!==dependency(p)||c.pending_dependency!==dependency(p)||c.stage!==root(p)) return false;
+      if(s<0||prefix?.stage!=='awaiting_preload'||prefix.cache_enabled!==1||prefix.invalidated!==false||!equivalent(prefix.receivers_found,[true,true])||!hash(p.state_sha256)||!count(p.cache_enabled)||p.cache_enabled>255||typeof p.flag_cleared!=='boolean'||p.helper_returned!==(s===9)||!count(p.raw_flags_written)||p.raw_flags_written>32||!count(p.entry_keys_written)||p.entry_keys_written>34||!count(p.call_in_row)||p.call_in_row>=6||p.pending_dependency!==dependency(p)||(c.initializer_tail!=null?s!==9||c.stage!=='player_initializer_tail_pending':c.pending_dependency!==dependency(p)||c.stage!==root(p))) return false;
       if(s===0?p.entry_flag!==null:!count(p.entry_flag)||p.entry_flag>255) return false;
       if(s>=2&&!(s===9&&p.entry_flag===0)&&p.raw_flags_written!==32||((s>=3&&s<9)||p.flag_cleared)&&p.entry_keys_written!==34) return false;
       if(!['rows_visited','enabled_rows','source_row'].every(k=>count(p[k]))) return false;
@@ -216,13 +220,13 @@ const playerPreloadDashboard = (() => {
         const a=p.allocations[i];
         if(a===null) {if(s>2&&p.entry_flag!==0) return false;continue;}
         if(!closed(a,['kind','native_bytes','payload_bytes','known_payload_bytes','header_words'])||a.kind!==kind||a.native_bytes!==bytes||a.payload_bytes!==payload||!equivalent(a.header_words,header)||!count(a.known_payload_bytes)) return false;
-        if(i===0?a.known_payload_bytes<known.size||a.known_payload_bytes>416:i===1?a.known_payload_bytes<4*p.entry_keys_written||a.known_payload_bytes>7072:a.known_payload_bytes!==0) return false;
+        if(i===0?a.known_payload_bytes<known.size||a.known_payload_bytes>416:i===1?a.known_payload_bytes<4*p.entry_keys_written||a.known_payload_bytes>7072:a.known_payload_bytes!==(tailReached(c,'base_1bc')?0xdb00:0)) return false;
       }
       if(!cacheStateValid(p.caches,prefix.receivers_found)) return false;
       const currentCache=JSON.parse(JSON.stringify(p.caches)),historical=prefix.caches,invalidations=calls.filter(v=>v.invalidated).length;
       for(let i=0;i<2;i++) for(const key of ['invalidation_count_reads','invalidation_pointer_reads']) {
         const old=historical.headers[i][key],selected=historical.selected===['first_person','third_person'][i];
-        if(currentCache.headers[i][key]!==old+(selected?invalidations:0)) return false;
+        if(currentCache.headers[i][key]!==old+(selected?invalidations:0)+(selected&&tailReached(c,'predicate')?1:0)) return false;
         currentCache.headers[i][key]=old;
       }
       currentCache.state_sha256=historical.state_sha256;
@@ -278,5 +282,29 @@ const playerPreloadDashboard = (() => {
     const publicationText=p.script_publication===null?'':p.script_publication.body_state==='known_null'?` Fresh base publication proves a NULL script body for descriptor ${p.script_publication.descriptor_index} in section ${p.script_publication.section_index}; original runtime history remains unverified.`:' Current script publication is pending; historical initializer state remains separate.';
     return ` Preload wrote ${p.raw_flags_written} Raw flags and ${p.entry_keys_written} entry keys; ${p.rows_visited} registry rows were visited and ${p.enabled_rows} ${p.enabled_rows===1?'was':'were'} enabled. Shared payload knowledge: ${p.allocations.map(a=>a?.known_payload_bytes??'absent').join(' / ')} bytes (Raw / array34 / array64); other bytes remain unknown. ${history}${callText}${temp}${evaluationText}${postText}${samplerText}${publicationText}${progress} The shared preload flag is ${p.cache_enabled}; ${p.helper_returned?'the nested preload helper returned':'preload has not returned'}. Player and camera remain incomplete.`;
   }
-  return {validate,summary,dependency,root};
+  function tail(v,c,h) {
+    try {
+      // A skipped preload (missing receiver) reaches the root without a suffix cursor.
+      if(v===null) return c.stage!=='player_initializer_tail_pending'||c.preload===null&&c.initializer_prefix?.stage==='awaiting_tail';
+      const {closed,count,hash}=h;
+      if(!closed(v,['stage','pending_dependency','predicate_reads','predicate_low_byte','d08_written','game_binding','state_cache_known_bytes','physics_present','physics_flags','vectors_written','markers_written','manager_requests_returned','selections','item_final','initializer_return','failure','state_sha256'])) return false;
+      const failed=v.stage==='failed',at=tailStages.indexOf(v.stage),past=k=>at>tailStages.indexOf(k);
+      if(c.preload?.stage!=='returned'||c.preload.helper_returned!==true||!failed&&at<0||v.failure!==failed||v.pending_dependency!==tailDependency(v)||c.pending_dependency!==v.pending_dependency||c.stage!=='player_initializer_tail_pending'||!hash(v.state_sha256)) return false;
+      if(failed) return true;
+      const reads=Array.isArray(v.predicate_reads)?v.predicate_reads.join(','):null;
+      if(!['','byte_5e4','byte_5e4,word_1024','byte_5e4,word_1024,byte_bd9','byte_5e4,word_710','byte_5e4,word_710,byte_d24'].includes(reads)||(reads==='')!==!past('validity_clear')||(v.predicate_low_byte===null)!==!past('predicate')||v.d08_written!==(past('predicate')&&count(v.predicate_low_byte)&&v.predicate_low_byte!==0)) return false;
+      const b=v.game_binding;
+      if((b===null)!==!past('game_binding')||b!==null&&(!closed(b,['owner','epoch','slot','provenance'])||!count(b.owner)||b.owner===0||!count(b.epoch)||b.epoch===0||b.slot!==0||!['source_boot_state_15','host_reconstructed'].includes(b.provenance))) return false;
+      const n=v.manager_requests_returned;
+      if(v.state_cache_known_bytes!==(past('state_cache')?0xdb00:0)||(v.physics_present===null)!==!past('physics')||v.physics_present===true&&(!count(v.physics_flags)||(v.physics_flags&0x8000)===0)||v.vectors_written!==(past('vectors')?3:0)||v.markers_written!==(past('markers')?4:0)||!count(n)||!(n===14?past('manager_requests'):v.stage==='manager_requests'?n<14:n===0&&!past('manager_requests'))) return false;
+      if(!Array.isArray(v.selections)||v.selections.length!==5||!v.selections.every(x=>closed(x,['count','drawn','index','start','key_known','stored','associated'])&&(past('manager_requests')||x.count===null)&&(x.drawn===false||count(x.count)&&x.count>0)&&(x.index!==null||x.start===null)&&(x.stored===false||x.key_known===true)&&(x.associated===false||x.stored===true))) return false;
+      return (v.item_final===null)===!past('final_item')&&(v.item_final===null||equivalent(v.item_final,[2,0]))&&v.initializer_return===(v.stage==='returned'?1:null);
+    } catch { return false; }
+  }
+  function tailSummary(v) {
+    if(v==null) return '';
+    const b=v.game_binding,stores=[v.d08_written?'d08 1.0':null,b?`+94 typed game slot ${b.slot} (${b.provenance.replaceAll('_',' ')})`:null,v.state_cache_known_bytes?`${v.state_cache_known_bytes} state-cache bytes`:null,v.physics_present?`physics flags 0x${v.physics_flags.toString(16)}`:null,v.vectors_written?`${v.vectors_written} vectors`:null,v.markers_written?`${v.markers_written} markers`:null].filter(Boolean);
+    return ` Initializer suffix after preload: ${stores.length?stores.join(', '):'no stores yet'}; ${v.manager_requests_returned} of 14 manager requests returned. It waits at ${v.pending_dependency.replaceAll('_',' ')}. Selections, final item bytes and the initializer return are ${v.initializer_return===1?'complete':'not reached'}; player publication remains separate.`;
+  }
+  return {validate,summary,dependency,root,tail,tailSummary,tailDependency};
 })();

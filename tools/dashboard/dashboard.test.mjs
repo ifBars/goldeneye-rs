@@ -3491,7 +3491,7 @@ function componentPlayerFixture() {
     texture_dependencies_enumerated:true,component_binding_complete:true,
     texture_directory_outcome:'enumerated',texture_requests:3,texture_targets_resident:3,
     texture_residency_complete:true,texture_requests_state_sha256:'f'.repeat(64),preparation_state_sha256:'d'.repeat(64),
-    target_state_sha256:'e'.repeat(64),skeleton_binding:skeletonPlayerFixture(),bind_refresh:refreshPlayerFixture(),attachment:attachmentPlayerFixture(),visual_postbind:postbindPlayerFixture(),callbacks:callbacksPlayerFixture(),first_person:firstPersonPlayerFixture(),initial_action:initialActionPlayerFixture(),repeat_action:null,callback_tail:null,constructor_tail:null,pose_setup:null,component_tail:null,initializer_prefix:null,preload:null,scope:'Authored initial action; TP control dispatch pending'};
+    target_state_sha256:'e'.repeat(64),skeleton_binding:skeletonPlayerFixture(),bind_refresh:refreshPlayerFixture(),attachment:attachmentPlayerFixture(),visual_postbind:postbindPlayerFixture(),callbacks:callbacksPlayerFixture(),first_person:firstPersonPlayerFixture(),initial_action:initialActionPlayerFixture(),repeat_action:null,callback_tail:null,constructor_tail:null,pose_setup:null,component_tail:null,initializer_prefix:null,preload:null,initializer_tail:null,scope:'Authored initial action; TP control dispatch pending'};
 }
 function virtualPlayerFixture() {
   return {stage:'player_basic_complete',pending_dependency:'tp_fp_components',
@@ -4110,5 +4110,60 @@ test('unknown and null caller heads cannot borrow a completed nonempty second ev
       const p=c.preload.post_bind;p.head={kind,node:null};p.parameter=null;p.capture=null;p.phase=null;p.process.capture_issued=null;
     });
     await inspect(embed(report),d=>assert.match(d.querySelector('#game-session-summary').textContent,/has not been recorded completely/));
+  }
+});
+
+// The initializer suffix module is checked directly: a full returned-preload
+// report needs 168 retained calls, which the Rust xtask fixture already covers.
+async function preloadDashboardModule() {
+  const {runInNewContext}=await import('node:vm');
+  return runInNewContext(`${preloadModule};playerPreloadDashboard`);
+}
+const tailHelpers={
+  closed:(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k)),
+  count:v=>Number.isSafeInteger(v)&&v>=0,
+  hash:v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v),
+};
+function tailFixture() {
+  const selection={count:null,drawn:false,index:null,start:null,key_known:false,stored:false,associated:false};
+  const tail={stage:'manager_requests',pending_dependency:'player_initializer_manager_request',predicate_reads:['byte_5e4','word_710'],
+    predicate_low_byte:1,d08_written:true,game_binding:{owner:1,epoch:1,slot:0,provenance:'host_reconstructed'},state_cache_known_bytes:0xdb00,
+    physics_present:true,physics_flags:0xc000,vectors_written:3,markers_written:4,manager_requests_returned:0,
+    selections:Array.from({length:5},()=>({...selection})),item_final:null,initializer_return:null,failure:false,state_sha256:'d'.repeat(64)};
+  return {tail,component:{stage:'player_initializer_tail_pending',pending_dependency:tail.pending_dependency,preload:{stage:'returned',helper_returned:true},initializer_tail:tail}};
+}
+test('initializer suffix waits at the first manager request without claiming selections or publication',async()=>{
+  const m=await preloadDashboardModule(),{tail,component}=tailFixture();
+  assert.equal(m.tail(tail,component,tailHelpers),true);
+  assert.equal(m.tailDependency(tail),'player_initializer_manager_request');
+  const text=m.tailSummary(tail);
+  assert.match(text,/0 of 14 manager requests returned/);
+  assert.match(text,/host reconstructed/);
+  assert.match(text,/not reached; player publication remains separate/);
+  assert.equal(m.tail(null,{stage:'player_initializer_tail_pending'},tailHelpers),false);
+});
+test('initializer suffix rejects eager predicates untyped binding early preload and fabricated later stores',async()=>{
+  const m=await preloadDashboardModule();
+  const cases=[
+    (t,c)=>{c.preload.helper_returned=false;},
+    (t)=>{t.predicate_reads=['word_710','byte_5e4'];},
+    (t)=>{t.predicate_reads=['byte_5e4','word_1024','word_710'];},
+    (t)=>{t.d08_written=false;},
+    (t)=>{t.game_binding.slot=1;},
+    (t)=>{t.game_binding.provenance='raw_address';},
+    (t)=>{t.state_cache_known_bytes=0x36c;},
+    (t)=>{t.physics_flags=0x4000;},
+    (t)=>{t.markers_written=3;},
+    (t)=>{t.manager_requests_returned=14;},
+    (t)=>{t.selections[0].count=2;},
+    (t)=>{t.selections[1].associated=true;},
+    (t)=>{t.item_final=[2,0];},
+    (t)=>{t.initializer_return=1;},
+    (t,c)=>{c.pending_dependency='player_initializer_post_preload';},
+    (t)=>{t.unexpected=true;},
+  ];
+  for(const [i,mutate] of cases.entries()) {
+    const {tail,component}=tailFixture();mutate(tail,component);
+    assert.equal(m.tail(tail,component,tailHelpers),false,`case ${i}`);
   }
 });

@@ -69,8 +69,9 @@ through the same MAX guard and releases its scope. Preload now copies current
 bone locals, destroys those temporaries and commits their entries before
 continuing. Two resident scripts sample real frames and commit to their own
 temporary skeletons. The native checkpoint completes all 168 calls and 34
-temporary entries, clears the shared flag and returns to the post-preload
-initializer. Live leases remain subject to cancellation and shutdown cleanup. See
+temporary entries, clears the shared flag and returns. The initializer suffix
+then runs through its typed game-slot binding, state-cache reset and default
+stores, and waits at its first resource-manager request. Live leases remain subject to cancellation and shutdown cleanup. See
 [animation preload](animation-preload.md). Earlier action and helper receipts stay
 immutable as later operations change the live owners. See
 [player pose setup](player-pose-setup.md) for the current source order and limits.

@@ -763,8 +763,10 @@ selection from the actual coordinate pointer, record-cache writes through the
 retained wrapper after residency checks, a raw frame cache, then a commit into
 the evaluating temporary's own skeleton. The native path completes all 168
 calls and 34 temporary entries, then clears the shared flag through its real
-final store and returns. Scalar snapshots for diagnostics do not issue source
-reads.
+final store and returns. The player initializer suffix then owns its typed
+game-settings slot reference (`mission::player::game_global`), resets the
+shared 64-row state cache and stops at its first resource-manager request.
+Scalar snapshots for diagnostics do not issue source reads.
 Failed requests or unresolved dependency work preserve
 Pending rather than making cached bytes resident. The returned initializer receipt
 stays immutable while current preload storage and publication history change.

@@ -70,7 +70,12 @@ impl Definitions {
     /// Generic player handler construction consumes the same engine stream as
     /// the earlier Actor12 selector. It does not select another definition.
     pub fn draw_handler_seed(&mut self) -> Result<u16> {
-        Ok(self.rng.draw_u32(source_rng::Budget { draws: 1_000_000 })? as u16)
+        Ok(self.draw_u32()? as u16)
+    }
+
+    /// One full 32-bit draw from the same shared engine stream.
+    pub fn draw_u32(&mut self) -> Result<u32> {
+        self.rng.draw_u32(source_rng::Budget { draws: 1_000_000 })
     }
 
     pub fn visual(

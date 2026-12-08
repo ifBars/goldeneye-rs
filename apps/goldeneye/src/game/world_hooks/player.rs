@@ -2,6 +2,7 @@
 //! admission and loader work; reached reset writes survive cancellation.
 mod actors;
 mod constructor;
+mod initializer_tail;
 mod pose_inputs;
 mod scratch;
 mod transform_caches;
@@ -33,6 +34,9 @@ pub(super) struct Persistent {
     pose_globals: pose_inputs::Globals,
     transform_caches: ge_core::mission::player::transform_cache::Owner,
     game_item: Option<ge_core::mission::player::identity::ItemId>,
+    // One process-lifetime game owner, established by this host rather than
+    // the source boot state. Retries and cancellation never replace it.
+    game: ge_core::mission::player::game_global::Owner,
 }
 impl Persistent {
     pub fn from_constructor() -> Self {
@@ -53,6 +57,11 @@ impl Persistent {
             pose_globals: pose_inputs::Globals::unavailable(),
             transform_caches: ge_core::mission::player::transform_cache::Owner::from_boot(),
             game_item: None,
+            game: ge_core::mission::player::game_global::Owner::established(
+                1,
+                ge_core::mission::player::game_global::Provenance::HostReconstructed,
+            )
+            .expect("nonzero host game owner identity"),
         }
     }
 }

@@ -6,6 +6,7 @@ pub(super) mod components;
 mod constructor_tail;
 mod evidence;
 mod initializer;
+mod initializer_tail;
 mod loadout;
 mod pose;
 mod preload;
@@ -55,6 +56,7 @@ pub(super) struct Owned {
     component_tail: Option<ge_core::mission::player::constructor::component_tail::Pending>,
     initializer_prefix: Option<ge_core::mission::player::constructor::initializer_prefix::Pending>,
     preload: Option<preload::Owned>,
+    initializer_tail: Option<ge_core::mission::player::constructor::initializer_tail::Pending>,
     operations: usize,
     catalog_entries: usize,
     rng_reads: usize,
@@ -170,6 +172,7 @@ impl Owned {
             component_tail: None,
             initializer_prefix: None,
             preload: None,
+            initializer_tail: None,
             operations,
             catalog_entries,
             rng_reads: provider.rng_reads,
@@ -244,7 +247,7 @@ impl Owned {
             self,
             components::Sources {
                 session: sources.session,
-                definitions: sources.definitions,
+                definitions: &mut *sources.definitions,
                 resources: &mut *sources.resources,
                 assets: &mut *sources.assets,
                 identities: &mut *sources.identities,
@@ -266,6 +269,7 @@ impl Owned {
         pose::initialize(self, session, world, hook)?;
         component_tail::initialize(self, session, world, hook)?;
         initializer::initialize(self, world, hook)?;
-        preload::initialize(self, world, sources.identities, hook)
+        preload::initialize(self, world, sources.identities, hook)?;
+        initializer_tail::initialize(self, world, sources.definitions, hook)
     }
 }

@@ -30,7 +30,9 @@ pub(super) fn dependency(stage: &Value) -> Option<&'static str> {
     }
 }
 pub(super) fn dependency_for(component: &Value) -> Option<&'static str> {
-    if !component["preload"].is_null() {
+    if !component["initializer_tail"].is_null() {
+        super::player_initializer_tail::dependency(&component["initializer_tail"])
+    } else if !component["preload"].is_null() {
         super::player_preload::dependency(&component["preload"])
     } else {
         dependency(&component["stage"])

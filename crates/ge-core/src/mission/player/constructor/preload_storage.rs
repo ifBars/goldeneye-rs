@@ -181,7 +181,11 @@ impl Shared {
             .context("reached constructor preload allocation is absent")
     }
 
-    fn preload_allocation_mut(&mut self, lease: Lease, kind: Kind) -> Result<&mut Allocation> {
+    pub(super) fn preload_allocation_mut(
+        &mut self,
+        lease: Lease,
+        kind: Kind,
+    ) -> Result<&mut Allocation> {
         self.validate_preload_lease(lease)?;
         self.allocations[kind.index()]
             .as_mut()

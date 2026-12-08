@@ -16,6 +16,7 @@ mod player_dispatch;
 mod player_first_person;
 mod player_fp;
 mod player_initializer_prefix;
+mod player_initializer_tail;
 mod player_mask;
 mod player_native_setup;
 mod player_pose_setup;
@@ -1051,6 +1052,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
             "component_tail",
             "initializer_prefix",
             "preload",
+            "initializer_tail",
             "scope",
         ],
     )?;
@@ -1115,6 +1117,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
     player_component_tail::validate(&component["component_tail"], component)?;
     player_initializer_prefix::validate(&component["initializer_prefix"], component)?;
     player_preload::validate(&component["preload"], component)?;
+    player_initializer_tail::validate(&component["initializer_tail"], component)?;
     let capture = &component["initial_action"]["tp_capture"];
     ensure!(
         capture["bones_per_control"] == component["skeleton_binding"]["bones"]
@@ -2512,6 +2515,30 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// Local developer check: validates one muted hidden New Game capture
+    /// (difficulty 1, inputs confirm,down,confirm,confirm) without the menu
+    /// smoke's unmuted case. Reads only the path named by
+    /// GE_NATIVE_NEW_GAME_WINDOW; nothing is embedded.
+    #[test]
+    #[ignore = "needs a local native capture named by GE_NATIVE_NEW_GAME_WINDOW"]
+    fn local_native_new_game_capture_matches_exact_gate() {
+        let Ok(path) = std::env::var("GE_NATIVE_NEW_GAME_WINDOW") else {
+            return;
+        };
+        let window: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let probe = json!({"window": window, "reference_compared": false});
+        validate(
+            &probe,
+            Check::Loaded {
+                difficulty: 1,
+                // Inputs confirm,confirm,back,confirm,down,confirm.
+                reentry: std::env::var_os("GE_NATIVE_NEW_GAME_REENTRY").is_some(),
+            },
+        )
+        .unwrap();
+        validate_tutorial_world(&probe).unwrap();
+    }
+
     fn world_fixture() -> Value {
         // One of the two Active91 objects has a disabled header: kind count
         // is not active membership. Source-kind totals remain authored here.
@@ -3835,7 +3862,7 @@ mod tests {
             "visual_postbind":player_postbind::tests::fixture(),
             "callbacks":player_callbacks::tests::fixture(),
             "first_person":player_first_person::tests::fixture(),
-            "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,
+            "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,"initializer_tail":null,
             "scope":"Authored TP control capture; TP mode selector remains pending"});
         probe
     }

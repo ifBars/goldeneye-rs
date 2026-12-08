@@ -346,7 +346,7 @@ impl OwnedWorld {
                     player.initialize_components(
                         super::player::components::Sources {
                             session,
-                            definitions: &self.definitions,
+                            definitions: &mut self.definitions,
                             resources: self
                                 .post_trigger_resources
                                 .as_mut()

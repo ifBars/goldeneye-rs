@@ -71,8 +71,10 @@ These are checkpoints, not equal shares of the remaining effort.
 
 **Latest checkpoint:** New Game now finishes animation preload. All 34
 temporary animation setups complete, two of them sampling real animation frames,
-and the preload flag clears through its actual path. The rest of player
-initialization, the gameplay camera and controls are unfinished.
+and the preload flag clears through its actual path. The initializer suffix
+then runs up to its first resource-manager request, which is not reconstructed
+yet. The rest of player initialization, the gameplay camera and controls are
+unfinished.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 

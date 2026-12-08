@@ -12,6 +12,7 @@ mod preload_storage;
 mod prelude;
 mod reset_prefix;
 mod scratch;
+mod state_cache;
 pub use allocation::{Allocation, Kind};
 pub use preload_storage::PoseRegion;
 pub use prelude::PendingPrelude;

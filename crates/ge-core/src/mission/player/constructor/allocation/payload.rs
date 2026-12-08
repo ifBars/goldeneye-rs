@@ -106,7 +106,11 @@ impl Allocation {
         Ok(start..storage_end)
     }
 
-    fn put_payload(&mut self, offset: usize, values: &[u8]) -> Result<()> {
+    pub(in crate::mission::player::constructor) fn put_payload(
+        &mut self,
+        offset: usize,
+        values: &[u8],
+    ) -> Result<()> {
         // Check the entire source-width store before any mutation. Fallible
         // proof allocation also precedes the first native storage write.
         let storage_range = self.payload_range(offset, values.len())?;

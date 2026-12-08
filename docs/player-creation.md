@@ -416,7 +416,7 @@ pose-input read. The pose and outer component helpers now return, and the
 initializer builds the separate shared transform caches before waiting for
 animation preload. Preload now completes on the native path: 168 calls, 34
 temporary animators (two of them sampling real frames), the real flag clear and
-helper return. The initializer then waits at its post-preload operations. See
+helper return. After that return, the initializer suffix runs in source order. It clears the selected cache's validity bytes and evaluates its lazy predicate (the Tutorial reads two fields), then stores the 1.0 scalar. It binds the base's game-settings slot through a typed owner whose provenance is host-reconstructed, not the original boot state. It resets all 64 state-cache rows (56,064 known bytes), writes the base word, sets physics flag 0x8000, and stores three default vectors and four markers. It then waits at the first of 14 resource-manager requests, whose provider is not reconstructed. The five RNG selections, the item's final bytes, the initializer return, the constructor's final tail, player publication and phase 21 are not reached. See
 [animation preload](animation-preload.md), [player pose setup](player-pose-setup.md),
 [constructor continuation](constructor-continuation.md),
 [the repeated action](repeated-player-action.md),

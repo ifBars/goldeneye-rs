@@ -18,6 +18,7 @@ mod dispatch;
 mod first_person;
 mod fp_dispatch;
 mod initializer_prefix;
+mod initializer_tail;
 mod mask;
 mod pose_setup;
 mod postbind;
@@ -38,6 +39,7 @@ pub use constructor_tail::ConstructorTail;
 pub use control_capture::ThirdPersonCapture;
 pub use first_person::FirstPersonBinding;
 pub use initializer_prefix::InitializerPrefix;
+pub use initializer_tail::InitializerTail;
 pub use pose_setup::PoseSetup;
 pub use postbind::VisualPostbind;
 pub use preload::Preload;
@@ -112,6 +114,7 @@ pub struct ComponentInitialization {
     pub component_tail: Option<component_tail::ComponentTail>,
     pub initializer_prefix: Option<initializer_prefix::InitializerPrefix>,
     pub preload: Option<Preload>,
+    pub initializer_tail: Option<InitializerTail>,
     pub scope: &'static str,
 }
 pub(super) fn build(
@@ -177,7 +180,19 @@ pub(super) fn build(
     let component_tail = component_tail::build(player, world)?;
     let initializer_prefix = initializer_prefix::build(player, world, hook)?;
     let preload = preload::build(player, world, hook)?;
-    let (stage, pending_dependency) = if let Some(preload) = &preload {
+    let initializer_tail = if player.initializer_tail.is_some() {
+        let known = hook.with_player_preload(|shared, _| {
+            Ok(shared
+                .allocation(ge_core::mission::player::constructor::Kind::Array64)
+                .map_or(0, |allocation| allocation.known_payload_bytes()))
+        })?;
+        initializer_tail::build(player, world, known, Some(hook.player_game_provenance()?))?
+    } else {
+        None
+    };
+    let (stage, pending_dependency) = if let Some(tail) = &initializer_tail {
+        ("player_initializer_tail_pending", tail.pending_dependency)
+    } else if let Some(preload) = &preload {
         if preload.stage == "awaiting_temporary" {
             (
                 "player_preload_temporary_pending",
@@ -259,6 +274,7 @@ pub(super) fn build(
         component_tail,
         initializer_prefix,
         preload,
+        initializer_tail,
         scope: "TP selection and command effects use the same resident component base. Returned class-four factories copy the old head position, insert typed list members and apply scalar/post-word writes in source order. Only returned bodies are acknowledged before selector continuation. The setter preserves its actual tracked/untracked history gates. TP dispatch applies reached blend-coordinate writes and re-enters existing scripts with initflag1, retaining their file/cache/clip owners and separate update traces. Other factory classes, wrapper allocation and cleanup remain explicit dependencies when reached. The first action receipt stays immutable while the repeated action records its own setters, captured seek, override stores and second suffix. Callback return comes only from its separate tail receipt. Constructor continuation, pose postprocessing, scheduling, completed player and camera remain incomplete.",
     }))
 }

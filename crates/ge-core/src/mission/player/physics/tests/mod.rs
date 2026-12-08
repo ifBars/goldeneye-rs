@@ -176,3 +176,13 @@ fn fingerprint_visits_item_and_actual_owned_buffer_without_raw_pointers() {
     assert_eq!(owner.word(4), None);
     assert_eq!(owner.word(0x1f0), None);
 }
+
+#[test]
+fn initializer_suffix_sets_only_bit_8000_and_requires_known_flags() {
+    let mut owner = Owner::from_constructor();
+    owner.bind_item(9).unwrap();
+    owner.apply_player_initialization(None, || Ok(())).unwrap();
+    assert_eq!(owner.mark_initializer_tail().unwrap(), (0x4000, 0xc000));
+    assert_eq!(owner.half(8), Some(0xc000));
+    assert_eq!(owner.mark_initializer_tail().unwrap(), (0xc000, 0xc000));
+}

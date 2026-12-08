@@ -103,7 +103,10 @@ their own temporary skeleton (second hits the raw frame cache). 47 rotations use
 host sqrt, still unverified. Native New Game now completes all168 calls and34
 temporary entries (204 found outputs), exhausts38 rows, then the real final
 store clears the shared flag and preload returns. The player initializer now
-waits at its post-preload operations. Destroyed temporaries' sampled locals do
+runs its post-preload suffix through the lazy predicate, typed game-slot binding
+(host-reconstructed provenance), 64-row state-cache reset, physics flag 0x8000,
+vectors and markers, then waits at the first of 14 resource-manager requests;
+that provider is not reconstructed. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after

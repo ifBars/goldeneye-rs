@@ -344,3 +344,44 @@ fn actual_base_scratch_character_and_inventory_progress_into_tail_without_early_
     assert_eq!(prelude.inventory().records().len(), 1);
     assert_eq!(prelude.inventory().growth(), 16);
 }
+
+#[test]
+fn initializer_suffix_stores_follow_completion_and_keep_their_widths() {
+    let mut reset = entry(6);
+    assert!(reset.store_initializer_d08().is_err());
+    let mut prelude = prelude(6);
+    reset
+        .finish_tail(&mut prelude, &mut Provider::default())
+        .unwrap();
+    reset.store_initializer_d08().unwrap();
+    assert_eq!(reset.word(0xd08), Some(1f32.to_bits()));
+    let lanes = [
+        f32::MAX.to_bits(),
+        f32::MAX.to_bits(),
+        f32::MAX.to_bits(),
+        0,
+    ];
+    for index in 0..3 {
+        reset.store_initializer_vector(index, lanes).unwrap();
+    }
+    assert!(reset.store_initializer_vector(3, lanes).is_err());
+    for (offset, lane) in [(0x1100, 0), (0x110c, 3), (0x1120, 0), (0x112c, 3)] {
+        assert_eq!(reset.word(offset), Some(lanes[lane]));
+    }
+    reset.store_initializer_marker(0x1130, 0).unwrap();
+    reset.store_initializer_marker(0x1134, u32::MAX).unwrap();
+    assert!(reset.store_initializer_marker(0x1130, 0x100).is_err());
+    assert!(reset.store_initializer_marker(0x1138, 0).is_err());
+    assert_eq!(reset.byte(0x1130), Some(0));
+    // The earlier component memset owns the neighbouring bytes; the U8
+    // marker and word stores do not widen into them.
+    assert_eq!(reset.byte(0x1131), Some(0));
+    assert_eq!(reset.word(0x1134), Some(u32::MAX));
+    assert_eq!(reset.word(0x114c), Some(0));
+    reset.store_initializer_selection(4, 0x5100_0009).unwrap();
+    assert_eq!(reset.word(0x1148), Some(0x5100_0009));
+    assert_eq!(reset.word(0x1138), Some(0));
+    // Beyond the earlier memset, an unwritten derived word stays unknown.
+    assert_eq!(reset.word(0x1150), None);
+    assert!(reset.store_initializer_selection(5, 0).is_err());
+}

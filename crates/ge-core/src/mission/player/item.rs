@@ -96,6 +96,8 @@ pub struct Item {
     factory: Option<WrapperlessFactory>,
     visual_overrides: Option<PlayerId>,
     animation_interface: Option<super::base_handler::AnimationInterface>,
+    // Initializer final bytes +168/+169; unwritten until that source store.
+    initializer_final: Option<[u8; 2]>,
 }
 impl Item {
     pub(super) fn from_constructor(world: WorldId, id: ItemId, memberships: usize) -> Result<Self> {
@@ -132,6 +134,7 @@ impl Item {
             visual_overrides: None,
             // The actual EXItem constructor explicitly writes NULL at +16c.
             animation_interface: None,
+            initializer_final: None,
         })
     }
     pub fn id(&self) -> ItemId {
@@ -365,6 +368,12 @@ impl Item {
         emit(u32::from(self.word_180.is_some()));
         if let Some(word) = self.word_180 {
             emit(word);
+        }
+        if let Some([a, b]) = self.initializer_final {
+            // Present only after the initializer's final item stores.
+            emit(0x168);
+            emit(u32::from(a));
+            emit(u32::from(b));
         }
         node(&mut emit, self.actor);
         wide(&mut emit, self.nodes.len() as u64);

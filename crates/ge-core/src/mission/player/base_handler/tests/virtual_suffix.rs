@@ -309,3 +309,27 @@ fn signed_count_comparison_and_cross_world_typed_identity_are_preserved() {
     );
     assert_eq!(state(&owner), before);
 }
+
+#[test]
+fn initializer_suffix_binds_typed_game_slot_and_writes_only_its_widths() {
+    use crate::mission::player::game_global::{Owner as Game, Provenance};
+    let (mut owner, mut world, _registry, physics, id) = fixture(true);
+    let game = Game::established(3, Provenance::HostReconstructed).unwrap();
+    let slot = game.settings_slot(0).unwrap();
+    assert!(owner.bind_initializer_game_settings(slot).is_err());
+    let mut sessions = Sessions::active(&[0, 2, 1]);
+    owner
+        .finish_virtual_basic(world.item_mut(id).unwrap(), &physics, &mut sessions)
+        .unwrap();
+    let before = state(&owner);
+    owner.bind_initializer_game_settings(slot).unwrap();
+    assert_eq!(owner.word(0x94), None);
+    assert_eq!(owner.game_settings(), Some(slot));
+    assert_ne!(state(&owner), before);
+    assert!(owner.bind_initializer_game_settings(slot).is_err());
+    owner.store_initializer_1bc().unwrap();
+    owner.store_initializer_618().unwrap();
+    assert_eq!(owner.word(0x1bc), Some(0x1ef));
+    assert_eq!(owner.byte(0x618), Some(1));
+    assert_eq!(owner.byte(0x619), Some(0xab));
+}

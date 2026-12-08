@@ -19,7 +19,7 @@ use ge_core::mission::{
 
 pub(crate) struct Sources<'a> {
     pub session: &'a Session,
-    pub definitions: &'a Definitions,
+    pub definitions: &'a mut Definitions,
     pub resources: &'a mut post_trigger_resources::Owned,
     pub assets: &'a mut ge_assets::resource::GameAssets,
     pub identities: &'a mut components::Registry,

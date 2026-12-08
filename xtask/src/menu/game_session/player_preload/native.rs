@@ -39,7 +39,11 @@ pub(in crate::menu::game_session) fn validate(
             && p["helper_returned"] == true
             && p["allocations"][0]["known_payload_bytes"] == 368
             && p["allocations"][1]["known_payload_bytes"] == 7072
-            && p["allocations"][2]["known_payload_bytes"] == 0,
+            // The initializer suffix's state-cache reset is the only later writer.
+            && p["allocations"][2]["known_payload_bytes"]
+                == c["initializer_tail"]["state_cache_known_bytes"]
+                    .as_u64()
+                    .unwrap_or(0),
         "Tutorial preload exhaustion, flag clear or helper return differs"
     );
     let progress = &p["completion"];

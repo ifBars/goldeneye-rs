@@ -191,6 +191,15 @@ impl Owner {
         Ok(())
     }
 
+    /// Initializer suffix 8012f7e4..f4: read the current U16 flags and set
+    /// bit 0x8000, preserving every other bit. An unwritten word is unknown.
+    pub fn mark_initializer_tail(&mut self) -> Result<(u16, u16)> {
+        let before = self.half(0x8).context("physics flags are unwritten")?;
+        let after = before | 0x8000;
+        self.store_half(0x8, after);
+        Ok((before, after))
+    }
+
     /// Canonical private fingerprint input: version, byte count, ordered
     /// (offset,presence,value), semantic item presence/id high/low, captured
     /// handler-scalar operation provenance, then buffer

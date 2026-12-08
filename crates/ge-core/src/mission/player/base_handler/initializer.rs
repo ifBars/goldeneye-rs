@@ -17,4 +17,35 @@ impl Owner {
         }
         Ok(())
     }
+
+    /// 8012f7cc stores the address of the game owner's first settings slot.
+    /// The earlier numeric +94 word is replaced; numeric reads now fail.
+    pub fn bind_initializer_game_settings(
+        &mut self,
+        reference: super::super::game_global::SettingsSlotRef,
+    ) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        ensure!(
+            self.game_settings.is_none(),
+            "initializer +94 binding replays"
+        );
+        self.words.remove(&0x94);
+        self.game_settings = Some(reference);
+        Ok(())
+    }
+    pub fn game_settings(&self) -> Option<super::super::game_global::SettingsSlotRef> {
+        self.game_settings
+    }
+    /// Literal U32 0x1ef at +1bc, after the shared state-cache reset.
+    pub fn store_initializer_1bc(&mut self) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        self.w(0x1bc, 0x1ef);
+        Ok(())
+    }
+    /// The first ordered marker: U8 1 at +618. Adjacent bytes stay as they are.
+    pub fn store_initializer_618(&mut self) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        self.b(0x618, 1);
+        Ok(())
+    }
 }

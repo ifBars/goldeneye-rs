@@ -4,6 +4,7 @@ pub mod base_handler;
 pub mod components;
 pub mod config;
 pub mod constructor;
+pub mod game_global;
 pub mod identity;
 pub mod inventory;
 pub mod item;

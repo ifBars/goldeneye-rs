@@ -86,6 +86,19 @@ fn script_publication(v: &Value, t: &Value) -> Result<()> {
     }
     Ok(())
 }
+/// The initializer suffix exists only after the actual preload return.
+fn tail_entered(c: &Value) -> bool {
+    !c["initializer_tail"].is_null()
+}
+/// The suffix has advanced to (or beyond) `stage`, in source order.
+fn tail_reached(c: &Value, stage: &str) -> bool {
+    let order = super::player_initializer_tail::STAGES;
+    let at = |s: &Value| order.iter().position(|o| s == o);
+    tail_entered(c)
+        && at(&c["initializer_tail"]["stage"])
+            .zip(order.iter().position(|o| *o == stage))
+            .is_some_and(|(current, wanted)| current >= wanted)
+}
 pub(super) fn dependency(p: &Value) -> Option<&'static str> {
     if p["stage"] == "returned" {
         return Some("player_initializer_post_preload");
@@ -964,12 +977,16 @@ pub(super) fn validate(p: &Value, c: &Value) -> Result<()> {
         "preload owner bypassed historical initializer or source bounds"
     );
     ensure!(
-        dependency(p).is_some_and(|d| p["pending_dependency"] == d && c["pending_dependency"] == d),
+        dependency(p)
+            .is_some_and(|d| p["pending_dependency"] == d
+                && (c["pending_dependency"] == d || tail_entered(c))),
         "preload dependency disagrees with actual reached owner"
     );
     ensure!(
         c["stage"]
-            == if stage == 7 {
+            == if tail_entered(c) {
+                "player_initializer_tail_pending"
+            } else if stage == 7 {
                 "player_preload_temporary_pending"
             } else {
                 "player_animation_preload_pending"
@@ -1133,7 +1150,13 @@ pub(super) fn validate(p: &Value, c: &Value) -> Result<()> {
             match i {
                 0 => n >= known.len() as u64 && n <= 416,
                 1 => n >= 4 * count(p, "entry_keys_written")? && n <= 7072,
-                _ => n == 0,
+                // Only the initializer suffix's later reset proves this payload.
+                _ =>
+                    n == if tail_reached(c, "base_1bc") {
+                        0xdb00
+                    } else {
+                        0
+                    },
             },
             "preload invented unwritten cache payload bytes"
         );
@@ -1153,7 +1176,8 @@ pub(super) fn validate(p: &Value, c: &Value) -> Result<()> {
             ensure!(
                 count(&current["headers"][i], k)?
                     == count(&historical["headers"][i], k)?
-                        + if selected { invalidations } else { 0 },
+                        + if selected { invalidations } else { 0 }
+                        + u64::from(selected && tail_reached(c, "predicate")),
                 "preload validity read history differs from actual calls"
             );
             current["headers"][i][k] = historical["headers"][i][k].clone();

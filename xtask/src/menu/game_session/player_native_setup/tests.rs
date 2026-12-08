@@ -51,11 +51,17 @@ fn fixture() -> Value {
             "refresh_ordinal":ordinal,"allocation_ordinal":ordinal});
     }
     c["preload"] = super::super::player_preload::tests::native_returned_preload(&c);
-    c["stage"] = json!("player_animation_preload_pending");
-    c["pending_dependency"] = json!("player_initializer_post_preload");
+    c["stage"] = json!("player_initializer_tail_pending");
+    c["pending_dependency"] = json!("player_initializer_manager_request");
+    c["initializer_tail"] = super::super::player_initializer_tail::tests::fixture();
+    // The suffix's own validity clear and Array64 reset on preload-owned storage.
+    c["preload"]["allocations"][2]["known_payload_bytes"] = json!(0xdb00);
+    for k in ["invalidation_count_reads", "invalidation_pointer_reads"] {
+        c["preload"]["caches"]["headers"][0][k] = json!(35);
+    }
     c["attachment"] = super::super::player_attachment::tests::fixture();
     c["attachment"]["registry_identities"] = json!(36);
-    json!({"pending_dependency":"player_initializer_post_preload","component_initialization":c})
+    json!({"pending_dependency":"player_initializer_manager_request","component_initialization":c})
 }
 #[test]
 fn observed_tutorial_exhausts_registry_samples_resident_temporaries_and_clears_flag() {
@@ -78,7 +84,11 @@ fn native_gate_rejects_unfinished_exhaustion_flag_or_wrong_accounting() {
     for (pointer, value) in [
         (
             "/pending_dependency",
-            json!("preload_temporary_evaluation_sampling"),
+            json!("player_initializer_post_preload"),
+        ),
+        (
+            "/component_initialization/initializer_tail/manager_requests_returned",
+            json!(1),
         ),
         (
             "/component_initialization/preload/completion/entry_commit_count",
