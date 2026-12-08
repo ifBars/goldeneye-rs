@@ -119,6 +119,8 @@ pub struct ComponentInitialization {
     pub initializer_tail: Option<InitializerTail>,
     pub final_tail: Option<FinalTail>,
     pub publication_member_slot: Option<u8>,
+    pub publication_completion_kind: Option<u32>,
+    pub publication_completion_registered: bool,
     pub scope: &'static str,
 }
 pub(super) fn build(
@@ -298,6 +300,15 @@ pub(super) fn build(
             .publication
             .as_ref()
             .and_then(|cursor| cursor.cursor().slot().flatten()),
+        publication_completion_kind: player
+            .publication
+            .as_ref()
+            .and_then(|prefix| prefix.completion())
+            .map(|completion| completion.kind()),
+        publication_completion_registered: player
+            .publication
+            .as_ref()
+            .is_some_and(|prefix| prefix.completion_registered()),
         scope: "TP selection and command effects use the same resident component base. Returned class-four factories copy the old head position, insert typed list members and apply scalar/post-word writes in source order. Only returned bodies are acknowledged before selector continuation. The setter preserves its actual tracked/untracked history gates. TP dispatch applies reached blend-coordinate writes and re-enters existing scripts with initflag1, retaining their file/cache/clip owners and separate update traces. Other factory classes, wrapper allocation and cleanup remain explicit dependencies when reached. The first action receipt stays immutable while the repeated action records its own setters, captured seek, override stores and second suffix. Callback return comes only from its separate tail receipt. Constructor continuation, pose postprocessing, scheduling, completed player and camera remain incomplete.",
     }))
 }

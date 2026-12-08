@@ -77,10 +77,23 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
             &request,
         )
         .unwrap();
-        let state = cursor.as_ref().unwrap().cursor();
-        assert_eq!(state.stage(), Stage::Completion);
+        let prefix = cursor.as_ref().unwrap();
+        let state = prefix.cursor();
+        assert_eq!(state.stage(), Stage::UserLink);
+        let completion = prefix.completion().unwrap();
+        assert_eq!(completion.player(), base.player());
+        assert_eq!(completion.kind(), 4);
+        assert_eq!(completion.dirty_mask(), 1);
+        assert_eq!(completion.status_bytes(), [1; 8]);
+        assert_eq!(base.completion(), Some(completion.id()));
+        assert_eq!(base.word(0x4f8), None);
+        assert_eq!(
+            session.managers().unwrap().completion,
+            Some(completion.id())
+        );
+        assert!(prefix.completion_registered());
         assert_eq!(state.slot(), Some(Some(1)));
-        assert_eq!(state.pending(), Some("player_creation_completion_object"));
+        assert_eq!(state.pending(), Some("player_creation_user_interface_link"));
         assert_eq!(base.word(0x998), Some(1));
         assert_eq!(
             session.managers().unwrap().member_slots,
@@ -135,6 +148,7 @@ fn unknown_and_bound_interfaces_hold_before_member_metadata() {
         .unwrap();
         assert_eq!(cursor.unwrap().cursor().pending(), Some(dependency));
         assert_eq!(base.word(0x998), Some(0));
+        assert!(session.managers().unwrap().completion.is_none());
         let record = &session.member_records().unwrap().records()[0];
         assert_eq!(record.member().player_slot_raw(), Some(u32::MAX));
         assert!(!record.player_slot_dirty());
@@ -177,4 +191,30 @@ fn foreign_player_and_full_table_do_not_claim_a_slot() {
     let record = &session.member_records().unwrap().records()[0];
     assert_eq!(record.member().player_slot_raw(), Some(u32::MAX));
     assert!(record.player_slot_dirty());
+}
+
+#[test]
+fn completion_without_known_embedded_interface_stays_pending() {
+    let (mut session, binding, request) = fixture();
+    let mut base = Owner::publication_fixture_without_embedded_interface(
+        PlayerId::new(binding.attempt().get()).unwrap(),
+    );
+    let mut returned = final_tail::Pending::begin(Some(1), request.pose()).unwrap();
+    returned.advance(&mut ConstructorTarget).unwrap();
+    let mut cursor = None;
+    advance_fresh_prefix(
+        &mut cursor,
+        &returned,
+        &mut base,
+        &mut session,
+        &binding,
+        &request,
+    )
+    .unwrap();
+    assert_eq!(
+        cursor.unwrap().cursor().pending(),
+        Some("player_creation_embedded_interface")
+    );
+    assert_eq!(base.word(0x4f8), Some(0));
+    assert!(session.managers().unwrap().completion.is_none());
 }

@@ -121,6 +121,7 @@ pub struct Managers {
     pub readiness_flags_raw: u32,
     pub user: UserSnapshot,
     member_slots: [i8; player_load::publication::MEMBER_SLOTS],
+    pub completion: Option<super::player::identity::CompletionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +217,7 @@ impl Session {
                     local_user_count: 1,
                     readiness_flags_raw: 0,
                     member_slots: [0; player_load::publication::MEMBER_SLOTS],
+                    completion: None,
                     user: UserSnapshot {
                         identity: self.user_id,
                         flags_raw: 0,

@@ -25,7 +25,7 @@ pub use types::{BasicReceipt, Binding, Failure, Provider, ResetReceipt, Stage};
 pub use virtual_suffix::{VirtualBasicReceipt, VirtualSessionProvider};
 pub use visual::VisualOverrides;
 
-use super::identity::{ItemId, PlayerId};
+use super::identity::{CompletionId, ItemId, PlayerId};
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;
 
@@ -42,6 +42,7 @@ pub struct Owner {
     completed_resets: usize,
     nested_initialized: bool,
     player_name: Option<Box<[u16]>>,
+    completion: Option<CompletionId>,
     item: Option<ItemId>,
     visual_skeleton: Option<super::components::Identity>,
     game_settings: Option<super::game_global::SettingsSlotRef>,
@@ -60,6 +61,7 @@ impl Owner {
             completed_resets: 0,
             nested_initialized: false,
             player_name: None,
+            completion: None,
             item: None,
             visual_skeleton: None,
             game_settings: None,
@@ -128,6 +130,28 @@ impl Owner {
         ensure!(slot < 8, "creation member slot outside source table");
         Ok(())
     }
+    pub(crate) fn completion_interface_kind(&self) -> Option<u32> {
+        (self.bindings.get(&0x4e8) == Some(&Binding::EmbeddedInterface))
+            .then(|| self.word(0x4ec))
+            .flatten()
+    }
+
+    pub const fn completion(&self) -> Option<CompletionId> {
+        self.completion
+    }
+
+    pub(crate) fn bind_completion(&mut self, id: CompletionId) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        ensure!(
+            self.completion.is_none() && self.word(0x4f8) == Some(0),
+            "completion requires the actual fresh embedded backlink"
+        );
+        self.words.remove(&0x4f8);
+        self.bindings.insert(0x4f8, Binding::PlayerCompletion);
+        self.completion = Some(id);
+        Ok(())
+    }
+
     pub fn halfword(&self, offset: u16) -> Option<u16> {
         self.halves.get(&offset).copied()
     }
@@ -245,6 +269,12 @@ impl Owner {
             // Present only after the initializer's typed +94 store.
             emit(0x94);
             reference.visit_state_words(&mut emit);
+        }
+        // Absent bindings retain the earlier diagnostic fingerprint.
+        if let Some(id) = self.completion {
+            emit(0x4f8);
+            emit((id.get() >> 32) as u32);
+            emit(id.get() as u32);
         }
         emit(u32::from(self.visual_skeleton.is_some()));
         if let Some(identity) = self.visual_skeleton {
