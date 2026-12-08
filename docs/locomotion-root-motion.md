@@ -54,24 +54,53 @@ and unless it returns 8, each record is blended with that slot's weight: a
 fused translation lerp, then `802aa430`. The return value is the last
 first-writer byte, or 8.
 
-## Not reconstructed
+## Script node `80322e70`
 
-Node virtual +0x30 is behind `root_motion::NodeSampler`. The base node
-(`800eb1a0`) returns 8. The script node (`80322e70`) is not reconstructed.
-Static reading shows the following:
+`root_motion::script` reconstructs node virtual +0x30 for the script vtables
+(`80591d40`, `80591d7c`). `script::Sampler` adapts it to `NodeSampler`: base
+nodes (`800eb1a0`) return 8, and any other class (`80591e00` → `80329230`)
+pauses. Every requested record starts as the identity, before any gate.
 
-- It resolves the clip through the record cache (`802ecd80`). With no clip it
-  returns 4, and with no resolved body it returns 8.
-- Selector 2 reads the current frame position. Selector 3 reads current plus
-  a step, and selector 1 reads current minus a step. Selector 1 yields the
-  identity when that position is negative.
-- The step is animator +0x108 times the clip's frame-rate byte (+0xc), divided
-  by an integer global. Unless flag 0x80 is set, it is also scaled by a float
-  global. Both global runtime values are unaudited.
-- A looping child with flag 0x40 advances the selector by one.
-- The frame decode and interpolation calls (`802e1260`, `802e0730`,
-  `802e15e0`, `802e0fd0`, `802aa430`) are not tied to the existing frame
-  module.
+- A NULL child descriptor (+0x0c → +0x24) returns 4 with identity records.
+- Clip selection is `clip::select_lazy` (`80322d00`). It reads the child +0x60
+  pointee and the request byte (animator +0x135, bit 4). A fraction above
+  0.001 samples two clips and blends them: a fused translation lerp, then
+  `802aa430`. A NULL clip body returns 8.
+- Format: request flags & 0x7f00 when 0x8000 is set, else child +0x72 (with
+  child flag 0x100), else body +0x10. A zero format writes identity records.
+- Span: record +0x1a − +0x18, or the body frame count when they are equal.
+  Current = clamp(child +0x28, 0, 1) × span, snapped to the half-frame grid
+  when `fmod(current, 0.5)` is below 0.01 or above 0.49.
+- Step = animator +0x108 × (body frame-rate byte ÷ `806e9e38`). The divisor is
+  60 and nothing stores it. Unless flag 0x80 is set, the step is also scaled by
+  `806e9e74`. `802cada0(rate)` stores 60 ÷ rate × time scale there, and
+  `802cae70` rescales it. During the player update, `80104810` overrides it
+  with `player+0x578 × 60`, and `80104860` restores it. The non-looping limit
+  is last − unscaled step. Selector 3 resets that limit to last.
+- Selector 3 samples current + step and selector 1 samples current − step,
+  clamped at zero. Selector 2 samples current. A looping child (+0x20 bit 0)
+  with flag 0x40 shifts each selector up by one. A non-looping child clamps
+  the position to the last frame or the limit.
+- Frames up to the last frame use `802e1260`. Integer frames use `802e0fd0`,
+  which is `frame::decode` restricted to bone 0, plus the root bias. A body
+  +0x38 bit 0 makes frame zero use stored component 0. Fractional frames lerp
+  frames i and i+1 when the host reports the cached chunk pair. Otherwise they
+  pause at `DirectFractional`, because `8029ca30` is a separate codec that is
+  not reconstructed.
+- Looping positions in (last, end) lerp the stored end record (`802e0730`)
+  toward the last frame by end − position. At or beyond the end, the position
+  wraps by `fmod` and gains the delta between the end record and frame 0. The
+  delta is applied max(1, trunc(f − trunc f)) times, which is once for every
+  finite position.
+- `802e15e0` keeps or clears translation lanes (0x100/0x200/0x400) and Euler
+  order-four axes (0x800/0x1000/0x2000). The order comes from the table at
+  `806e9e90`, and orders other than four pause. Bit 0x4000 pauses unless body
+  component 1 is known absent (`802e0820` is not read).
+- The tail clears translation w. Child flag 0x1000 negates translation x and
+  rotation y and z.
 
-These step semantics are unverified until the full routine is reconstructed.
-Walk and run speeds remain clip data advanced at that step, not code constants.
+These paths pause explicitly: negative `start + position` (the `80323950`
+path), fractional direct decode, unknown chunk state, an unknown tick scale or
+child format, a root bone without a translation channel, and frame indices
+outside the body. A pause makes `sample_root_motion` return an error and
+records the boundary in `Sampler::pending`. No partial root motion is returned.

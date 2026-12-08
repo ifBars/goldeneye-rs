@@ -4,9 +4,9 @@
 //!
 //! Each active physical slot's head node answers node virtual +0x30 with root
 //! samples for the requested time selectors. The script implementation of that
-//! virtual (`80322e70`) is not reconstructed: it stays behind [`NodeSampler`],
-//! and the base node implementation (`800eb1a0`) is the explicit
-//! [`NO_SAMPLE`] result. Nothing here is registered as live gameplay.
+//! virtual (`80322e70`) is [`script`], adapted through [`script::Sampler`];
+//! the base node implementation (`800eb1a0`) is the explicit [`NO_SAMPLE`]
+//! result. Nothing here is registered as live gameplay.
 use crate::animation::rotation::{
     self, Quaternion, euler_order4_quaternion, interpolate, quaternion_euler_order4,
 };
@@ -14,6 +14,8 @@ use crate::animation::transform::quaternion_matrix;
 use crate::movement::math::{self, Vec4};
 use crate::navigation::angle_difference;
 use anyhow::{Result, ensure};
+
+pub mod script;
 
 /// Result byte of a node that produced no root sample (base `800eb1a0`, and
 /// the script path without a resolved clip). The slot blend skips it.
