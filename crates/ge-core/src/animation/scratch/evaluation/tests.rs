@@ -547,10 +547,12 @@ fn foreign_arena_or_context_instances_with_equal_ids_are_rejected_before_any_mut
     let ordinal = evaluation.ordinal().unwrap();
     // Same semantic owner and holder ordinal, different physical instances.
     let mut foreign_arena = Arena::from_constructor(5).unwrap();
-    let mut foreign = Context::default();
-    foreign.holder = Some(ordinal);
-    foreign.flags = Some(0x8000);
-    foreign.masks = [[Some(0xaaaa_5555); 4]; 2];
+    let mut foreign = Context {
+        holder: Some(ordinal),
+        flags: Some(0x8000),
+        masks: [[Some(0xaaaa_5555); 4]; 2],
+        ..Context::default()
+    };
     owner.pending_node = false;
     owner.log.clear();
     assert!(
@@ -574,10 +576,12 @@ fn foreign_arena_or_context_instances_with_equal_ids_are_rejected_before_any_mut
 
 /// Same semantic owner and holder ordinal, different physical instances.
 fn foreign_pair(ordinal: u64) -> (Context, Arena) {
-    let mut foreign = Context::default();
-    foreign.holder = Some(ordinal);
-    foreign.flags = Some(0x8000);
-    foreign.masks = [[Some(0xaaaa_5555); 4]; 2];
+    let foreign = Context {
+        holder: Some(ordinal),
+        flags: Some(0x8000),
+        masks: [[Some(0xaaaa_5555); 4]; 2],
+        ..Context::default()
+    };
     (foreign, Arena::from_constructor(5).unwrap())
 }
 
