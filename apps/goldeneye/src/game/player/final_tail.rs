@@ -2,17 +2,21 @@
 //! StartPoint pose, the world-zone query at that new position and the incoming
 //! user string. The string is the local user's +1c name, assigned by the
 //! local-user factory from a default literal or a profile-record override.
-//! That profile provider is not reconstructed, so the string application stays
-//! a named pending dependency instead of choosing either path.
+//! An unresolved profile name stays pending rather than choosing either path.
 use super::{Owned, world_hooks};
 use anyhow::{Context, Result, ensure};
 use ge_core::mission::player::{
+    base_handler,
     constructor::{
-        final_tail::{PairRegion, Pending, Target},
+        final_tail::{
+            PairRegion, Pending, Target,
+            name::{Application, NameTarget},
+        },
         initializer_tail::Step,
     },
     world::World,
 };
+use ge_core::mission::session::Session;
 
 /// 80108230 needs the local user's +1c string, which depends on profile data.
 pub(super) const USER_STRING_DEPENDENCY: &str = "player_local_user_name_string";
@@ -21,6 +25,7 @@ struct Owners<'a> {
     player: &'a mut Owned,
     world: &'a mut World,
     mission: &'a crate::mission::MissionContext,
+    session: &'a Session,
     hook: &'a world_hooks::Attempt,
 }
 impl Owners<'_> {
@@ -59,7 +64,56 @@ impl Target for Owners<'_> {
         Ok(())
     }
     fn apply_user_string(&mut self) -> Result<Step<()>> {
-        Ok(Step::Pending(USER_STRING_DEPENDENCY))
+        self.hook.ensure_current()?;
+        // Validate the retained player request again on each resume, before
+        // touching the same player's display-name or notification owner.
+        let Some(name) = self
+            .session
+            .local_user_name_for_player(&self.player.request)?
+        else {
+            return Ok(Step::Pending(USER_STRING_DEPENDENCY));
+        };
+        if self.player.final_name.is_none() {
+            self.player.final_name = Some(Application::new(name, false)?);
+        }
+        let application = self
+            .player
+            .final_name
+            .as_mut()
+            .expect("retained name application");
+        application.advance(&mut NameOwners(&mut self.player.base))
+    }
+}
+
+struct NameOwners<'a>(&'a mut base_handler::Owner);
+
+impl NameTarget for NameOwners<'_> {
+    fn current_name(&mut self) -> Result<Step<&[u16]>> {
+        Ok(self
+            .0
+            .player_name()
+            .map_or(Step::Pending("player_name_owner"), Step::Done))
+    }
+
+    fn write_name(&mut self, name: &[u16]) -> Result<Step<()>> {
+        self.0.write_player_name(name)?;
+        Ok(Step::Done(()))
+    }
+
+    fn has_receiver(&mut self) -> Result<Step<bool>> {
+        // A constructor-owned NULL is known absence. A bound receiver needs
+        // its actual callback, not a fabricated completion.
+        Ok(self
+            .0
+            .word(0x4f8)
+            .map_or(Step::Pending("player_name_receiver"), |word| {
+                Step::Done(word != 0)
+            }))
+    }
+
+    fn notify(&mut self, event: u8) -> Result<Step<()>> {
+        ensure!(event == 2, "unexpected player-name notification");
+        Ok(Step::Pending("player_name_notification"))
     }
 }
 
@@ -67,6 +121,7 @@ pub(super) fn initialize(
     player: &mut Owned,
     world: &mut World,
     mission: &crate::mission::MissionContext,
+    session: &Session,
     hook: &world_hooks::Attempt,
 ) -> Result<()> {
     hook.ensure_current()?;
@@ -86,6 +141,7 @@ pub(super) fn initialize(
         player,
         world,
         mission,
+        session,
         hook,
     });
     player.final_tail = Some(tail);

@@ -47,6 +47,7 @@ pub enum Binding {
     SelfPlayer,
     LinkedItem,
     VisualSkeleton,
+    PlayerName,
 }
 impl Binding {
     pub(super) fn raw(self) -> u32 {
@@ -61,6 +62,7 @@ impl Binding {
             Self::SelfPlayer => 8,
             Self::LinkedItem => 9,
             Self::VisualSkeleton => 10,
+            Self::PlayerName => 11,
         }
     }
 }
