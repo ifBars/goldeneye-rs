@@ -5,6 +5,8 @@
 //! dirty-byte clear), queries the world zone at that new position and stores
 //! its high 16 bits, applies the incoming user string, then returns the player.
 //! These are owner operations only; returning does not publish the player.
+pub mod name;
+
 use crate::mission::spawn::Pose;
 use anyhow::{Result, ensure};
 
