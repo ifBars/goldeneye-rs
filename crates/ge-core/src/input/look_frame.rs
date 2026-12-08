@@ -1,10 +1,13 @@
 //! Per-frame look vector and cursor for one player, from channel axes.
 //!
-//! This is the stick half of the player look reader. The Wii Remote pointer
-//! filter is not reconstructed; where the original would call it, outputs are
-//! reported as pending (`None`) rather than invented.
+//! This is the player look reader. On the pointer path it calls the Wii
+//! Remote pointer filter (`pointer`) when the caller supplies its inputs;
+//! otherwise those outputs are reported as pending (`None`).
 use super::{
-    Buttons, LookLayout, StickPair, bindings::GAMECUBE_R_MODIFIER_PRESET, presets::PresetRow,
+    Buttons, LookLayout, StickPair,
+    bindings::GAMECUBE_R_MODIFIER_PRESET,
+    pointer::{PointerInputs, PointerOutcome, PointerState, filter_pointer},
+    presets::PresetRow,
     select_look,
 };
 use serde::{Deserialize, Serialize};
@@ -189,10 +192,40 @@ pub fn smoothing_factor(tuning: LookTuning) -> f32 {
     SMOOTHING_BASE.powf(f64::from(exponent)) as f32
 }
 
-/// Runs the reader for one frame.
+/// Runs the reader for one frame. On the pointer path the filter is not run
+/// and its outputs are reported pending; see [`read_look_with_pointer`].
 pub fn read_look(inputs: LookInputs, state: LookState, tuning: LookTuning) -> LookOutcome {
+    read_look_inner(inputs, state, tuning, None).0
+}
+
+/// Pointer filter inputs for [`read_look_with_pointer`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PointerStage {
+    pub state: PointerState,
+    pub inputs: PointerInputs,
+}
+
+/// Runs the reader with the pointer filter (`801c9a90`) on the pointer path.
+/// The filter needs the player's current cursor; when `state.cursor` is
+/// `None` the filter is not run and its outputs stay pending. The second
+/// value is the filter result when it ran.
+pub fn read_look_with_pointer(
+    inputs: LookInputs,
+    state: LookState,
+    tuning: LookTuning,
+    pointer: PointerStage,
+) -> (LookOutcome, Option<PointerOutcome>) {
+    read_look_inner(inputs, state, tuning, Some(pointer))
+}
+
+fn read_look_inner(
+    inputs: LookInputs,
+    state: LookState,
+    tuning: LookTuning,
+    pointer: Option<PointerStage>,
+) -> (LookOutcome, Option<PointerOutcome>) {
     let aiming = match inputs.actor {
-        LookActor::Absent => return LookOutcome::NoActor,
+        LookActor::Absent => return (LookOutcome::NoActor, None),
         LookActor::Other => None,
         LookActor::Player { aiming } => Some(aiming),
     };
@@ -224,14 +257,30 @@ pub fn read_look(inputs: LookInputs, state: LookState, tuning: LookTuning) -> Lo
     let mut cursor;
     let mut cursor_active;
     let cursor_is_position;
-    let pointer_byte;
+    let mut pointer_byte;
+    let mut pointer_outcome = None;
     if !inputs.dual_analog {
-        // Pointer filter writes the cursor and two command bytes.
+        // The pointer filter writes the cursor and two command bytes.
         next.cursor = None;
         cursor = None;
         cursor_active = None;
         pointer_byte = None;
         cursor_is_position = true;
+        if let (Some(stage), Some(current)) = (pointer, state.cursor) {
+            let outcome = filter_pointer(current, stage.state, stage.inputs);
+            match outcome {
+                PointerOutcome::Frame(frame) => {
+                    next.cursor = Some(frame.cursor);
+                    cursor = next.cursor;
+                    cursor_active = Some(frame.valid);
+                    pointer_byte = Some(frame.auto_centred);
+                }
+                PointerOutcome::Pending { auto_centred, .. } => {
+                    pointer_byte = Some(auto_centred);
+                }
+            }
+            pointer_outcome = Some(outcome);
+        }
     } else if inputs.stick_cursor {
         let position = state.cursor.map(|[x, y]| {
             [
@@ -271,12 +320,13 @@ pub fn read_look(inputs: LookInputs, state: LookState, tuning: LookTuning) -> Lo
         look
     };
     next.reset_smoothing = false;
-    LookOutcome::Frame(LookFrame {
+    let frame = LookOutcome::Frame(LookFrame {
         look: next.look,
         cursor,
         cursor_active,
         cursor_is_position,
         pointer_byte,
         state: next,
-    })
+    });
+    (frame, pointer_outcome)
 }
