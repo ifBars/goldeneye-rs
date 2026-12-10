@@ -220,6 +220,13 @@ pub enum ChannelInput {
 }
 
 /// A hot-plug change seen while pumping.
+#[cfg_attr(
+    all(test, not(windows)),
+    expect(
+        dead_code,
+        reason = "Only the Windows SDL backend emits hot-plug events; tests share the frame type."
+    )
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hotplug {
     Connected {
