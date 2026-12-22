@@ -34,7 +34,7 @@ of the N64 game.
 > [!IMPORTANT]
 > **Not playable yet.** The current build runs the startup sequence, menus,
 > settings and Extras. **New Game** loads the Tutorial world and stops at
-> *Preparing player*, where it waits for the player's profile name.
+> *Preparing player*, with the player constructed and linked to the local user.
 > Movement and combat are not available.
 
 ## Status
@@ -44,11 +44,11 @@ of the N64 game.
 </p>
 
 Each cell in the map is one tracked acceptance criterion from the
-[roadmap](progress/roadmap.json). Hover over a cell on GitHub to see its name.
-The headline percentage counts an implemented criterion as 1 and an in-progress
-one as 0.5, divided by all tracked criteria. The roadmap is still an incomplete
-scope inventory, so this is **not** a whole-game completion figure or a
-verified-parity claim. See [what the numbers mean](docs/progress.md).
+[roadmap](progress/roadmap.json), filled to its completion level. Hover over a
+cell on GitHub to see why it is scored that way. The headline percentage weighs
+each criterion by the estimated size of its work. It is a judgement-based
+estimate of progress toward the full game, **not** a verified-parity claim, and
+the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 
 | Part of the game | State |
 | --- | --- |
@@ -74,14 +74,11 @@ These are checkpoints, not equal shares of the remaining effort. The
 [next work plan](docs/next-work-plan.md) sets out the route, including profiles
 and the gamepad backend.
 
-**Latest checkpoint:** New Game now finishes animation preload. All 34
-temporary animation setups complete, two of them sampling real animation frames,
-and the preload flag clears through its actual path. The initializer suffix
-then returns: its 14 geo-file releases find no loaded player file, and its five
-random selections are recorded with the manager. The constructor then applies
-the StartPoint pose and zone and waits at the local user's name string, whose
-profile source is not reconstructed. Player publication, the gameplay camera and
-controls are unfinished.
+**Latest checkpoint:** New Game now gets past the profile name. The player
+constructor returns, and the creation step takes a member slot, registers the
+player's completion object, links it to the local user and stores the player on
+that user. It waits at the player's next call, a weapon and inventory reset
+that is not reconstructed. The gameplay camera and controls are unfinished.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 

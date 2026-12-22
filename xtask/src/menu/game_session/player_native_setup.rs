@@ -1,7 +1,7 @@
 //! Exact observed supplied Tutorial checkpoint, separate from generic schemas.
 use super::{
     player_component_tail, player_final_tail, player_initializer_prefix, player_initializer_tail,
-    player_pose_setup, player_preload,
+    player_pose_setup, player_preload, player_publication,
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -16,10 +16,9 @@ pub(super) fn validate(player: &Value, expected_player: u64) -> Result<()> {
     player_preload::validate_native(&c["preload"], c, expected_player)?;
     player_initializer_tail::validate_native(&c["initializer_tail"])?;
     player_final_tail::validate_native(&c["final_tail"])?;
+    player_publication::validate_native(c)?;
     ensure!(
-        player["pending_dependency"] == "player_local_user_name_string"
-            && c["stage"] == "player_final_tail_pending"
-            && c["pending_dependency"] == "player_local_user_name_string"
+        player["pending_dependency"] == c["pending_dependency"]
             && pose["stage"] == "returned"
             && pose["input_raw"] == 1
             && pose["input_signed"] == 1

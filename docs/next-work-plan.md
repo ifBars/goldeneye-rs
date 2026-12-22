@@ -11,8 +11,9 @@ Native New Game completes animation preload and the player initializer. The
 constructor's final tail stores the StartPoint pose and zone before applying
 the local user's name. The native host now supplies a fresh, unsaved campaign
 record during session admission; original saves and profile selection are not
-reconstructed. This connection still needs a New Game run. See
-[player creation](player-creation.md).
+reconstructed. A New Game run returns from the constructor and publishes the
+player to the local user, then waits at the post-publication virtual
+`80139d90`. See [player creation](player-creation.md).
 
 Several systems now exist as pure, tested `ge-core` rules but are not wired into
 the live path:
@@ -81,10 +82,10 @@ the original behavior when switched off:
 
 With a real profile name supplied, continue native New Game:
 
-1. Run the native New Game probe with a supported image and verify that the
-   fresh profile name reaches the display-name owner and the constructor returns.
-   An unreadable record or unhandled bound notification still stays pending.
-2. Wire `mission::session::player_load::publication` into the native path.
+1. Done: a native New Game probe applies the fresh profile name, returns from
+   the constructor and runs publication through both user `+38` stores.
+2. Reconstruct the post-publication virtual `80139d90` (weapon and inventory
+   reset), then the creation return and the caller's created byte.
 3. Wire the phase-21 cursor (`poll_phase21`, `binds_player`, `Phase21`) and the
    camera creation it performs. Reconstruct world-view registration
    (`0x8032b450`) and view configuration (`0x802cbbf0`).

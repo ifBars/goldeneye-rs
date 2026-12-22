@@ -443,10 +443,20 @@ dirty channel with mask 1, and registers the identity in the session's
 one-player collection. The object's eight status bytes start at 1.
 This is semantic ownership, not a replay of SDK backing storage or slot allocation.
 
-The cursor stops at the user-interface link, **before** either local-user
-player-link store, the post-publication virtual, and the caller's created byte.
-Phase 21 remains gated. Synthetic tests exercise the owner adapter; an
-image-backed New Game run is still outstanding.
+The user link (`803f8da8`, then `803e2ecc`) follows. Registration calls the
+completion object's vtable `+28`, which reaches the player's embedded `+10`
+callback (`801081a0`), a bare return. The link then removes any earlier entry
+for the object, maps it to the user and stores it at user `+10`, the field that
+phase 21 reads. A fresh local user holds NULL there; any other value fails
+rather than skipping the removal effects. Network object ids, the connection
+channel reset and the replication notice are not reconstructed. The notice is
+retained and reported as undelivered.
+
+Both user `+38` stores then run, for the passed user and for the canonical
+lookup, which is the same record in the one-user list. The cursor stops at the
+player's post-publication virtual `+13c` (`80139d90`), **before** the caller's
+created byte. Phase 21 remains gated. A hidden, muted New Game run on the
+supported image reached this boundary.
 
 The controller arena retains actual player, item and physics objects, their
 registry rows and actor memberships across cancellation. Worker teardown leaves

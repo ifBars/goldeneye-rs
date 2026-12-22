@@ -121,6 +121,12 @@ pub struct ComponentInitialization {
     pub publication_member_slot: Option<u8>,
     pub publication_completion_kind: Option<u32>,
     pub publication_completion_registered: bool,
+    /// user+10 holds the completion object.
+    pub publication_user_linked: bool,
+    /// The user+38 player stores ran.
+    pub publication_user_player_stored: bool,
+    /// Always false: the link's replication notice has no transport here.
+    pub publication_link_notice_delivered: bool,
     pub scope: &'static str,
 }
 pub(super) fn build(
@@ -309,6 +315,15 @@ pub(super) fn build(
             .publication
             .as_ref()
             .is_some_and(|prefix| prefix.completion_registered()),
+        publication_user_linked: player
+            .publication
+            .as_ref()
+            .is_some_and(|prefix| prefix.link_notice().is_some()),
+        publication_user_player_stored: player
+            .publication
+            .as_ref()
+            .is_some_and(|prefix| prefix.cursor().canonical_user_found() == Some(true)),
+        publication_link_notice_delivered: false,
         scope: "TP selection and command effects use the same resident component base. Returned class-four factories copy the old head position, insert typed list members and apply scalar/post-word writes in source order. Only returned bodies are acknowledged before selector continuation. The setter preserves its actual tracked/untracked history gates. TP dispatch applies reached blend-coordinate writes and re-enters existing scripts with initflag1, retaining their file/cache/clip owners and separate update traces. Other factory classes, wrapper allocation and cleanup remain explicit dependencies when reached. The first action receipt stays immutable while the repeated action records its own setters, captured seek, override stores and second suffix. Callback return comes only from its separate tail receipt. Constructor continuation, pose postprocessing, scheduling, completed player and camera remain incomplete.",
     }))
 }

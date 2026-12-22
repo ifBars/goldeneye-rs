@@ -2275,7 +2275,7 @@
       }
       text(
         "scope-summary",
-        `${report.parity.implemented} implemented · ${report.parity.in_progress} in progress · ${report.parity.total} tracked`,
+        `${report.estimate ? `Estimated ${report.estimate.percent.toFixed(1)}% of full game · ` : ""}${report.parity.implemented} implemented · ${report.parity.in_progress} in progress · ${report.parity.total} tracked`,
       );
       function criteria() {
         const search = $("search").value.toLowerCase(),

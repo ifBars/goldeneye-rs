@@ -13,7 +13,7 @@
 mod completion;
 mod fresh;
 pub use completion::OwnedCompletion;
-pub use fresh::{FreshPrefix, advance_fresh_prefix};
+pub use fresh::{FreshPrefix, LinkNotice, advance_fresh_prefix};
 
 use anyhow::{Result, ensure};
 

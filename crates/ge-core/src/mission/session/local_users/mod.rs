@@ -18,6 +18,7 @@ pub enum Origin {
     Unavailable,
     LocalUserConstructor,
     SuppliedSnapshot,
+    PlayerPublication,
 }
 
 /// A field on the same local user as its readiness snapshot. The owning session
@@ -59,6 +60,18 @@ impl Association {
             state,
             origin: Origin::SuppliedSnapshot,
         }
+    }
+
+    /// The creation tail's user+38 store. It runs for the passed user and
+    /// again for the canonical user, which is the same record here.
+    pub(crate) fn publish(&mut self, player: PlayerId) -> Result<()> {
+        ensure!(
+            matches!(self.state, State::KnownNull) || self.state == State::Bound(player),
+            "local user already publishes a different or unknown player"
+        );
+        self.state = State::Bound(player);
+        self.origin = Origin::PlayerPublication;
+        Ok(())
     }
 
     pub fn session(self) -> Option<SessionId> {

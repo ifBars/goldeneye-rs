@@ -11,6 +11,12 @@ struct Criterion {
     title: String,
     acceptance: String,
     state: String,
+    /// Relative size of the work, a judgement estimate.
+    weight: u32,
+    /// Completion level in percent; see docs/progress.md.
+    progress: u32,
+    /// Why this level applies. Empty only for untouched work.
+    basis: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -24,7 +30,7 @@ struct Roadmap {
 }
 
 fn validate(roadmap: &Roadmap) -> Result<()> {
-    ensure!(roadmap.schema_version == 1, "unsupported roadmap schema");
+    ensure!(roadmap.schema_version == 2, "unsupported roadmap schema");
     ensure!(
         !roadmap.scope_complete,
         "full-game scope audit is not implemented; scope_complete must remain false"
@@ -48,8 +54,31 @@ fn validate(roadmap: &Roadmap) -> Result<()> {
             c.state,
             c.id
         );
+        let levels: &[u32] = match c.state.as_str() {
+            "not_started" => &[0],
+            "implemented" => &[90],
+            _ => &[10, 25, 50, 75],
+        };
+        ensure!(
+            c.weight > 0 && levels.contains(&c.progress),
+            "weight or completion level does not match the state of {}",
+            c.id
+        );
+        ensure!(
+            c.progress == 0 || !c.basis.is_empty(),
+            "scored criterion lacks a basis: {}",
+            c.id
+        );
     }
     Ok(())
+}
+
+/// Size-weighted completion of the tracked inventory. Not verified parity.
+fn estimate(criteria: &[Criterion]) -> Value {
+    let weight: u32 = criteria.iter().map(|c| c.weight).sum();
+    let done: u32 = criteria.iter().map(|c| c.weight * c.progress).sum();
+    json!({"percent": f64::from(done) / f64::from(weight), "weight": weight,
+        "criteria": criteria.len()})
 }
 
 fn state(receipt: &Receipt, hash: &str, time: u64) -> Result<&'static str> {
@@ -189,6 +218,7 @@ pub fn generate() -> Result<()> {
         "target": roadmap.target, "scope_complete": false, "scope_note": roadmap.scope_note, "next": roadmap.next,
         "parity": {"verified":0, "total":total, "percent":0.0, "implemented":implemented, "in_progress":in_progress,
             "implemented_percent": 100.0 * implemented as f64 / total as f64, "comparator_available":false},
+        "estimate": estimate(&roadmap.criteria),
         "groups": groups, "criteria":roadmap.criteria,
         "initial_checkpoint":menu_checkpoint(&menu_receipt),
         "frontend_reference":frontend_reference,
@@ -321,6 +351,28 @@ mod tests {
     fn manual_verified_claim_is_rejected() {
         let mut r = roadmap();
         r.criteria[0].state = "verified".into();
+        assert!(validate(&r).is_err());
+    }
+    #[test]
+    fn estimate_weights_size_and_rejects_mismatched_levels() {
+        let mut r = roadmap();
+        r.criteria.truncate(2);
+        for (c, (state, weight, progress)) in r
+            .criteria
+            .iter_mut()
+            .zip([("implemented", 1, 90), ("not_started", 9, 0)])
+        {
+            c.state = state.into();
+            c.weight = weight;
+            c.progress = progress;
+            c.basis = "authored".into();
+        }
+        validate(&r).unwrap();
+        assert_eq!(estimate(&r.criteria)["percent"], 9.0);
+        r.criteria[1].progress = 10;
+        assert!(validate(&r).is_err());
+        r.criteria[1].state = "in_progress".into();
+        r.criteria[1].basis.clear();
         assert!(validate(&r).is_err());
     }
     #[test]

@@ -1,317 +1,539 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "target": "GoldenEye 007 for Wii (2010)",
   "scope_complete": false,
-  "scope_note": "Initial acceptance inventory. Full-game scope audit is pending; this percentage is not total game completion.",
-  "next": "Continue toward the full native game. New Game retains the registered Tutorial world and awaits real player completion. Animation preload performs narrow Shared-cache writes, maps its first registry request, invalidates the selected FP cache and extracts a class-four reference. A distinct temporary animator and skeleton use the current FP secondary skin. A controller-lived wrapper registry retains actual request history across cancellation and reentry. Checked fresh-base script fixup inputs and the same untouched owner prove the first script has a NULL runtime body; unknown requests or unresolved dependencies stay Pending. The real direct factory inserts its node and its zero-time forward callback returns. Nonempty evaluation prepares the actual primary skin, clears shared masks and visits the node through its MAX clip guard. It releases the same scratch scope before bind return1, with no sampled pose or commit. Exact-instance cancellation leases survive pauses and permit stale-scope cleanup before reentry. The caller now writes through the actual head parameter pointer and captures a persistent process scalar with UnknownCurrent separate from KnownInitial. Its ordered clamp replaces stale phase bytes with a retained expression. A separate second evaluation repeats mandatory skin preparation and the MAX guard, then releases its own scope without reading the unknown phase. First-bind history remains unchanged. Six lazy tag lookups now copy actual current bone locals into the selected entry. Explicit source-ordered teardown consumes the temporary into a call-bound tombstone before key commit and cursor resumption. Pre-destruction diagnostics retain a bounded recent history and separate first snapshot. Resident scripts now select clip records lazily through the actual coordinate pointer, decode frame zero through the retained wrapper and frame cache, and commit to the temporary's own skeleton; 47 host-sqrt rotations remain unverified. Native New Game completes all 168 calls and 34 temporary entries with 204 found outputs, exhausts the registry, clears the shared flag through its real final store and returns. The initializer suffix then clears selected validity, evaluates its lazy predicate, binds a typed host-reconstructed game-settings slot, resets the 64-row state cache and writes its physics flag, vectors and markers. Its 14 ReleaseFileObject calls find no node for the player file in the level-bound static geo-file manager and take the diagnostic return; the five shared-RNG selections store their keys and append association records; the final item bytes are written and the initializer returns 1. The registration census covers only the reached post-trigger and visual GetFile sites. The constructor final tail then stores the StartPoint position/rotation pairs, clears +8e twice and stores the zone half from the query at the new position. It waits at the incoming user string (local user +1c, assigned by the local-user factory from a default literal or a profile-record name); reconstruct that profile provider and 80108230 before the constructor return, creation publication and phase 21. Destroyed temporaries do not supply a player pose. Do not request a new section at the descriptor getter or treat cached bytes as residency. Earlier pose, component and initializer receipts remain immutable. Later initialization, StartPoint pose application, player publication, completion registration, camera, scheduling, physics and mission gameplay remain required. The acceptance inventory is incomplete; no whole-game completion percentage or original-game parity is claimed. See docs/animation-preload.md and docs/player-creation.md.",
+  "scope_note": "Acceptance inventory with judgement-based size weights and fixed completion levels. The full-game scope audit is pending, so missing work is likely and the estimate is more likely high than low. It is not verified parity. See docs/progress.md.",
+  "next": "Continue toward the full native game. New Game retains the registered Tutorial world and awaits real player completion. Animation preload performs narrow Shared-cache writes, maps its first registry request, invalidates the selected FP cache and extracts a class-four reference. A distinct temporary animator and skeleton use the current FP secondary skin. A controller-lived wrapper registry retains actual request history across cancellation and reentry. Checked fresh-base script fixup inputs and the same untouched owner prove the first script has a NULL runtime body; unknown requests or unresolved dependencies stay Pending. The real direct factory inserts its node and its zero-time forward callback returns. Nonempty evaluation prepares the actual primary skin, clears shared masks and visits the node through its MAX clip guard. It releases the same scratch scope before bind return1, with no sampled pose or commit. Exact-instance cancellation leases survive pauses and permit stale-scope cleanup before reentry. The caller now writes through the actual head parameter pointer and captures a persistent process scalar with UnknownCurrent separate from KnownInitial. Its ordered clamp replaces stale phase bytes with a retained expression. A separate second evaluation repeats mandatory skin preparation and the MAX guard, then releases its own scope without reading the unknown phase. First-bind history remains unchanged. Six lazy tag lookups now copy actual current bone locals into the selected entry. Explicit source-ordered teardown consumes the temporary into a call-bound tombstone before key commit and cursor resumption. Pre-destruction diagnostics retain a bounded recent history and separate first snapshot. Resident scripts now select clip records lazily through the actual coordinate pointer, decode frame zero through the retained wrapper and frame cache, and commit to the temporary's own skeleton; 47 host-sqrt rotations remain unverified. Native New Game completes all 168 calls and 34 temporary entries with 204 found outputs, exhausts the registry, clears the shared flag through its real final store and returns. The initializer suffix then clears selected validity, evaluates its lazy predicate, binds a typed host-reconstructed game-settings slot, resets the 64-row state cache and writes its physics flag, vectors and markers. Its 14 ReleaseFileObject calls find no node for the player file in the level-bound static geo-file manager and take the diagnostic return; the five shared-RNG selections store their keys and append association records; the final item bytes are written and the initializer returns 1. The registration census covers only the reached post-trigger and visual GetFile sites. The constructor final tail then stores the StartPoint position/rotation pairs, clears +8e twice and stores the zone half from the query at the new position. The fresh campaign profile name is applied, the constructor returns, and publication stores the member slot, completion object, user+10 link and user+38 player. It waits at the player virtual 80139d90; reconstruct it, then the created byte and phase 21. Destroyed temporaries do not supply a player pose. Do not request a new section at the descriptor getter or treat cached bytes as residency. Earlier pose, component and initializer receipts remain immutable. Later initialization, StartPoint pose application, player publication, completion registration, camera, scheduling, physics and mission gameplay remain required. The acceptance inventory is incomplete; no whole-game completion percentage or original-game parity is claimed. See docs/animation-preload.md and docs/player-creation.md.",
   "criteria": [
     {
       "id": "assets.disc",
       "domain": "Assets",
       "title": "Disc and region identity",
       "acceptance": "Reject unsupported editions; locate the exact game data partition.",
-      "state": "in_progress"
+      "state": "implemented",
+      "weight": 1,
+      "progress": 90,
+      "basis": "The native app accepts only SJBE52 revision 0 and locates its data partition."
     },
     {
       "id": "assets.archives",
       "domain": "Assets",
       "title": "Archive resource addressing",
       "acceptance": "Resolve every resource by hash/name and validate complete payloads.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 2,
+      "progress": 75,
+      "basis": "Indexed lookup and bounded reads cover the supplied archives; not every payload is validated."
     },
     {
       "id": "assets.edb",
       "domain": "Assets",
       "title": "EDB resource sections",
       "acceptance": "Decode version 263 headers and all referenced section ranges.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 50,
+      "basis": "Headers, textures and the reached sections decode; many section bodies are unknown."
     },
     {
       "id": "assets.textures",
       "domain": "Assets",
       "title": "Textures and palettes",
       "acceptance": "Compare decoded mipmaps, palettes, alpha, and swizzling to reference.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 2,
+      "progress": 75,
+      "basis": "Local texture mips decode; none are compared with a reference."
     },
     {
       "id": "assets.geometry",
       "domain": "Assets",
       "title": "World and character geometry",
       "acceptance": "Preserve vertex data, indices, materials, transforms, and LODs.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 50,
+      "basis": "Static map zones, placements and skins decode; transforms, LODs and materials are partial."
     },
     {
       "id": "assets.animation",
       "domain": "Assets",
       "title": "Skeletons and animation",
       "acceptance": "Match poses, blend behavior, timing, and root motion.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 50,
+      "basis": "Skeletons, clips and integer frames decode; the fractional frame decoder is missing."
     },
     {
       "id": "assets.audio",
       "domain": "Assets",
       "title": "Audio resources",
       "acceptance": "Match sample decode, loop points, channels, rates, and localization.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 2,
+      "progress": 25,
+      "basis": "Movie and menu audio decode; gameplay sound banks load but are not played."
     },
     {
       "id": "render.scene",
       "domain": "Rendering",
       "title": "Scene rendering",
       "acceptance": "Reference captures match camera, culling, transforms, and draw ordering.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 5,
+      "progress": 10,
+      "basis": "A separate viewer draws static maps; the game draws no world."
     },
     {
       "id": "render.materials",
       "domain": "Rendering",
       "title": "Materials and lighting",
       "acceptance": "Match lighting, shading, fog, transparency, and shadows.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 5,
+      "progress": 10,
+      "basis": "Only unlit preview shading exists."
     },
     {
       "id": "render.effects",
       "domain": "Rendering",
       "title": "Particles and effects",
       "acceptance": "Match particles, decals, water, explosions, and post-processing.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 4,
+      "progress": 0,
+      "basis": ""
+    },
+    {
+      "id": "render.characters",
+      "domain": "Rendering",
+      "title": "Characters and first-person weapons",
+      "acceptance": "Render posed, skinned characters, hands and weapons with matching attachments.",
+      "state": "not_started",
+      "weight": 4,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "render.ui",
       "domain": "Rendering",
-      "title": "HUD and menus",
-      "acceptance": "Match layout, fonts, navigation, safe areas, aspect ratios, and transitions.",
-      "state": "in_progress"
+      "title": "Front-end menus",
+      "acceptance": "Match startup, main menu, options, extras and profile screens: layout, fonts, navigation, aspect ratios and transitions.",
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 25,
+      "basis": "Startup, main menu, settings, extras and difficulty run as a host-adapted menu."
+    },
+    {
+      "id": "render.ingame_menus",
+      "domain": "Rendering",
+      "title": "Pause, briefing and results screens",
+      "acceptance": "Match mission select, briefing, loading, pause, failure and results screens.",
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
+    },
+    {
+      "id": "render.hud",
+      "domain": "Rendering",
+      "title": "In-game HUD",
+      "acceptance": "Match reticle, ammo, health, objectives, hints and damage indicators.",
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 10,
+      "basis": "Hint, notice and sprite rules are tested but not drawn in the game."
     },
     {
       "id": "render.cinematics",
       "domain": "Rendering",
       "title": "Movies and cinematics",
       "acceptance": "Match video/audio sync, subtitles, camera tracks, and skip behavior.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 25,
+      "basis": "Startup movies play with audio; no in-mission cinematics."
     },
     {
       "id": "sim.clock",
       "domain": "Simulation",
       "title": "Simulation timing",
       "acceptance": "Match original tick/timing semantics and display-independent behavior.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 2,
+      "progress": 10,
+      "basis": "Frame pacing and slot order rules are tested but drive nothing."
     },
     {
       "id": "sim.movement",
       "domain": "Simulation",
       "title": "Player movement",
       "acceptance": "Compare trajectories, acceleration, crouching, leaning, and traversal.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 4,
+      "progress": 10,
+      "basis": "Locomotion and fall rules are tested; the player cannot move."
     },
     {
       "id": "sim.collision",
       "domain": "Simulation",
       "title": "Collision and physics",
       "acceptance": "Compare collision, gravity, rigid bodies, projectiles, and penetration.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 5,
+      "progress": 25,
+      "basis": "Broad static collision kernels are reconstructed and zone queries run at load; no player contact is live."
     },
     {
       "id": "sim.camera",
       "domain": "Simulation",
       "title": "Camera and aiming",
       "acceptance": "Match FOV, recoil, aim assist, view bob, and input response.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 10,
+      "basis": "Camera handler, eye, shake and bob rules are tested but unwired."
     },
     {
       "id": "sim.interactions",
       "domain": "Simulation",
       "title": "World interactions",
       "acceptance": "Match doors, ladders, scripted traversal, pickups, and use prompts.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 5,
+      "progress": 0,
+      "basis": ""
+    },
+    {
+      "id": "sim.triggers",
+      "domain": "Simulation",
+      "title": "Triggers and world scripts",
+      "acceptance": "Run every trigger class and script command live with matching order and state.",
+      "state": "in_progress",
+      "weight": 5,
+      "progress": 25,
+      "basis": "Tutorial triggers are constructed at load; runtime, handlers and scripts are tested but unwired."
+    },
+    {
+      "id": "sim.animation",
+      "domain": "Simulation",
+      "title": "Animation playback and posing",
+      "acceptance": "Play, blend and pose skeletons live, including events and postprocessing.",
+      "state": "in_progress",
+      "weight": 5,
+      "progress": 25,
+      "basis": "Initialization and preload sample real frames; nothing is posed on screen."
+    },
+    {
+      "id": "sim.player",
+      "domain": "Simulation",
+      "title": "Player creation and mission start",
+      "acceptance": "Create the player and reach the first controllable in-mission frame for every mission.",
+      "state": "in_progress",
+      "weight": 6,
+      "progress": 50,
+      "basis": "Construction and publication run live; the weapon reset, camera binding and first frame remain."
+    },
+    {
+      "id": "sim.vehicles",
+      "domain": "Simulation",
+      "title": "Vehicle sequences",
+      "acceptance": "Match drivable and scripted vehicle sections.",
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "combat.weapons",
       "domain": "Combat",
       "title": "All weapon behaviors",
       "acceptance": "Inventory and match fire modes, damage, spread, recoil, and attachments.",
-      "state": "not_started"
+      "state": "in_progress",
+      "weight": 8,
+      "progress": 10,
+      "basis": "Weapon records, default inventory and grenade launch arcs only."
     },
     {
       "id": "combat.ammo",
       "domain": "Combat",
       "title": "Ammunition and reloads",
       "acceptance": "Match reserves, magazines, reload interruptions, and weapon switching.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "combat.damage",
       "domain": "Combat",
       "title": "Damage and recovery",
       "acceptance": "Match health, armor, hit regions, death, and regeneration.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "combat.melee",
       "domain": "Combat",
       "title": "Melee and stealth",
       "acceptance": "Match takedowns, detection consequences, animations, and damage.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "combat.destructibles",
       "domain": "Combat",
       "title": "Destructible objects",
       "acceptance": "Match breakage, explosions, chain reactions, and persistent state.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
+    },
+    {
+      "id": "ai.actors",
+      "domain": "AI",
+      "title": "Actor spawning and behaviour",
+      "acceptance": "Spawn actors and run their states, actions and scripts.",
+      "state": "in_progress",
+      "weight": 8,
+      "progress": 10,
+      "basis": "Actor definitions load and some action rules are tested; no actor runs."
     },
     {
       "id": "ai.perception",
       "domain": "AI",
       "title": "Perception and alerts",
       "acceptance": "Match sight/hearing, suspicion, search, and alert propagation.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 4,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "ai.navigation",
       "domain": "AI",
       "title": "Navigation and cover",
       "acceptance": "Match path selection, traversal, cover selection, and avoidance.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 4,
+      "progress": 25,
+      "basis": "Broad mesh, path and route rules are reconstructed and audited offline; no actor uses them."
     },
     {
       "id": "ai.combat",
       "domain": "AI",
       "title": "Enemy combat",
       "acceptance": "Match aim, firing, grenade use, flanking, retreat, and difficulty.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 8,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "ai.allies",
       "domain": "AI",
       "title": "Allied behavior",
       "acceptance": "Match following, assistance, dialogue triggers, and survival rules.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "campaign.inventory",
       "domain": "Campaign",
       "title": "Complete content inventory",
       "acceptance": "Inventory every mission, encounter, cutscene, objective, and mode.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 2,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "campaign.levels",
       "domain": "Campaign",
       "title": "All campaign levels",
       "acceptance": "Match all level geometry, entities, triggers, and progression.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 20,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "campaign.objectives",
       "domain": "Campaign",
       "title": "Objectives and scripts",
       "acceptance": "Match all objective graphs, mission scripts, conditions, and failures.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 8,
+      "progress": 10,
+      "basis": "Objective and script rules are tested but unwired."
+    },
+    {
+      "id": "campaign.gadgets",
+      "domain": "Campaign",
+      "title": "Gadgets",
+      "acceptance": "Match the smartphone and other mission gadgets and their objectives.",
+      "state": "not_started",
+      "weight": 4,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "campaign.checkpoints",
       "domain": "Campaign",
       "title": "Checkpoints and respawn",
       "acceptance": "Match checkpoint timing, restored state, retries, and transitions.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "campaign.difficulty",
       "domain": "Campaign",
       "title": "Difficulty and scoring",
       "acceptance": "Match every difficulty, classic mode, completion ratings, and unlocks.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "campaign.collectibles",
       "domain": "Campaign",
       "title": "Collectibles and optional content",
       "acceptance": "Match collectibles, hidden content, and persistent unlocks.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 2,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "audio.mixer",
       "domain": "Audio",
       "title": "Mixing and spatial audio",
       "acceptance": "Match gain, falloff, priorities, occlusion, and concurrent voices.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "audio.music",
       "domain": "Audio",
       "title": "Music behavior",
       "acceptance": "Match cue timing, layers, transitions, and loops.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 2,
+      "progress": 25,
+      "basis": "Title and menu music play; mission music does not."
     },
     {
       "id": "audio.dialogue",
       "domain": "Audio",
       "title": "Dialogue and subtitles",
       "acceptance": "Match localization, sequencing, subtitles, and interruption behavior.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "multi.local",
       "domain": "Multiplayer",
       "title": "Local split screen",
       "acceptance": "Match player counts, viewports, input ownership, and shared simulation.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 5,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "multi.rules",
       "domain": "Multiplayer",
       "title": "Modes and rules",
       "acceptance": "Inventory and match maps, modes, scoring, spawns, timers, and modifiers.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 8,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "multi.content",
       "domain": "Multiplayer",
       "title": "Multiplayer content",
       "acceptance": "Match characters, weapons, loadouts, unlocks, and map entities.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 6,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "multi.network",
       "domain": "Multiplayer",
       "title": "Network behavior",
       "acceptance": "Define and verify session, replication, latency, and disconnect behavior.",
-      "state": "not_started"
+      "state": "in_progress",
+      "weight": 8,
+      "progress": 10,
+      "basis": "A session and QUIC foundation exists and is not wired into the game."
     },
     {
       "id": "platform.input",
       "domain": "Platform",
       "title": "Windows input mappings",
       "acceptance": "Map keyboard/mouse/controllers while retaining original input semantics.",
-      "state": "in_progress"
+      "state": "in_progress",
+      "weight": 2,
+      "progress": 25,
+      "basis": "Keyboard and mouse drive menus; gameplay and gamepad input are unwired and untested on hardware."
     },
     {
       "id": "platform.save",
       "domain": "Platform",
       "title": "Save and settings",
       "acceptance": "Match save slots, progression, settings, corruption handling, and migration.",
-      "state": "not_started"
+      "state": "in_progress",
+      "weight": 3,
+      "progress": 10,
+      "basis": "Host settings persist; no profiles or campaign saves."
     },
     {
       "id": "platform.performance",
       "domain": "Platform",
       "title": "Timing and performance",
       "acceptance": "Maintain reference game timing and frame pacing under supported hardware.",
-      "state": "not_started"
+      "state": "not_started",
+      "weight": 3,
+      "progress": 0,
+      "basis": ""
     },
     {
       "id": "platform.compatibility",
       "domain": "Platform",
       "title": "Edition compatibility",
       "acceptance": "Verify every claimed region/revision and supported asset source format.",
-      "state": "not_started"
+      "state": "in_progress",
+      "weight": 1,
+      "progress": 75,
+      "basis": "The one claimed edition is enforced; RVZ is exercised more than ISO."
     },
     {
       "id": "platform.distribution",
       "domain": "Platform",
       "title": "Asset-free distribution",
       "acceptance": "Verify executable/source packaging and user-supplied asset startup.",
-      "state": "not_started"
+      "state": "in_progress",
+      "weight": 1,
+      "progress": 75,
+      "basis": "An asset-free package command exists; release startup on a clean machine is unverified."
     }
   ]
 }

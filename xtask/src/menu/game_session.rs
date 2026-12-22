@@ -23,6 +23,7 @@ mod player_native_setup;
 mod player_pose_setup;
 mod player_postbind;
 mod player_preload;
+mod player_publication;
 mod player_refresh;
 mod player_repeat;
 mod player_selector;
@@ -1055,6 +1056,12 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
             "preload",
             "initializer_tail",
             "final_tail",
+            "publication_member_slot",
+            "publication_completion_kind",
+            "publication_completion_registered",
+            "publication_user_linked",
+            "publication_user_player_stored",
+            "publication_link_notice_delivered",
             "scope",
         ],
     )?;
@@ -1121,6 +1128,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
     player_preload::validate(&component["preload"], component)?;
     player_initializer_tail::validate(&component["initializer_tail"], component)?;
     player_final_tail::validate(&component["final_tail"], component)?;
+    player_publication::validate(component)?;
     let capture = &component["initial_action"]["tp_capture"];
     ensure!(
         capture["bones_per_control"] == component["skeleton_binding"]["bones"]
@@ -3869,6 +3877,13 @@ mod tests {
             "first_person":player_first_person::tests::fixture(),
             "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,"initializer_tail":null,"final_tail":null,
             "scope":"Authored TP control capture; TP mode selector remains pending"});
+        let component = &mut world["player_initialization"]["component_initialization"];
+        for field in &player_publication::FIELDS[..2] {
+            component[*field] = Value::Null;
+        }
+        for field in &player_publication::FIELDS[2..] {
+            component[*field] = json!(false);
+        }
         probe
     }
 

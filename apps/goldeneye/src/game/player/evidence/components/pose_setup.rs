@@ -109,6 +109,7 @@ fn receipt(player: &Owned, state: &pose::Pending, state_sha256: String) -> Resul
             association_origin: match lookup.association.origin() {
                 Origin::LocalUserConstructor => "local_user_constructor",
                 Origin::SuppliedSnapshot => "supplied_snapshot",
+                Origin::PlayerPublication => "player_publication",
                 Origin::Unavailable => {
                     anyhow::bail!("unavailable association has no source origin")
                 }

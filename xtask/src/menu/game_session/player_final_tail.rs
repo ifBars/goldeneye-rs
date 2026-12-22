@@ -51,11 +51,14 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
     );
     let failed = v["stage"] == "failed";
     let at = STAGES.iter().position(|s| v["stage"] == *s);
+    // A returned tail hands the component stage to creation publication.
+    let handed_over = super::player_publication::active(c);
     ensure!(
         (failed || at.is_some())
             && dependency(v).is_some_and(|d| v["pending_dependency"] == d)
-            && c["pending_dependency"] == v["pending_dependency"]
-            && c["stage"] == "player_final_tail_pending"
+            && (handed_over
+                || c["pending_dependency"] == v["pending_dependency"]
+                    && c["stage"] == "player_final_tail_pending")
             && v["state_sha256"]
                 .as_str()
                 .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),
@@ -90,18 +93,18 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Measured Tutorial checkpoint: StartPoint pose and zone stored, waiting at
-/// the local user's name string.
+/// Measured Tutorial checkpoint: StartPoint pose and zone stored, the local
+/// user's name applied and the constructor returned.
 pub(super) fn validate_native(v: &Value) -> Result<()> {
     ensure!(
-        v["stage"] == "user_string"
-            && v["pending_dependency"] == "player_local_user_name_string"
+        v["stage"] == "returned"
+            && v["pending_dependency"] == "player_creation_publication"
             && v["position_stored"] == true
             && v["rotation_stored"] == true
             && v["dirty_clears"] == 2
             && v["item_zone"].as_u64().is_some_and(|z| z != 0xffff)
-            && v["constructor_returned"] == false,
-        "Tutorial constructor final tail does not stop at the user string"
+            && v["constructor_returned"] == true,
+        "Tutorial constructor final tail did not return"
     );
     Ok(())
 }

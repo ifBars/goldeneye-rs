@@ -110,9 +110,10 @@ static manager's nodes; no reached registration names the player file, so each
 release takes its not-loaded return. Five shared-RNG selections store keys and
 append association records (which survive level binds), then the item bytes
 and initializer return 1. The constructor final tail stores the StartPoint
-pose pairs, two +8e clears and the zone half, then waits at 80108230's user
-string: user+1c from the local-user factory (default literal or profile-record
-name; that provider is not reconstructed). Publication and phase 21 follow. Destroyed temporaries' sampled locals do
+pose pairs, two +8e clears and the zone half, then applies the fresh profile's
+name and returns. Publication takes a member slot, registers the completion
+object, links it at user+10 and stores user+38. It waits at the player virtual
+80139d90; the created byte and phase 21 follow. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after

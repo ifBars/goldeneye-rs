@@ -2,13 +2,13 @@
 """Render the README progress map from progress/roadmap.json.
 
 Writes docs/assets/progress.svg: one cell per tracked acceptance criterion,
-grouped by domain and coloured by roadmap state, plus the milestones toward the
-first playable Tutorial. Hover a cell on GitHub to see its title and state.
+grouped by domain and filled to its completion level, plus the milestones toward
+the first playable Tutorial. Hover a cell on GitHub to see why it is scored so.
 
-The headline score has a fixed, named denominator: the tracked roadmap criteria.
-An implemented criterion counts 1, an in-progress criterion counts 0.5 and a
-not-started criterion counts 0. The roadmap is an incomplete scope inventory, so
-this is not a whole-game completion percentage or a parity claim.
+The headline is sum(weight * completion) / sum(weight) over the tracked roadmap
+criteria. Weights are judgement estimates of size and completion is one of the
+fixed levels described in docs/progress.md. The inventory is not fully audited,
+so this is an estimate of remaining work, not a parity claim.
 
 Uses only the standard library; it doesn't build or run the game.
 """
@@ -32,7 +32,9 @@ MILESTONES = [
     ("Playable Tutorial", False),
 ]
 
-WEIGHTS = {"implemented": 1.0, "in_progress": 0.5, "not_started": 0.0}
+# Fixed completion levels in percent. 100 is reserved for verified parity,
+# which only comparison receipts can establish.
+LEVELS = {"not_started": (0,), "in_progress": (10, 25, 50, 75), "implemented": (90,)}
 COLORS = {
     "implemented": "#2ea043",
     "in_progress": "#d29922",
@@ -57,8 +59,10 @@ def load_criteria(path: Path) -> list[dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
     criteria = data["criteria"]
     for item in criteria:
-        if item["state"] not in WEIGHTS:
+        if item["state"] not in LEVELS:
             raise SystemExit(f"{item['id']}: unknown roadmap state {item['state']!r}")
+        if item["progress"] not in LEVELS[item["state"]] or item["weight"] < 1:
+            raise SystemExit(f"{item['id']}: progress or weight does not match its state")
     return criteria
 
 
@@ -76,11 +80,15 @@ def text(x, y, body, size=14, fill=FG, weight=400, anchor="start", family=FONT):
     )
 
 
+def completion(items: list[dict]) -> float:
+    """Weighted completion percentage."""
+    return sum(c["weight"] * c["progress"] for c in items) / sum(c["weight"] for c in items)
+
+
 def render(criteria: list[dict]) -> str:
     total = len(criteria)
-    counts = {state: sum(1 for c in criteria if c["state"] == state) for state in WEIGHTS}
-    score = sum(WEIGHTS[c["state"]] for c in criteria)
-    percent = 100.0 * score / total if total else 0.0
+    counts = {state: sum(1 for c in criteria if c["state"] == state) for state in LEVELS}
+    percent = completion(criteria)
     reached = sum(1 for _, done in MILESTONES if done)
 
     out: list[str] = []
@@ -91,10 +99,10 @@ def render(criteria: list[dict]) -> str:
     # Headline numbers.
     y += 46
     out.append(text(PAD, y, f"{percent:.1f}%", 40, "#d29922", 700, family=MONO))
-    out.append(text(PAD + 150, y - 18, "Roadmap progress", 16, weight=600))
+    out.append(text(PAD + 150, y - 18, "Estimated progress to full game", 16, weight=600))
     out.append(text(
         PAD + 150, y + 2,
-        f"{score:g} / {total} tracked criteria · implemented = 1, in progress = 0.5",
+        f"{total} tracked criteria, weighted by size and scored 0 to 90%",
         13, MUTED,
     ))
     out.append(text(WIDTH - PAD, y - 18, f"{reached} / {len(MILESTONES)}", 22, "#2ea043", 700, "end", MONO))
@@ -103,16 +111,12 @@ def render(criteria: list[dict]) -> str:
     # Overall stacked bar.
     y += 24
     bar_w = WIDTH - 2 * PAD
-    x = PAD
     out.append(f'<rect x="{PAD}" y="{y}" width="{bar_w}" height="12" rx="6" fill="{COLORS["not_started"]}"/>')
     out.append(f'<clipPath id="bar"><rect x="{PAD}" y="{y}" width="{bar_w}" height="12" rx="6"/></clipPath>')
-    out.append('<g clip-path="url(#bar)">')
-    for state in ("implemented", "in_progress"):
-        w = bar_w * counts[state] / total if total else 0
-        if w:
-            out.append(f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="12" fill="{COLORS[state]}"/>')
-        x += w
-    out.append("</g>")
+    out.append(
+        f'<rect x="{PAD}" y="{y}" width="{bar_w * percent / 100:.1f}" height="12" '
+        f'fill="{COLORS["in_progress"]}" clip-path="url(#bar)"/>'
+    )
 
     # Per-domain cell rows.
     y += 44
@@ -121,18 +125,22 @@ def render(criteria: list[dict]) -> str:
     label_w = 150
     y += 14
     for domain, items in domains_in_order(criteria):
-        done = sum(WEIGHTS[c["state"]] for c in items)
         out.append(text(PAD, y + 18, domain, 15, weight=600))
         for i, item in enumerate(items):
             cx = PAD + label_w + i * (cell + gap)
-            tip = f'{item["title"]}: {LABELS[item["state"]]} — {item["acceptance"]}'
-            out.append(
-                f'<rect x="{cx}" y="{y}" width="{cell}" height="{cell}" rx="5" '
-                f'fill="{COLORS[item["state"]]}"><title>{escape(tip)}</title></rect>'
-            )
+            tip = f'{item["title"]}: {item["progress"]}%, size {item["weight"]}. {item["basis"] or item["acceptance"]}'
+            filled = cell * item["progress"] / 100
+            out.append(f'<g><title>{escape(tip)}</title>')
+            out.append(f'<rect x="{cx}" y="{y}" width="{cell}" height="{cell}" rx="5" fill="{COLORS["not_started"]}"/>')
+            if filled:
+                out.append(
+                    f'<rect x="{cx}" y="{y + cell - filled:.1f}" width="{cell}" height="{filled:.1f}" '
+                    f'rx="2" fill="{COLORS[item["state"]]}"/>'
+                )
+            out.append("</g>")
         out.append(text(
             WIDTH - PAD, y + 18,
-            f"{100.0 * done / len(items):.0f}%  ({len(items)})", 14, MUTED, anchor="end", family=MONO,
+            f"{completion(items):.0f}%  ({len(items)})", 14, MUTED, anchor="end", family=MONO,
         ))
         y += cell + 10
 
@@ -171,14 +179,14 @@ def render(criteria: list[dict]) -> str:
         lx += 34 + 7 * len(label)
     out.append(text(
         WIDTH - PAD, y,
-        "Scope inventory, not whole-game completion or verified parity.", 12, MUTED, anchor="end",
+        "Cell fill shows completion. An estimate, not verified parity.", 12, MUTED, anchor="end",
     ))
     height = y + PAD
 
     head = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" '
         f'viewBox="0 0 {WIDTH} {height}" role="img" '
-        f'aria-label="Roadmap progress {percent:.1f}% of {total} tracked criteria; '
+        f'aria-label="Estimated progress {percent:.1f}% across {total} weighted criteria; '
         f'{reached} of {len(MILESTONES)} milestones to a playable Tutorial">'
         f'<rect width="{WIDTH}" height="{height}" rx="12" fill="{BG}"/>'
     )

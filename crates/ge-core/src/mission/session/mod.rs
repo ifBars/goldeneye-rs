@@ -122,6 +122,9 @@ pub struct Managers {
     pub user: UserSnapshot,
     member_slots: [i8; player_load::publication::MEMBER_SLOTS],
     pub completion: Option<super::player::identity::CompletionId>,
+    /// user+10: the completion object linked to the local user. Phase 21 and
+    /// per-user player binding resolve the player through this field.
+    pub user_completion: Option<super::player::identity::CompletionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +221,7 @@ impl Session {
                     readiness_flags_raw: 0,
                     member_slots: [0; player_load::publication::MEMBER_SLOTS],
                     completion: None,
+                    user_completion: None,
                     user: UserSnapshot {
                         identity: self.user_id,
                         flags_raw: 0,

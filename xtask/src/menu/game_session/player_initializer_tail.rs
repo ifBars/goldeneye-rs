@@ -76,7 +76,7 @@ pub(super) fn validate(v: &Value, c: &Value) -> Result<()> {
                 c["pending_dependency"] == v["pending_dependency"]
                     && c["stage"] == "player_initializer_tail_pending"
             } else {
-                v["stage"] == "returned" && c["stage"] == "player_final_tail_pending"
+                v["stage"] == "returned" && c["stage"] == super::player_selector::tail_root(c)
             }
             && v["state_sha256"]
                 .as_str()

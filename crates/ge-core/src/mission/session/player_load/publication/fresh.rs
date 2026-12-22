@@ -1,5 +1,6 @@
 //! Live adapter for the single-local-user mode-3 publication prefix.
-//! Runs through semantic completion registration, before linking the local user.
+//! Runs through the user link and both user+38 stores, up to the player's
+//! post-publication virtual, whose body is not reconstructed.
 use anyhow::{Context, Result, bail, ensure};
 
 use super::{MEMBER_SLOTS, OwnedCompletion, Pending, Step, Target};
@@ -9,15 +10,28 @@ use crate::mission::{
     session::{LoadBinding, Session, SessionId, UserId, player_load::PlayerRequest},
 };
 
+/// The replication notice the link sends through the user's connection. It is
+/// retained here; transport and delivery are not reconstructed, and no local
+/// game field depends on them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkNotice {
+    pub user: UserId,
+    pub completion: crate::mission::player::identity::CompletionId,
+}
+
 /// Cursor tied to the session, user and generation that consumed the return.
 pub struct FreshPrefix {
     owner: (SessionId, UserId, AttemptId),
     cursor: Pending,
     completion: Option<OwnedCompletion>,
     completion_registered: bool,
+    link_notice: Option<LinkNotice>,
 }
 
 impl FreshPrefix {
+    pub fn link_notice(&self) -> Option<LinkNotice> {
+        self.link_notice
+    }
     pub fn completion(&self) -> Option<OwnedCompletion> {
         self.completion
     }
@@ -74,6 +88,7 @@ pub fn advance_fresh_prefix(
             cursor: Pending::begin(returned.constructor_returned())?,
             completion: None,
             completion_registered: false,
+            link_notice: None,
         });
     }
     let cursor = cursor.as_mut().expect("creation cursor retained");
@@ -86,6 +101,7 @@ pub fn advance_fresh_prefix(
         session,
         completion: &mut cursor.completion,
         completion_registered: &mut cursor.completion_registered,
+        link_notice: &mut cursor.link_notice,
     })
 }
 
@@ -94,6 +110,7 @@ struct Owners<'a> {
     session: &'a mut Session,
     completion: &'a mut Option<OwnedCompletion>,
     completion_registered: &'a mut bool,
+    link_notice: &'a mut Option<LinkNotice>,
 }
 
 impl Target for Owners<'_> {
@@ -206,17 +223,58 @@ impl Target for Owners<'_> {
         *self.completion_registered = true;
         Ok(Step::Done(()))
     }
+    /// 803f8da8 then 803e2ecc. Registration calls the object's vtable +28,
+    /// which reaches the player's embedded +10 callback, a bare return. The
+    /// link removes any earlier entry for this object, maps it to the user and
+    /// stores user+10. Network object ids, the connection channel reset and
+    /// notice delivery stay outside this host owner.
     fn link_user_interface(&mut self) -> Result<Step<()>> {
-        Ok(Step::Pending("player_creation_user_interface_link"))
+        let object = self.completion.context("completion object absent")?;
+        ensure!(
+            *self.completion_registered && self.base.completion() == Some(object.id()),
+            "user link precedes completion registration"
+        );
+        let user = self.session.user_id;
+        let managers = self
+            .session
+            .managers
+            .as_mut()
+            .context("creation manager absent")?;
+        ensure!(
+            managers.completion == Some(object.id()),
+            "user link lacks the registered object"
+        );
+        // A fresh local user's constructor stores NULL. Replacing an earlier
+        // object has removal effects this adapter does not own.
+        ensure!(
+            managers.user_completion.is_none(),
+            "local user already links a completion object"
+        );
+        managers.user_completion = Some(object.id());
+        *self.link_notice = Some(LinkNotice {
+            user,
+            completion: object.id(),
+        });
+        Ok(Step::Done(()))
     }
     fn publish_user_player(&mut self) -> Result<()> {
-        bail!("player publication not bound")
+        let player = self.base.player();
+        self.session
+            .managers
+            .as_mut()
+            .context("creation manager absent")?
+            .user
+            .player_association
+            .publish(player)
     }
     fn publish_canonical_user(&mut self) -> Result<Step<bool>> {
-        bail!("canonical user not bound")
+        // 801d0a60 matches the user's index byte in the local-user list; the
+        // supported list holds only this user.
+        self.publish_user_player()?;
+        Ok(Step::Done(true))
     }
     fn post_publication_virtual(&mut self) -> Result<Step<()>> {
-        bail!("player virtual not bound")
+        Ok(Step::Pending("player_creation_post_publication_virtual"))
     }
     fn apply_mode_tail(&mut self) -> Result<Step<()>> {
         bail!("unexpected mode tail")

@@ -76,7 +76,8 @@ temporary skeletons. The native checkpoint completes all 168 calls and 34
 temporary entries, clears the shared flag and returns. The initializer suffix
 then runs through its typed game-slot binding, state-cache reset and default
 stores, geo-file releases and random selections, and returns. The constructor
-then applies the StartPoint pose and zone and waits at the local user's name. Live leases remain subject to cancellation and shutdown cleanup. See
+then applies the StartPoint pose, zone and name, and publishes the player to
+the local user. It waits at the post-publication virtual. Live leases remain subject to cancellation and shutdown cleanup. See
 [animation preload](animation-preload.md). Earlier action and helper receipts stay
 immutable as later operations change the live owners. See
 [player pose setup](player-pose-setup.md) for the current source order and limits.

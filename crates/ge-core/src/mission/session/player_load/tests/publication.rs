@@ -79,7 +79,7 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
         .unwrap();
         let prefix = cursor.as_ref().unwrap();
         let state = prefix.cursor();
-        assert_eq!(state.stage(), Stage::UserLink);
+        assert_eq!(state.stage(), Stage::Virtual13c);
         let completion = prefix.completion().unwrap();
         assert_eq!(completion.player(), base.player());
         assert_eq!(completion.kind(), 4);
@@ -93,19 +93,29 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
         );
         assert!(prefix.completion_registered());
         assert_eq!(state.slot(), Some(Some(1)));
-        assert_eq!(state.pending(), Some("player_creation_user_interface_link"));
+        assert_eq!(
+            state.pending(),
+            Some("player_creation_post_publication_virtual")
+        );
+        assert_eq!(state.canonical_user_found(), Some(true));
+        assert_eq!(
+            session.managers().unwrap().user_completion,
+            Some(completion.id())
+        );
+        let notice = prefix.link_notice().unwrap();
+        assert_eq!(notice.completion, completion.id());
+        assert_eq!(notice.user, request.user());
         assert_eq!(base.word(0x998), Some(1));
         assert_eq!(
             session.managers().unwrap().member_slots,
             [-1, 1, 0, 0, 0, 0, 0, 0]
         );
         assert_eq!(session.managers().unwrap().user.created_byte_raw, 0);
-        assert!(
-            session
-                .lookup_local_user_for_player(base.player())
-                .unwrap()
-                .matched
-                .is_none()
+        let lookup = session.lookup_local_user_for_player(base.player()).unwrap();
+        assert_eq!(lookup.matched, Some(request.user()));
+        assert_eq!(
+            lookup.association.origin(),
+            crate::mission::session::local_users::Origin::PlayerPublication
         );
         let record = &session.member_records().unwrap().records()[0];
         assert_eq!(record.member().player_slot_raw(), Some(1));
