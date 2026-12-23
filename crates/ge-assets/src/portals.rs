@@ -104,6 +104,12 @@ impl QueryView<'_> {
         }
         Ok(groups)
     }
+    /// Map +0x38, the number of portals the directory declares.
+    pub fn portal_count(&self) -> Result<usize> {
+        let count = Bytes(self.data).u32(self.map + 0x38)? as usize;
+        ensure!(count <= 1_000_000, "invalid declared portal count");
+        Ok(count)
+    }
     pub fn shape(&self, index: i16) -> Result<PortalShape> {
         let b = Bytes(self.data);
         let count = b.u32(self.map + 0x38)? as usize;

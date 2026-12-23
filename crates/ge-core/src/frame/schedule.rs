@@ -223,6 +223,9 @@ pub type Hook<C> = Box<dyn FnMut(&mut C, &FrameInput) -> Result<()>>;
 
 pub enum Binding<C> {
     Hook(Hook<C>),
+    /// Only part of the slot is reconstructed: the hook runs and the slot
+    /// still records as pending with the reason.
+    Partial(Hook<C>, &'static str),
     Pending(&'static str),
 }
 
@@ -331,6 +334,16 @@ impl<C> Scheduler<C> {
         self.set(slot, Binding::Hook(hook))
     }
 
+    /// Binds the reconstructed part of a slot without counting the slot as run.
+    pub fn bind_partial(
+        &mut self,
+        slot: Slot,
+        hook: Hook<C>,
+        remaining: &'static str,
+    ) -> Result<(), BindError> {
+        self.set(slot, Binding::Partial(hook, remaining))
+    }
+
     /// Records why a slot is unavailable, replacing any earlier binding.
     pub fn mark_pending(&mut self, slot: Slot, reason: &'static str) -> Result<(), BindError> {
         self.set(slot, Binding::Pending(reason))
@@ -393,6 +406,22 @@ impl<C> Run<'_, C> {
                 match self.scheduler.policy {
                     PendingPolicy::Continue => Ok(()),
                     PendingPolicy::Stop => self.stop(),
+                }
+            }
+            Binding::Partial(hook, remaining) => {
+                let remaining = *remaining;
+                match hook(self.ctx, self.input) {
+                    Ok(()) => {
+                        self.record(slot, Outcome::Pending(remaining));
+                        match self.scheduler.policy {
+                            PendingPolicy::Continue => Ok(()),
+                            PendingPolicy::Stop => self.stop(),
+                        }
+                    }
+                    Err(error) => {
+                        self.record(slot, Outcome::Failed(format!("{error:#}")));
+                        self.stop()
+                    }
                 }
             }
             Binding::Hook(hook) => match hook(self.ctx, self.input) {

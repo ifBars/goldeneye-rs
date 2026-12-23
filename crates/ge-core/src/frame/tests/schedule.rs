@@ -220,3 +220,27 @@ fn disabled_update_skips_app_state_and_runs_disabled_tail() {
     scheduler.run_frame(&mut log, &input(Some(0)));
     assert_eq!(log.0, vec![Slot::DisabledTail]);
 }
+
+#[test]
+fn partial_slot_runs_its_hook_and_stays_pending() {
+    let mut scheduler = scheduler(PendingPolicy::Continue);
+    scheduler
+        .bind_partial(
+            Slot::ItemHandlerPasses,
+            recorder(Slot::ItemHandlerPasses),
+            "other passes",
+        )
+        .unwrap();
+    let mut log = Log::default();
+    let trace = scheduler.run_frame(&mut log, &input(Some(0)));
+    assert_eq!(log.0, vec![Slot::ItemHandlerPasses]);
+    assert!(
+        trace
+            .visits
+            .iter()
+            .any(|visit| visit.slot == Slot::ItemHandlerPasses
+                && visit.outcome == Outcome::Pending("other passes"))
+    );
+    assert!(!trace.complete());
+    assert!(trace.ran().next().is_none());
+}

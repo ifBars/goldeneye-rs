@@ -4,7 +4,8 @@
 reconstructed from static SJBE52 revision-zero evidence. In the native New
 Game path loader phase 21 creates the camera item, runs the view tail and
 runs one camera update. The window draws the Tutorial world from that
-update's view. No reference parity has been measured.
+update's view. In-mission frames then run the camera pass again while the
+loader reaches phase 25. No reference parity has been measured.
 
 The first-person skeleton still holds its constructor pose at that point
 (identity locals), so the eye lands on the player item's position, at floor
@@ -90,7 +91,8 @@ These pure rules exist with synthetic tests. The native path runs
   item.
 
 The frame counter is the app owner's +0xac word. The in-mission update
-increments it after the camera pass.
+increments it after the camera pass. Its only reader in this path, the periodic
+shake, has zero amplitude, so the value is not observable yet.
 
 ## Unresolved
 

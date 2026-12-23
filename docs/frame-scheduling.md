@@ -75,15 +75,18 @@ partial trace.
 window now submits at most one nonblocking frame request to the worker-owned
 session at a time. The worker owns `driver::Driver`, its monotonic epoch and
 `Scheduler`; the second tick read happens there after the frame body. Receipts
-return typed scheduling evidence and an optional camera snapshot. The current
-worker supplies no camera.
+return typed scheduling evidence, the latest committed camera view and late
+loader progress.
 
-Every non-owned scheduler slot still uses its default `Pending` binding with
-`PendingPolicy::Continue`. The host declares the absent system suspend menu
-open, selects the retained single-player mission application mode and closes
-both physics gates because no live manager predicate is bound. This exercises
-the pacing/order seam without claiming that phase 22, physics or a gameplay
-frame has completed.
+`ItemHandlerPasses` has a partial binding: its hook runs the camera item pass,
+and the slot still records `Pending` for the player and other item updates. A
+hook failure fails the session. Every other non-owned slot uses its default
+`Pending` binding with `PendingPolicy::Continue`. The host declares the absent
+system suspend menu open, selects the retained single-player mission
+application mode and closes both physics gates because no live manager
+predicate is bound. A frame that reaches the engine clocks is handed to the
+late loader as its in-mission update, so phases 22 to 26 advance on partial
+updates. This claims no physics or completed gameplay frame.
 
 Further integration should:
 

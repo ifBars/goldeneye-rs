@@ -2297,6 +2297,13 @@ pub(super) fn run(disc: &str, preferences: &str, folder: &Path) -> Result<Value>
     }))
 }
 
+/// The Tutorial's late phases: the two in-mission updates phases 22 and 23
+/// owe, one restart-point record left out, and the last map's portal audit.
+fn late_loader() -> Value {
+    json!({"phase":25,"in_mission_updates":2,"restart_point_skips":1,"portals_probed":25,
+        "degenerate_portals":0,"mission_ready":true,"pending_dependency":null})
+}
+
 fn closed(value: &Value, fields: &[&str]) -> Result<()> {
     let object = value
         .as_object()
@@ -2399,6 +2406,10 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
             && (!camera || game["active"]["camera_ready"] == true)
             && window["developer_render_probe_frames"] == 0,
         "game session presented a gameplay world without a camera"
+    );
+    ensure!(
+        !camera || game["frame"]["loader"] == late_loader(),
+        "Tutorial frames did not carry the late loader to mission ready"
     );
     ensure!(
         game["provider"] == "host_local_semantic"

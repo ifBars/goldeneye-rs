@@ -3,6 +3,7 @@
 mod animators;
 mod evidence;
 mod factory;
+mod late;
 mod navigation;
 pub(crate) mod post_trigger_resources;
 pub(super) mod zones;
@@ -259,6 +260,43 @@ impl OwnedWorld {
         self.camera
     }
 
+    /// The reconstructed part of the world's item handler passes: each user's
+    /// camera update, which the source runs after every other handler.
+    pub fn camera_pass(&mut self) -> Result<()> {
+        let Some(id) = self.player else {
+            return Ok(());
+        };
+        let rng = self.definitions.rng_mut();
+        let view = self._world_hooks.with_player_actors(|actors| {
+            let player = actors
+                .players
+                .get_mut(&id)
+                .context("frame player owner is absent")?;
+            player.camera_pass(&mut actors.world, rng)?;
+            Ok(player.committed_view())
+        })?;
+        if let Some(view) = view {
+            self.camera = Some(super::presentation::CameraSnapshot::live(view)?);
+        }
+        Ok(())
+    }
+
+    /// Hands a completed in-mission update to the late loader phases.
+    pub fn in_mission_update_completed(
+        &mut self,
+    ) -> Result<Option<super::world_hooks::loader::LateStatus>> {
+        let Some(loader) = self.loader.as_mut() else {
+            return Ok(None);
+        };
+        loader.late_update_completed(
+            &self._world_hooks,
+            &self.registry,
+            self.post_trigger_resources
+                .as_ref()
+                .context("loader mission resource owner is absent")?,
+        )
+    }
+
     pub fn evidence(&self) -> &Evidence {
         debug_assert_eq!(self.registry.objects().len(), self.evidence.owned_triggers);
         debug_assert_eq!(
@@ -387,6 +425,11 @@ impl OwnedWorld {
                             self.post_trigger_resources
                                 .as_ref()
                                 .context("loader mission resource owner is absent")?,
+                            super::world_hooks::loader::LateSources {
+                                level: session.request().level_hash(),
+                                last_map_portals: late::last_map_portals(context)?,
+                                player_present: player.user_item_linked(),
+                            },
                         )?;
                         player.record_late_loader(pending);
                         self.evidence.loader = Some(loader.evidence(hook)?);

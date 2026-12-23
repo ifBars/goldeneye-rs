@@ -1,19 +1,19 @@
 //! Window-to-worker requests for the pure in-mission frame driver.
 //!
-//! The scheduler begins with every non-owned slot pending. This seam does not
-//! bind missing systems or infer that the loader has reached gameplay.
+//! The scheduler begins with every non-owned slot pending. The worker binds only
+//! reconstructed work, and a partly reconstructed slot stays pending.
 use std::time::Instant;
 
 use anyhow::Result;
 use ge_core::frame::{
     driver::{Driver, Iteration},
     pacing::{Pacer, SOURCE_LIMITS},
-    schedule::{FrameInput, Gate, PendingPolicy, Scheduler, UpdateGate},
+    schedule::{FrameInput, Gate, Hook, PendingPolicy, Scheduler, Slot, UpdateGate},
     step::StepGlobals,
 };
 use serde::Serialize;
 
-use super::presentation::CameraSnapshot;
+use super::{presentation::CameraSnapshot, world_hooks::loader::LateStatus};
 
 const TICKS_PER_SECOND: u64 = 1_000_000_000;
 
@@ -25,9 +25,10 @@ pub(super) struct Request {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Receipt {
     pub iteration: Iteration,
-    /// No current owner supplies this. It remains an explicit future hand-off
-    /// from worker-owned camera state to the native presentation path.
+    /// The view the latest reconstructed camera update committed.
     pub camera: Option<CameraSnapshot>,
+    /// Late loader progress after this frame's in-mission update.
+    pub loader: Option<LateStatus>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -52,6 +53,17 @@ impl<C> WorkerLoop<C> {
                 Default::default(),
             ),
         })
+    }
+
+    pub fn bind_partial(
+        &mut self,
+        slot: Slot,
+        hook: Hook<C>,
+        remaining: &'static str,
+    ) -> Result<()> {
+        self.scheduler
+            .bind_partial(slot, hook, remaining)
+            .map_err(|error| anyhow::anyhow!("frame slot binding: {error:?}"))
     }
 
     pub fn iterate(&mut self, context: &mut C, request: Request) -> Receipt {
@@ -80,6 +92,7 @@ impl<C> WorkerLoop<C> {
         Receipt {
             iteration,
             camera: None,
+            loader: None,
         }
     }
 }
@@ -99,13 +112,15 @@ pub struct Evidence {
     pub last_complete: bool,
     pub last_stopped: bool,
     pub last_pending_slots: Vec<String>,
+    /// Late loader phases the frames advanced, once phase 21 returned.
+    pub loader: Option<LateStatus>,
     pub scope: &'static str,
 }
 
 impl Evidence {
     pub(super) fn fresh() -> Self {
         Self {
-            scope: "Window requests drive the worker-owned pure frame driver. Every unbound subsystem remains Pending; closed physics gates establish no manager absence in the original runtime. No current receipt supplies a gameplay camera.",
+            scope: "Window requests drive the worker-owned frame driver. Only the camera item pass runs, and its slot stays pending; every other unbound subsystem remains Pending. Closed physics gates establish no manager absence in the original runtime. Late loader phases consume these in-mission updates; that is not gameplay readiness.",
             ..Self::default()
         }
     }
@@ -118,6 +133,9 @@ impl Evidence {
     pub(super) fn completed(&mut self, receipt: &Receipt) {
         self.completed += 1;
         self.in_flight = false;
+        if receipt.loader.is_some() {
+            self.loader = receipt.loader;
+        }
         match &receipt.iteration {
             Iteration::NotDue { resynced } => {
                 self.not_due += 1;

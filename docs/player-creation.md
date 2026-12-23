@@ -582,8 +582,24 @@ the Tutorial world from it.
 The skeleton has not been posed since its constructor, so the eye is at the
 item's position on the floor. Phase 21 then queues phase 22.
 
-A hidden, muted New Game run on the supported image reached this boundary, and
-the local xtask Tutorial gate accepted a capture of it.
+## Late loader phases
+
+Phases 22 and 23 each owe one in-mission update (`800082a0`). The window's
+frame requests drive the worker's frame scheduler; after a frame the loader
+consumes that update and advances. Only the camera item pass runs inside the
+update, and its slot (`ItemHandlerPasses`) stays pending with every other
+unbound system. The camera copies the player's view cache, which only the
+missing player update would refresh, so the view does not move.
+
+Phase 22 probes the last map's portals. The point-to-polygon distance is a host
+computation; only an exact zero would log a diagnostic. The restart-point record
+that follows the phase-23 update (`800cb010`) is not reconstructed and is
+counted as skipped. Phase 24 finds the player item. The Tutorial's loading
+screen never waits for input (`8000b330`, byte `+66a`), so the loader reaches
+phase 25. Outer states after that are not reconstructed.
+
+A hidden, muted New Game run on the supported image reached phase 25, and the
+local xtask Tutorial gate accepted a capture of it.
 
 The controller arena retains actual player, item and physics objects, their
 registry rows and actor memberships across cancellation. Worker teardown leaves

@@ -96,9 +96,33 @@ pub(super) struct Retained {
     pub user_camera: bool,
     pub view: view::ViewTail,
     pub update: Option<update::Update>,
+    /// Session mode word the phase-21 update ran under.
+    session_mode: Option<u32>,
 }
 
 impl Retained {
+    fn camera_update(
+        &mut self,
+        player: &mut Owned,
+        world: &mut World,
+        rng: &mut SourceRngOwner,
+    ) -> Result<()> {
+        if self.cursor.stage() != Stage::Returned {
+            return Ok(());
+        }
+        let camera = self.camera.as_mut().context("camera owner is absent")?;
+        let session_mode = self.session_mode.context("camera session mode is absent")?;
+        self.update = Some(update::update(
+            player,
+            camera,
+            self.view.render_mut()?,
+            world,
+            rng,
+            session_mode,
+        )?);
+        Ok(())
+    }
+
     pub fn controller_classic(&self) -> Option<u8> {
         self.snapshot
             .as_ref()
@@ -121,6 +145,23 @@ impl Owned {
             .as_ref()?
             .update
             .map(|update| update.frame.view)
+    }
+
+    /// The first user's user+34 item is linked.
+    pub fn user_item_linked(&self) -> bool {
+        self.phase21
+            .as_ref()
+            .is_some_and(|phase| phase.user_item.is_some())
+    }
+
+    /// One scheduled camera update after phase 21 returned.
+    pub fn camera_pass(&mut self, world: &mut World, rng: &mut SourceRngOwner) -> Result<()> {
+        let Some(mut retained) = self.phase21.take() else {
+            return Ok(());
+        };
+        let result = retained.camera_update(self, world, rng);
+        self.phase21 = Some(retained);
+        result
     }
 
     /// Phase 21 ran its completion stores, so the loader owes phase 22.
@@ -519,6 +560,7 @@ impl Target for Owners<'_, '_> {
     fn update_camera(&mut self, user: usize) -> Result<Step<()>> {
         ensure!(user == 0, "phase21 local user is absent");
         let session_mode = self.context.session.mode();
+        self.retained.session_mode = Some(session_mode);
         let camera = self
             .retained
             .camera

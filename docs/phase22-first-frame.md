@@ -30,14 +30,16 @@ that handoff.
 
 When phase 21 queues phase 22, the loader applies `apply_case21`, polls the wait
 barrier with its real resource providers and stops at the promotion with
-`loader_phase22_in_mission_update_800082a0`. It runs no phase body. The native
-New Game run does not reach this yet, because phase 21 stops in its view tail,
-so the wiring is compiled but has not run.
+`loader_phase22_in_mission_update_800082a0`. The worker's next scheduler frame
+is that update; the cursor then runs the phase body and continues. The native
+New Game run reaches phase 25 this way. The update it consumes is partial (see
+[frame scheduling](frame-scheduling.md)), the phase-22 probe distance is a host
+computation and the phase-23 `800cb010` record is skipped.
 
-## What the app must supply
+## What a complete first frame needs
 
-To reach the first in-mission update without invented readiness, the app must
-supply exactly these owners and calls:
+The phase bodies use these owners and calls. The scheduler slots listed last are
+still mostly unbound:
 
 - the same `AttemptId`, `PhaseState` and `WorkOwner` retained from phase 21;
 - the actual resource-owner poll for wait phase 28;

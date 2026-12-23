@@ -10,6 +10,10 @@ use std::{
 
 use anyhow::{Result, ensure};
 use ge_assets::resource::GameAssets;
+use ge_core::frame::{
+    driver::Iteration,
+    schedule::{Outcome, Slot, Visit},
+};
 use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
     local_users::name::{self, Caller, ProfileName},
@@ -17,7 +21,7 @@ use ge_core::mission::session::{
 
 use super::{
     FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, presentation,
-    profile::FreshCampaignProfile, world::OwnedWorld,
+    profile::FreshCampaignProfile, world::OwnedWorld, world_hooks::loader::LateStatus,
 };
 use crate::mission::MissionContext;
 
@@ -43,6 +47,14 @@ pub(super) trait Retained {
         _binding: &ge_core::mission::session::LoadBinding,
     ) -> Result<bool> {
         Ok(false)
+    }
+    /// The reconstructed part of the world's item handler passes.
+    fn item_handler_passes(&mut self) -> Result<()> {
+        Ok(())
+    }
+    /// A dispatched frame completed its in-mission update.
+    fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
+        Ok(None)
     }
 }
 
@@ -76,6 +88,12 @@ impl Retained for LoadedMission {
     }
     fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.world.camera_snapshot()
+    }
+    fn item_handler_passes(&mut self) -> Result<()> {
+        self.world.camera_pass()
+    }
+    fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
+        self.world.in_mission_update_completed()
     }
     fn finish_session_load(
         &mut self,
@@ -272,14 +290,22 @@ where
                 {
                     return;
                 }
-                let mut frame_loop = match frame::WorkerLoop::<R>::new(Instant::now()) {
-                    Ok(frame_loop) => frame_loop,
-                    Err(error) => {
-                        eprintln!("mission frame driver failed: {error:#}");
-                        let _ = events_tx.send(Event::Failed(FailureCategory::Worker));
-                        return;
-                    }
-                };
+                let mut frame_loop =
+                    match frame::WorkerLoop::<R>::new(Instant::now()).and_then(|mut frame_loop| {
+                        frame_loop.bind_partial(
+                            Slot::ItemHandlerPasses,
+                            Box::new(|retained: &mut R, _| retained.item_handler_passes()),
+                            "player and other item handler updates",
+                        )?;
+                        Ok(frame_loop)
+                    }) {
+                        Ok(frame_loop) => frame_loop,
+                        Err(error) => {
+                            eprintln!("mission frame driver failed: {error:#}");
+                            let _ = events_tx.send(Event::Failed(FailureCategory::Worker));
+                            return;
+                        }
+                    };
                 loop {
                     if stopped(&cancelled) {
                         break;
@@ -287,7 +313,11 @@ where
                     match frame_requests.recv_timeout(Duration::from_millis(16)) {
                         Ok(request) => {
                             let mut receipt = frame_loop.iterate(&mut retained, request);
-                            receipt.camera = retained.camera_snapshot();
+                            if let Err(error) = after_frame(&mut retained, &mut receipt) {
+                                eprintln!("mission frame failed: {error:#}");
+                                let _ = events_tx.send(Event::Failed(FailureCategory::Worker));
+                                break;
+                            }
                             if events_tx.send(Event::Frame(receipt)).is_err() {
                                 break;
                             }
@@ -311,6 +341,29 @@ where
         cancel: Some(cancel),
         handle,
     })
+}
+
+/// A frame whose hooks all returned hands its in-mission update to the late
+/// loader, then publishes the current camera.
+fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Result<()> {
+    if let Iteration::Ran { trace, .. } = &receipt.iteration {
+        if let Some(Visit {
+            slot,
+            outcome: Outcome::Failed(error),
+        }) = trace
+            .visits
+            .iter()
+            .find(|visit| matches!(visit.outcome, Outcome::Failed(_)))
+        {
+            anyhow::bail!("frame slot {slot:?} failed: {error}");
+        }
+        // A suspended or gated frame never reaches the in-mission update.
+        if !trace.stopped && trace.visits.iter().any(|v| v.slot == Slot::EngineClocks) {
+            receipt.loader = retained.in_mission_update_completed()?;
+        }
+    }
+    receipt.camera = retained.camera_snapshot();
+    Ok(())
 }
 
 fn stopped(cancelled: &Receiver<()>) -> bool {

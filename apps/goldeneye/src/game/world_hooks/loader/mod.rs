@@ -22,6 +22,8 @@ use ge_core::mission::{
 use super::Attempt;
 use crate::{game::world::post_trigger_resources, mission::MissionContext};
 pub use evidence::Evidence;
+pub use late::LateStatus;
+pub(in crate::game) use late::{LateSources, PortalPolygons};
 
 pub(super) struct Persistent {
     outer: outer::Owner,
