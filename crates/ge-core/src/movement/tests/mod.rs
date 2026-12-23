@@ -4,6 +4,7 @@ mod body;
 mod commit;
 mod contact;
 mod fall;
+mod locomotion;
 
 use super::body::{ItemPose, PathBody};
 use super::math::ZERO;

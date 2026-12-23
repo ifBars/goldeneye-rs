@@ -43,6 +43,17 @@ For the paired channels:
 The locomotion caller `80101dc0` passes flags 3, so it uses Euler differences
 and local-frame translation.
 
+## Input and animator parameters
+
+`movement::locomotion` reconstructs the pure parameter path feeding this
+sampler. Move amount +0x99c does not have one universal child-coordinate
+binding: `801314b0` writes it to FP slot one, while `80132340` uses it as the TP
+slot-two/three weights. TP script child coordinates receive direction +0x9a4.
+Secondary action history +0x710 independently gates lateral coordinate +0x9a0
+on slots zero and one. Root-motion channel selection reads primary mode +0x70c,
+not +0x710. See [player movement](player-movement.md) for the equations and
+mode pairs.
+
 ## Slot blend `80307790`
 
 Every requested record starts as zero translation and identity rotation. Active
@@ -105,6 +116,7 @@ These paths pause explicitly: negative `start + position` (the `80323950`
 path), unknown chunk state, an unknown tick scale or child format, a root bone
 without a translation channel, and frame indices outside the body. A pause
 makes `sample_root_motion` return an error and records the boundary in
-`Sampler::pending`. No partial root motion is returned. The direct decoder and
-its root-motion use remain pure and unwired; no live walk-speed or reference
-trajectory claim follows from the synthetic fixtures.
+`Sampler::pending`. No partial root motion is returned. The direct decoder,
+input binding and root-motion use remain pure and unwired. One authored fixture
+now composes them through locomotion commit, but no live walk-speed or reference
+trajectory claim follows from that synthetic result.

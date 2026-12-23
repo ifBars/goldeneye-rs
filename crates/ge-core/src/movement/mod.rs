@@ -23,6 +23,7 @@ pub mod body;
 pub mod commit;
 pub mod contact;
 pub mod fall;
+pub mod locomotion;
 pub mod math;
 pub mod stick;
 

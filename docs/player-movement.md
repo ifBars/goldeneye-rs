@@ -16,8 +16,9 @@ zero when the seconds are exactly zero. The channel argument is 4 for three
 mode-hash ranges and 3 otherwise.
 
 So walk, run and strafe speeds come from animation data selected by blend
-coordinates, not from movement constants in this path. The input-to-animation
-selection is not yet traced.
+coordinates and physical-slot weights, not from movement constants in this
+path. `movement::locomotion` now reconstructs the pure input-to-animation
+transition. It remains unwired.
 
 ## Commit
 
@@ -91,6 +92,49 @@ local velocity +0x968 from sin/cos(+0x560 − π/2). The airborne prefix keeps
 only that routine's turn rate. The blend weights in `80137070` approach
 constants (`806e94f8..806e9508`), not stick values.
 
+## Locomotion animation binding
+
+`movement::locomotion::tick` reconstructs the reached on-foot path. In ordinary
+state `8010c880` clamps move magnitude to [0, 0.5], approaches it with
+`0.5^(10 × seconds)`, and multiplies the resulting direction by the speed
+factor from `8010c290`. `8010cec0` uses the reciprocal factor to normalize that
+velocity and writes three animation parameters:
+
+- player +0x99c is normalized move amount plus the retained low-speed turn
+  contribution, clamped to [0, 1];
+- player +0x9a0 is the anisotropic lateral amount, scaled into [0.5, 1];
+- player +0x9a4 is `(π + atan2(x, z)) / 2π`, retained when the direction is too
+  small.
+
+`8010d2a0` applies overlapping 0.33/0.34 and 0.82/0.83 hysteresis bands to
+field +0x9a4. It selects primary modes +0x70c `0900071e/71f` normally,
+`09000720/721` when stance byte +0xc54 is set, and `09000cf7/cf8` when +0xc54,
+aim byte +0xd00 and byte +0xd01 are all set. Crouch input is independently
+known to toggle +0xc54. The wider semantic owner of +0xd01 is not yet proved,
+so the Rust field retains its source-shaped crouch/aim-variant name rather than
+claiming that it is lean.
+
+The animation update then preserves two distinct bindings:
+
+- `801314b0` writes +0x99c through the FP slot-one script child +0x60 pointee
+  and sets that slot's weight to one.
+- `80132340` splits +0x99c across TP slots two and three as
+  `2×min(value,0.5)` and `2×max(value−0.5,0)`, then writes +0x9a4 through both
+  script child +0x60 pointees. The `cf7/cf8` pair instead uses +0x99c directly
+  as slot-two weight and zeroes slot three.
+- Current secondary mode +0x710 gates +0x9a0 writes to TP slots zero and one
+  and FP slot zero. The FP value is additionally clamped to [0,
+  `1 − 0.5 × (+0xec4)`]; TP receives +0x9a0 directly. `8010d370`/`8010d450`
+  choose generic `09000765` when +0xd00 is clear and `090007a7` when it is
+  set. This secondary action is not selected from move magnitude. Primary
+  +0x70c, not +0x710, selects the root-motion channel in `80101dc0`.
+
+An authored `ge-core` fixture now composes command intake, this transition,
+the TP slot blend, a 30 FPS direct fractional script sample at a 60 Hz tick,
+root-motion conversion and locomotion commit. It proves a positive per-tick
+translation for that synthetic input; it is not a reference trajectory or a
+live gameplay result.
+
 ## Open
 
 - The remaining `root_motion::script` pause paths documented in
@@ -100,8 +144,10 @@ constants (`806e94f8..806e9508`), not stick values.
 - The static-mesh capsule gather binding and the integrator's frame position
   (the capsule refresh kernel itself is reconstructed; see
   [player contacts](player-contacts.md)).
-- How the move magnitude reaches the locomotion script's blend coordinate
-  (child +0x60 pointee) and the mode hash at player +0x710. Crouch and lean
-  selection.
+- Live owners for `8010c290`'s speed factor, the current +0x710 action history,
+  animator slot heads and the player tick. The pure transition does not resume
+  gameplay or mutate an animator.
+- The wider semantic owner of +0xd01 and runtime confirmation of the
+  crouch/aim `cf7/cf8` pair; no independent lean identity is claimed.
 - Broadway `frsqrte` estimate bits; the host seed keeps only the Newton step
   order.
