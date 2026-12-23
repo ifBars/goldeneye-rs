@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::world::post_trigger_resources::FileBinding;
 use ge_core::animation::{layers::command, script_child};
 pub(super) fn run(
     call: &mut mode_call::Call,

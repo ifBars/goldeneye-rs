@@ -1,33 +1,24 @@
 use super::*;
 use ge_core::animation::script_child::update::Stage;
-pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
-    let action = player
-        .action
-        .as_mut()
-        .context("TP dispatch action absent")?;
+pub(super) fn run(action: &mut Owned, receivers: &mut Receivers) -> Result<()> {
+    let hook = receivers.hook;
     action
         .state
-        .begin_third_person_dispatch_tail(&player.reset, &mut player.components.preparation)?;
-    let source = player
-        .components
-        .component_source
-        .as_ref()
-        .context("TP dispatch wrapper absent")?;
-    let id = player.base.player();
+        .begin_third_person_dispatch_tail(receivers.reset, receivers.preparation)?;
+    let source = receivers.third_person;
+    let id = receivers.base.player();
     loop {
         hook.ensure_current()?;
         let node = action
             .state
-            .begin_third_person_dispatch_update(&mut player.components.preparation)?;
+            .begin_third_person_dispatch_update(receivers.preparation)?;
         if let Some(node) = node {
             let mut script = source.shared_script_source();
-            player
-                .components
+            receivers
                 .preparation
                 .begin_third_person_script_update(id, node, &mut script)?;
             hook.ensure_current()?;
-            let header = player
-                .components
+            let header = receivers
                 .preparation
                 .animator()
                 .and_then(|a| a.script_children().get(node))
@@ -40,18 +31,14 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
             if stage == Stage::AwaitingRate {
                 let binding = header.cached().context("TP update script binding absent")?;
                 let mut rate = source.script_position_source(binding)?;
-                player
-                    .components
-                    .preparation
-                    .rate_third_person_script_update(
-                        id,
-                        node,
-                        &mut rate,
-                        hook.animation_rate_inputs(true)?,
-                    )?;
+                receivers.preparation.rate_third_person_script_update(
+                    id,
+                    node,
+                    &mut rate,
+                    hook.animation_rate_inputs(true)?,
+                )?;
                 hook.ensure_current()?;
-                stage = player
-                    .components
+                stage = receivers
                     .preparation
                     .animator()
                     .and_then(|a| a.script_children().get(node))
@@ -60,18 +47,14 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                     .stage;
                 if stage == Stage::AwaitingSelection {
                     let mut select = source.phase_zero_source(binding)?;
-                    player
-                        .components
-                        .preparation
-                        .select_third_person_script_update(
-                            id,
-                            node,
-                            &mut select,
-                            hook.animation_step()?,
-                        )?;
+                    receivers.preparation.select_third_person_script_update(
+                        id,
+                        node,
+                        &mut select,
+                        hook.animation_step()?,
+                    )?;
                     hook.ensure_current()?;
-                    stage = player
-                        .components
+                    stage = receivers
                         .preparation
                         .animator()
                         .and_then(|a| a.script_children().get(node))
@@ -81,13 +64,13 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                 }
                 if stage == Stage::AwaitingPosition {
                     let mut position = source.script_position_source(binding)?;
-                    player
-                        .components
-                        .preparation
-                        .position_third_person_script_update(id, node, &mut position)?;
+                    receivers.preparation.position_third_person_script_update(
+                        id,
+                        node,
+                        &mut position,
+                    )?;
                     hook.ensure_current()?;
-                    stage = player
-                        .components
+                    stage = receivers
                         .preparation
                         .animator()
                         .and_then(|a| a.script_children().get(node))
@@ -102,7 +85,7 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
         }
         action
             .state
-            .complete_third_person_dispatch_update(&player.components.preparation)?;
+            .complete_third_person_dispatch_update(receivers.preparation)?;
         hook.ensure_current()?;
         if action.state.stage() == actions::Stage::AwaitingFirstPersonDispatch {
             return Ok(());

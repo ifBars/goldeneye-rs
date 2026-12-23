@@ -1,6 +1,6 @@
 //! Reached effects of the player's post-publication virtual.
 use super::Owned;
-use ge_core::mission::player::publication_reset::Stage;
+use ge_core::mission::player::{actions, publication_reset::Stage};
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -15,6 +15,8 @@ pub struct PublicationReset {
     pub third_person_scripts: usize,
     pub third_person_controls: usize,
     pub completion_dirty_mask: u32,
+    /// Generic action of each invocation the virtual replayed to its return.
+    pub replayed_actions: Vec<u32>,
 }
 
 fn name(stage: Stage) -> &'static str {
@@ -57,5 +59,11 @@ pub(super) fn build(player: &Owned) -> Option<PublicationReset> {
         third_person_scripts: retained.third_person.scripts(),
         third_person_controls: retained.third_person.controls(),
         completion_dirty_mask: completion.map_or(0, |completion| completion.dirty_mask()),
+        replayed_actions: retained
+            .replay
+            .iter()
+            .filter(|owned| owned.state.stage() == actions::Stage::Returned)
+            .map(|owned| owned.state.generic())
+            .collect(),
     })
 }

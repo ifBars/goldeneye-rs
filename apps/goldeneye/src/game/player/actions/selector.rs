@@ -1,29 +1,18 @@
 use super::*;
-pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
+pub(super) fn run(owner: &mut Owned, receivers: &mut Receivers) -> Result<()> {
+    let hook = receivers.hook;
     hook.ensure_current()?;
-    let owner = player.action.as_mut().context("TP mode caller is absent")?;
-    let tp = player
-        .components
+    let tp = receivers
         .preparation
         .animator()
         .context("TP selector animator is absent")?;
-    let fp = player
-        .components
+    let fp = receivers
         .preparation
         .first_person()
         .context("TP qualification FP owner is absent")?
         .animator();
-    let tp_source = player
-        .components
-        .component_source
-        .as_ref()
-        .context("TP selector component wrapper is absent")?;
-    let fp_source = player
-        .components
-        .first_person
-        .component_source
-        .as_ref()
-        .context("TP qualification FP wrapper is absent")?;
+    let tp_source = receivers.third_person;
+    let fp_source = receivers.first_person;
     ensure!(
         tp.identity() == owner.state.resolved()[1].request.component
             && fp.identity() == owner.state.resolved()[0].request.component
@@ -42,9 +31,9 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
     );
     let available = fp_source.mode_available(owner.state.resolved()[0].output)?;
     owner.state.begin_third_person_selector(
-        &mut player.base,
-        &player.reset,
-        &player.components.preparation,
+        receivers.base,
+        receivers.reset,
+        receivers.preparation,
         available,
     )?;
     let mut source = tp_source.mode_source()?;
@@ -68,7 +57,7 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                 .expect("retained command stream"),
         )?;
         owner.state.prepare_third_person_command(
-            &mut player.components.preparation,
+            receivers.preparation,
             location.opcode(),
             &mut source,
             hook.animation_slot_override()?,
@@ -81,23 +70,15 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
             .is_some_and(|child| ((child.reference >> 24) & 0x7f) == 4)
         {
             let mut script_source = tp_source.shared_script_source();
-            owner.state.initialize_third_person_child_prefix(
-                &mut player.components.preparation,
-                &mut script_source,
-            )?;
+            owner
+                .state
+                .initialize_third_person_child_prefix(receivers.preparation, &mut script_source)?;
             hook.ensure_current()?;
             let header = owner
                 .state
                 .command()
                 .and_then(|command| command.factory_node())
-                .and_then(|id| {
-                    player
-                        .components
-                        .preparation
-                        .animator()?
-                        .script_children()
-                        .get(id)
-                })
+                .and_then(|id| receivers.preparation.animator()?.script_children().get(id))
                 .context("phase-zero TP child absent")?;
             if header.stage() == ge_core::animation::script_child::Stage::AwaitingInitializer {
                 let binding = header
@@ -105,7 +86,7 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                     .context("phase-zero TP script cache absent")?;
                 let mut phase_source = tp_source.phase_zero_source(binding)?;
                 owner.state.initialize_third_person_child_phase_zero(
-                    &mut player.components.preparation,
+                    receivers.preparation,
                     &mut phase_source,
                     hook.animation_step()?,
                     65_536,
@@ -115,21 +96,13 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                     .state
                     .command()
                     .and_then(|command| command.factory_node())
-                    .and_then(|id| {
-                        player
-                            .components
-                            .preparation
-                            .animator()?
-                            .script_children()
-                            .get(id)
-                    })
+                    .and_then(|id| receivers.preparation.animator()?.script_children().get(id))
                     .context("position TP child absent")?;
                 if header.stage() == ge_core::animation::script_child::Stage::AwaitingAnimation {
                     let mut source = tp_source.script_position_source(binding)?;
-                    owner.state.prepare_third_person_child_position(
-                        &mut player.components.preparation,
-                        &mut source,
-                    )?;
+                    owner
+                        .state
+                        .prepare_third_person_child_position(receivers.preparation, &mut source)?;
                     hook.ensure_current()?;
                 }
             }
@@ -137,14 +110,7 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                 .state
                 .command()
                 .and_then(|c| c.factory_node())
-                .and_then(|id| {
-                    player
-                        .components
-                        .preparation
-                        .animator()?
-                        .script_children()
-                        .get(id)
-                })
+                .and_then(|id| receivers.preparation.animator()?.script_children().get(id))
                 .context("TP child effect header absent")?;
             if !header.initializer_returned() {
                 break;
@@ -156,7 +122,7 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
                     .context("TP continued command stream absent")?,
             )?;
             owner.state.finish_third_person_child_effects(
-                &mut player.components.preparation,
+                receivers.preparation,
                 &mut source,
                 hook.animation_slot_override()?,
             )?;
@@ -186,9 +152,9 @@ pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Re
     if owner.state.stage() == actions::Stage::AwaitingThirdPersonSetterTail {
         owner
             .state
-            .finish_third_person_setter(&mut player.reset, &player.components.preparation)?;
+            .finish_third_person_setter(receivers.reset, receivers.preparation)?;
         hook.ensure_current()?;
-        super::tail::initialize(player, hook)?;
+        super::tail::run(owner, receivers)?;
     }
     Ok(())
 }

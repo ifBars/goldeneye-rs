@@ -1,11 +1,13 @@
 //! Player virtual +13c on the retained owners: the same inventory, reset view,
 //! completion object and FP/TP animators the constructor used. It stops at the
 //! first action replay, which has no provider yet.
-use super::{Owned as Player, loadout, world_hooks};
+use super::{Owned as Player, actions, loadout, world_hooks};
+use crate::game::world::post_trigger_resources::FileBinding;
 use crate::mission::MissionContext;
 use anyhow::{Context, Result, ensure};
 use ge_core::mission::{
     player::{
+        actions::Pending as Action,
         base_handler,
         components::{Identity, Preparation, SlotFlush},
         constructor::PendingReset,
@@ -29,6 +31,8 @@ pub(super) struct Retained {
     pub cursor: Pending,
     pub first_person: SlotFlush,
     pub third_person: SlotFlush,
+    /// The 8010d450 invocation, retained with its reached prefix.
+    pub replay: Option<actions::repeat::Owned>,
 }
 
 pub(super) struct Virtual<'a> {
@@ -38,6 +42,8 @@ pub(super) struct Virtual<'a> {
     pub components: &'a mut Preparation,
     pub loadout: &'a loadout::Sources,
     pub item: &'a Item,
+    pub first_person_source: &'a FileBinding,
+    pub third_person_source: &'a FileBinding,
     pub context: &'a MissionContext,
     pub hook: &'a world_hooks::Attempt,
 }
@@ -58,6 +64,17 @@ pub(super) fn virtual_13c<'a>(
             components: &mut player.components.preparation,
             loadout: &player.loadout,
             item,
+            first_person_source: player
+                .components
+                .first_person
+                .component_source
+                .as_ref()
+                .context("reset FP wrapper is absent")?,
+            third_person_source: player
+                .components
+                .component_source
+                .as_ref()
+                .context("reset TP wrapper is absent")?,
             context,
             hook,
         },
@@ -77,6 +94,7 @@ impl PlayerVirtual for Virtual<'_> {
             cursor,
             first_person,
             third_person,
+            replay,
         } = self.retained;
         let result = cursor.advance(&mut Owners {
             first_person,
@@ -86,6 +104,9 @@ impl PlayerVirtual for Virtual<'_> {
             components: self.components,
             loadout: self.loadout,
             item: self.item,
+            replay,
+            first_person_source: self.first_person_source,
+            third_person_source: self.third_person_source,
             context: self.context,
             hook: self.hook,
             base,
@@ -104,6 +125,9 @@ struct Owners<'a> {
     components: &'a mut Preparation,
     loadout: &'a loadout::Sources,
     item: &'a Item,
+    replay: &'a mut Option<actions::repeat::Owned>,
+    first_person_source: &'a FileBinding,
+    third_person_source: &'a FileBinding,
     context: &'a MissionContext,
     hook: &'a world_hooks::Attempt,
     base: &'a mut base_handler::Owner,
@@ -139,6 +163,20 @@ impl Owners<'_> {
     }
     fn byte(&self, at: u16, name: &'static str) -> Result<u8> {
         self.base.byte(at).context(name)
+    }
+    /// The action receivers, borrowed from the same retained owners.
+    fn receivers(&mut self) -> actions::Receivers<'_> {
+        actions::Receivers {
+            preparation: self.components,
+            first_person: self.first_person_source,
+            third_person: self.third_person_source,
+            base: self.base,
+            reset: self.reset,
+            inventory: self.inventory,
+            loadout: self.loadout,
+            item: self.item,
+            hook: self.hook,
+        }
     }
 }
 
@@ -214,9 +252,21 @@ impl Target for Owners<'_> {
         self.base.store_publication_reset_mode(word)
     }
     fn reset_action(&mut self) -> Result<Step<()>> {
-        // 80132e00 after a flush: the action pipeline only covers the
-        // constructor's two invocations.
-        Ok(Step::Pending("player_reset_action_80132e00"))
+        let mut slot = self.replay.take();
+        let result = (|| {
+            if slot.is_none() {
+                let state = Action::begin_reset_replay(self.base, self.reset)?;
+                actions::repeat::begin(state, &mut slot, &mut self.receivers())?;
+            }
+            let owned = slot.as_mut().context("reset action owner is absent")?;
+            actions::repeat::run(owned, &mut self.receivers())
+        })();
+        *self.replay = slot;
+        Ok(if result? {
+            Step::Done(())
+        } else {
+            Step::Pending("player_reset_action_80132e00")
+        })
     }
     fn mode_virtual(&mut self) -> Result<Step<()>> {
         Ok(Step::Pending("player_reset_mode_virtual_8010d4f0"))

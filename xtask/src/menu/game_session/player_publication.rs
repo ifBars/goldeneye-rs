@@ -8,7 +8,7 @@ use serde_json::Value;
 
 pub(super) const STAGE: &str = "player_creation_publication_pending";
 /// The only reset stop the supported Tutorial reaches.
-const ACTION: &str = "player_reset_action_80132e00";
+const RESET_STOP: &str = "player_reset_mode_virtual_8010d4f0";
 /// Level loadout code and every dirty bit stored up to the action replay.
 const TUTORIAL_CODE: u64 = 0x4540_0015;
 const DIRTY_MASK: u64 = 0x1e1;
@@ -33,7 +33,7 @@ pub(super) fn dependency(c: &Value) -> Option<&'static str> {
         "player_creation_interface_notification",
         "player_creation_embedded_interface",
         "player_creation_completion_backlink",
-        ACTION,
+        RESET_STOP,
     ]
     .into_iter()
     .find(|d| c["pending_dependency"] == *d)
@@ -68,7 +68,7 @@ pub(super) fn validate(c: &Value) -> Result<()> {
         slot.is_null() || count(c, FIELDS[0])? < 8,
         "publication member slot outside the source table"
     );
-    let published = c["pending_dependency"] == ACTION;
+    let published = c["pending_dependency"] == RESET_STOP;
     ensure!(
         (kind.is_null() || *kind == 4)
             && registered == Some(published)
@@ -88,7 +88,7 @@ pub(super) fn validate(c: &Value) -> Result<()> {
     }
 }
 
-/// Inventory rebuild and both animator flushes, stopped at the action replay.
+/// Inventory rebuild, both animator flushes and the first action replay.
 fn validate_reset(reset: &Value) -> Result<()> {
     closed(
         reset,
@@ -103,10 +103,12 @@ fn validate_reset(reset: &Value) -> Result<()> {
             "third_person_scripts",
             "third_person_controls",
             "completion_dirty_mask",
+            "replayed_actions",
         ],
     )?;
     ensure!(
-        reset["stage"] == "reset_action"
+        reset["stage"] == "mode_virtual"
+            && reset["replayed_actions"] == serde_json::json!([0x0900_0765])
             && reset["level_code"] == TUTORIAL_CODE
             && count(reset, "inventory_records")? == 2
             && reset["current_slot"] == 0
@@ -127,14 +129,14 @@ fn validate_reset(reset: &Value) -> Result<()> {
 }
 
 /// Measured Tutorial checkpoint: first member slot, linked type-4 completion
-/// object, both user stores and the reset up to its first action replay.
+/// object, both user stores and the reset through its first action replay.
 pub(super) fn validate_native(c: &Value) -> Result<()> {
     ensure!(
         c["stage"] == STAGE
-            && c["pending_dependency"] == ACTION
+            && c["pending_dependency"] == RESET_STOP
             && c["publication_member_slot"] == 0
             && c["publication_user_player_stored"] == true,
-        "Tutorial creation does not stop at the reset action replay"
+        "Tutorial creation does not stop at the reset mode virtual"
     );
     Ok(())
 }

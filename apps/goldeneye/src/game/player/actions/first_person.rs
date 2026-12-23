@@ -3,30 +3,21 @@ use ge_core::{
     animation::{layers::command, script_child},
     mission::player::actions::FirstPersonStage,
 };
-pub(super) fn initialize(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
-    let result = run(player, hook);
+pub(super) fn run(action: &mut Owned, receivers: &mut Receivers) -> Result<()> {
+    let result = execute(action, receivers);
     if result.is_err()
-        && let Some(fp) = player
-            .action
-            .as_mut()
-            .and_then(|a| a.state.first_person_dispatch_mut().ok())
+        && let Ok(fp) = action.state.first_person_dispatch_mut()
         && fp.stage() != FirstPersonStage::Failed
     {
         fp.fail()?;
     }
     result
 }
-fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
+fn execute(action: &mut Owned, receivers: &mut Receivers) -> Result<()> {
+    let hook = receivers.hook;
     hook.ensure_current()?;
-    let source = player
-        .components
-        .first_person
-        .component_source
-        .as_ref()
-        .context("FP mode wrapper absent")?;
-    let action = player.action.as_mut().context("FP initial action absent")?;
-    let owner = player
-        .components
+    let source = receivers.first_person;
+    let owner = receivers
         .preparation
         .first_person()
         .context("FP receiver absent")?
@@ -40,9 +31,9 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
     );
     hook.begin_initial_fp_dispatch(
         &mut action.state,
-        &mut player.base,
-        &player.reset,
-        &mut player.components.preparation,
+        receivers.base,
+        receivers.reset,
+        receivers.preparation,
     )?;
     let fp = action.state.first_person_dispatch_mut()?;
     let mut mode = source.mode_source()?;
@@ -59,7 +50,7 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
                 .expect("retained FP stream"),
         )?;
         fp.prepare_command(
-            &mut player.components.preparation,
+            receivers.preparation,
             location.opcode(),
             &mut body,
             hook.animation_slot_override()?,
@@ -71,7 +62,7 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
                 command::Stage::MaskControlPending | command::Stage::MaskClearPending
             )
         }) {
-            hook.finish_initial_fp_mask(fp, &mut player.components.preparation)?;
+            hook.finish_initial_fp_mask(fp, receivers.preparation)?;
         }
         while fp
             .command()
@@ -79,10 +70,9 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
             .is_some_and(|c| ((c.reference >> 24) & 0x7f) == 4)
         {
             let mut script = source.shared_script_source();
-            fp.initialize_child_prefix(&mut player.components.preparation, &mut script)?;
+            fp.initialize_child_prefix(receivers.preparation, &mut script)?;
             hook.ensure_current()?;
-            let header = player
-                .components
+            let header = receivers
                 .preparation
                 .mode_animator(fp.identity())?
                 .script_children()
@@ -96,13 +86,12 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
                 let binding = header.cached().context("FP script binding absent")?;
                 let mut phase = source.phase_zero_source(binding)?;
                 fp.initialize_child_phase_zero(
-                    &mut player.components.preparation,
+                    receivers.preparation,
                     &mut phase,
                     hook.animation_step()?,
                 )?;
                 hook.ensure_current()?;
-                let header = player
-                    .components
+                let header = receivers
                     .preparation
                     .mode_animator(fp.identity())?
                     .script_children()
@@ -114,12 +103,11 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
                     .context("FP position header absent")?;
                 if header.stage() == script_child::Stage::AwaitingAnimation {
                     let mut position = source.script_position_source(binding)?;
-                    fp.prepare_child_position(&mut player.components.preparation, &mut position)?;
+                    fp.prepare_child_position(receivers.preparation, &mut position)?;
                     hook.ensure_current()?;
                 }
             }
-            let header = player
-                .components
+            let header = receivers
                 .preparation
                 .mode_animator(fp.identity())?
                 .script_children()
@@ -139,7 +127,7 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
                     .context("FP continued stream absent")?,
             )?;
             fp.finish_child_effects(
-                &mut player.components.preparation,
+                receivers.preparation,
                 &mut body,
                 hook.animation_slot_override()?,
             )?;
@@ -164,11 +152,11 @@ fn run(player: &mut Player, hook: &world_hooks::Attempt) -> Result<()> {
         next = fp.advance(&mut mode)?;
     }
     if fp.stage() == FirstPersonStage::SetterTail {
-        fp.finish_setter(&mut player.reset, &player.components.preparation)?;
+        fp.finish_setter(receivers.reset, receivers.preparation)?;
         hook.ensure_current()?;
     }
     if fp.stage() == FirstPersonStage::DispatchTail {
-        fp.finish_dispatch_tail(&player.reset, &mut player.components.preparation)?;
+        fp.finish_dispatch_tail(receivers.reset, receivers.preparation)?;
         hook.ensure_current()?;
     }
     if fp.stage() == FirstPersonStage::Returned {

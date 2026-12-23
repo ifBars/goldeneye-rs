@@ -479,10 +479,12 @@ reconstructed.
    unknown or populated state.
 5. Player word `+704` becomes 2.
 
-The next call, `8010d450`, replays action `09000765` through `80132e00`. The
-reconstructed action pipeline covers only the constructor's two invocations, so
-New Game stops at `player_reset_action_80132e00`. After it come player virtual
-`+134` (`8010d4f0`) and the script selection `8015df90` / `801536c0`.
+The next call, `8010d450`, replays action `09000765` (`090007a7` when `+d00`
+is set) through `80132e00`. It is the same secondary invocation as the
+constructor's second one and runs through the same dispatcher, now over the
+flushed slots; New Game reaches its return. It then stops at player virtual
+`+134` (`player_reset_mode_virtual_8010d4f0`). After that comes the script
+selection `8015df90` / `801536c0`.
 
 The caller sets the user's created byte only when the virtual returns. That
 store is implemented and tested with a synthetic virtual; New Game does not

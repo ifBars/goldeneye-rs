@@ -2,14 +2,14 @@ use super::*;
 use serde_json::json;
 
 pub(in super::super) fn reset() -> Value {
-    json!({"stage":"reset_action","level_code":0x4540_0015,"inventory_records":2,
+    json!({"stage":"mode_virtual","replayed_actions":[0x0900_0765],"level_code":0x4540_0015,"inventory_records":2,
         "current_slot":0,"metadata_slot":23,"first_person_scripts":1,
         "first_person_controls":1,"third_person_scripts":1,"third_person_controls":1,
         "completion_dirty_mask":0x1e1})
 }
 
 fn published() -> Value {
-    json!({"final_tail":{"stage":"returned"},"stage":STAGE,"pending_dependency":ACTION,
+    json!({"final_tail":{"stage":"returned"},"stage":STAGE,"pending_dependency":RESET_STOP,
         "publication_reset":reset(),
         "publication_member_slot":0,"publication_completion_kind":4,
         "publication_completion_registered":true,"publication_user_linked":true,
@@ -51,6 +51,7 @@ fn skipped_or_early_effects_fail() {
 fn partial_reset_effects_fail() {
     for (field, value) in [
         ("stage", json!("returned")),
+        ("replayed_actions", json!([])),
         ("level_code", json!(0x4540_0007)),
         ("inventory_records", json!(1)),
         ("current_slot", json!(1)),

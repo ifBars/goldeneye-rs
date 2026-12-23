@@ -27,6 +27,15 @@ pub use first_person::{FirstPersonDispatch, FirstPersonStage};
 pub use setter::SetterReturn;
 pub use third_person_tail::{DispatchStage, ThirdPersonDispatch};
 
+/// The action 8010d450 and the callback predicates request for +d00.
+pub fn reset_action(alternate: u8) -> u32 {
+    if alternate == 0 {
+        0x0900_0765
+    } else {
+        0x0900_07a7
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     AwaitingComponents,
@@ -133,6 +142,24 @@ impl Pending {
             self.player,
             request.generic,
             request.parameter_bits,
+        ))
+    }
+    /// 8010d450 from the post-publication virtual: the secondary reset action
+    /// on the same completed player, with a maximum scalar. It replays through
+    /// the same dispatcher as the constructor's second invocation.
+    pub fn begin_reset_replay(base: &base_handler::Owner, reset: &PendingReset) -> Result<Self> {
+        ensure!(
+            base.player() == reset.player()
+                && reset.stage() == super::constructor::DerivedResetStage::Complete,
+            "reset replay requires the same completed player"
+        );
+        let alternate = reset
+            .byte(0xd00)
+            .context("reset action alternate flag unknown")?;
+        Ok(Self::with_request(
+            base.player(),
+            reset_action(alternate),
+            f32::MAX.to_bits(),
         ))
     }
     pub fn parameter_bits(&self) -> u32 {

@@ -1,7 +1,6 @@
 //! Same-player repeated invocation. Prior completed evidence is captured before
 //! any live heads/history change. No component/reset/capture helper is replayed.
 use super::*;
-use crate::game::world::post_trigger_resources::FileBinding;
 use ge_core::mission::player::actions::{
     mode_call,
     repeat::{self, Stage},
@@ -20,16 +19,36 @@ pub(in crate::game::player) struct Owned {
     pub commands: Vec<CommandOwned>,
     pub seek_started: bool,
 }
+/// Map and enter one secondary invocation on borrowed receivers.
+pub(in crate::game::player) fn begin(
+    state: actions::Pending,
+    slot: &mut Option<Owned>,
+    receivers: &mut Receivers,
+) -> Result<()> {
+    ensure!(slot.is_none(), "repeat action entry replays");
+    let owned = slot.insert(Owned {
+        callback_tail: None,
+        state,
+        mappings: Vec::new(),
+        dispatch: None,
+        commands: Vec::new(),
+        seek_started: false,
+    });
+    receivers.bind_and_map(&mut owned.state, &mut owned.mappings)?;
+    owned.dispatch = Some(repeat::Dispatch::begin(
+        &mut owned.state,
+        receivers.preparation,
+        receivers.hook.store_animation_fallback(0x0900_000b)?,
+    )?);
+    Ok(())
+}
+
 pub(super) fn initialize(
     player: &mut Player,
     world: &World,
     hook: &world_hooks::Attempt,
 ) -> Result<()> {
     hook.ensure_current()?;
-    ensure!(
-        player.repeat_action.is_none(),
-        "repeat action entry replays"
-    );
     let snapshot = super::super::evidence::capture_initial_action(player, hook)?;
     player
         .action
@@ -42,61 +61,21 @@ pub(super) fn initialize(
         .expect("first action")
         .state
         .begin_repeated(&player.base, &player.reset)?;
-    player.repeat_action = Some(Owned {
-        callback_tail: None,
-        state,
-        mappings: Vec::new(),
-        dispatch: None,
-        commands: Vec::new(),
-        seek_started: false,
-    });
-    let owned = player.repeat_action.as_mut().expect("retained repeat");
-    owned.state.bind_components(
-        &player.components.preparation,
-        world.item(player.base.item().context("repeat item absent")?)?,
-    )?;
-    owned
-        .state
-        .bind_inventory(&player.base, player.prelude.inventory())?;
-    while let Some(request) = owned.state.next_remap()? {
-        hook.ensure_current()?;
-        let source = if request.target == Target::FirstPerson {
-            player.components.first_person.component_source.as_ref()
-        } else {
-            player.components.component_source.as_ref()
-        }
-        .context("repeat mapping wrapper absent")?;
-        ensure!(
-            player
-                .components
-                .preparation
-                .mode_animator(request.component)?
-                .component()
-                .is_some_and(|binding| binding.file == source.file()),
-            "repeat mapping receiver/wrapper differs"
-        );
-        let mapped = player
-            .loadout
-            .map_initial_action(request, |mode| source.mode_available(mode))?;
-        let (output, accepted) = (mapped.output, mapped.mapped);
-        owned.mappings.push(mapped);
-        owned.state.mapped(request, output, accepted)?;
+    let (mut receivers, _, repeated) = super::split(player, world, hook)?;
+    begin(state, repeated, &mut receivers)?;
+    let owned = repeated.as_mut().expect("retained repeat");
+    if run(owned, &mut receivers)? {
+        finish_callback(player, world, hook)?;
     }
-    owned.dispatch = Some(repeat::Dispatch::begin(
-        &mut owned.state,
-        &player.components.preparation,
-        hook.store_animation_fallback(0x0900_000b)?,
-    )?);
-    run(player, world, hook)
+    Ok(())
 }
 
-fn run(player: &mut Player, world: &World, hook: &world_hooks::Attempt) -> Result<()> {
+/// Advance the retained invocation. `true` is its actual return; `false` leaves
+/// the reached command or parameter dependency in place.
+pub(in crate::game::player) fn run(owned: &mut Owned, receivers: &mut Receivers) -> Result<bool> {
+    let hook = receivers.hook;
     loop {
         hook.ensure_current()?;
-        let owned = player
-            .repeat_action
-            .as_mut()
-            .context("repeat invocation absent")?;
         let dispatch = owned
             .dispatch
             .as_mut()
@@ -109,18 +88,11 @@ fn run(player: &mut Player, world: &World, hook: &world_hooks::Attempt) -> Resul
                     Stage::SecondThirdPerson => 1,
                     _ => 2,
                 };
-                let fp_source = player
-                    .components
-                    .first_person
-                    .component_source
-                    .as_ref()
-                    .context("repeat FP wrapper absent")?;
-                let tp_source = player
-                    .components
-                    .component_source
-                    .as_ref()
-                    .context("repeat TP wrapper absent")?;
-                let source = if is_fp { fp_source } else { tp_source };
+                let source = if is_fp {
+                    receivers.first_person
+                } else {
+                    receivers.third_person
+                };
                 if dispatch.calls().len() == ordinal {
                     let fallback = if is_fp {
                         hook.store_animation_fallback(0x0900_000b)?
@@ -130,13 +102,15 @@ fn run(player: &mut Player, world: &World, hook: &world_hooks::Attempt) -> Resul
                     let tracks = if is_fp {
                         true
                     } else {
-                        !fp_source.mode_available(owned.state.resolved()[0].output)?
+                        !receivers
+                            .first_person
+                            .mode_available(owned.state.resolved()[0].output)?
                     };
                     dispatch.begin_call(
                         tracks,
-                        &mut player.base,
-                        &player.reset,
-                        &player.components.preparation,
+                        receivers.base,
+                        receivers.reset,
+                        receivers.preparation,
                         fallback,
                     )?;
                     owned.commands.push(CommandOwned {
@@ -147,38 +121,33 @@ fn run(player: &mut Player, world: &World, hook: &world_hooks::Attempt) -> Resul
                 let returned = command::run(
                     dispatch.current_call_mut()?,
                     &mut owned.commands[ordinal],
-                    &mut player.components.preparation,
+                    receivers.preparation,
                     source,
-                    &mut player.reset,
+                    receivers.reset,
                     hook,
                 )?;
                 if !returned {
-                    return Ok(());
+                    return Ok(false);
                 }
                 dispatch.call_returned()?;
             }
             Stage::ThirdPersonCoordinate => {
-                dispatch.begin_seek(&player.reset, &mut player.components.preparation)?
+                dispatch.begin_seek(receivers.reset, receivers.preparation)?
             }
             Stage::ThirdPersonSeek => {
-                if let Some(node) = dispatch.seek_node() {
-                    let source = player
-                        .components
-                        .component_source
-                        .as_ref()
-                        .context("repeat seek wrapper absent")?;
-                    if !seek::run(
-                        &mut player.components.preparation,
-                        source,
-                        player.base.player(),
+                if let Some(node) = dispatch.seek_node()
+                    && !seek::run(
+                        receivers.preparation,
+                        receivers.third_person,
+                        receivers.base.player(),
                         node,
                         &mut owned.seek_started,
                         hook,
-                    )? {
-                        return Ok(());
-                    }
+                    )?
+                {
+                    return Ok(false);
                 }
-                dispatch.finish_seek(&player.components.preparation)?;
+                dispatch.finish_seek(receivers.preparation)?;
             }
             Stage::EnablingOverride => {
                 hook.store_animation_slot_override(1, 1)?;
@@ -189,14 +158,14 @@ fn run(player: &mut Player, world: &World, hook: &world_hooks::Attempt) -> Resul
                 dispatch.override_stored(false)?;
             }
             Stage::FirstPersonCoordinate => dispatch.finish_fp_coordinate(
-                &player.reset,
-                &mut player.components.preparation,
+                receivers.reset,
+                receivers.preparation,
                 &hook.animation_parameter_globals()?,
             )?,
             Stage::Returned => {
                 owned.state.finish_repeat_dispatch(dispatch)?;
-                super::suffix::initialize_repeat(player, world, hook)?;
-                return finish_callback(player, world, hook);
+                super::suffix::apply(&mut owned.state, receivers)?;
+                return Ok(owned.state.stage() == actions::Stage::Returned);
             }
         }
     }
@@ -212,9 +181,6 @@ fn finish_callback(player: &mut Player, world: &World, hook: &world_hooks::Attem
         .repeat_action
         .as_mut()
         .context("callback repeat invocation absent")?;
-    if second.state.stage() != actions::Stage::Returned {
-        return Ok(());
-    }
     hook.ensure_current()?;
     second.callback_tail = Some(actions::callback_tail::CallbackTail::begin(
         first,

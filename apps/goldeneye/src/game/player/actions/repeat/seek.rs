@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::world::post_trigger_resources::FileBinding;
 use ge_core::{
     animation::{layers::NodeId, script_child::update::Stage},
     mission::player::{components::Preparation, identity::PlayerId},
