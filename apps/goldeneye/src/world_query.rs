@@ -218,7 +218,7 @@ pub(crate) fn live_static_contacts(
     edb: &Edb,
     map: u32,
     request: &ge_core::movement::contact::request::ContactRequest,
-) -> Result<Vec<ge_core::movement::contact::record::ContactRecord>> {
+) -> Result<crate::mesh_query::LivePhysicsContacts> {
     let spatial = edb.map_spatial(map)?;
     ensure!(spatial.bsp_present, "live contact map BSP is absent");
     let bsp = MapBsp {

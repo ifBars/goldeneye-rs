@@ -164,7 +164,24 @@ fn probe(
     inputs: &str,
     muted: bool,
 ) -> Result<Value> {
-    probe_extra(disc, preferences, folder, label, inputs, muted, &[])
+    probe_extra(
+        disc,
+        preferences,
+        folder,
+        label,
+        inputs,
+        ProbeOptions {
+            muted,
+            frames: 120,
+            extra: &[],
+        },
+    )
+}
+
+struct ProbeOptions<'a> {
+    muted: bool,
+    frames: u32,
+    extra: &'a [&'a str],
 }
 
 fn probe_extra(
@@ -173,17 +190,17 @@ fn probe_extra(
     folder: &Path,
     label: &str,
     inputs: &str,
-    muted: bool,
-    extra: &[&str],
+    options: ProbeOptions<'_>,
 ) -> Result<Value> {
     let capture = folder.join(format!("{label}.png"));
+    let frame_count = options.frames.to_string();
     let mut args = vec![
         "play",
         disc,
         "--skip-startup",
         "--hidden",
         "--frames",
-        "120",
+        &frame_count,
         "--settings-file",
         preferences,
         "--menu-inputs",
@@ -193,15 +210,15 @@ fn probe_extra(
             .to_str()
             .context("menu probe capture path must be UTF-8")?,
     ];
-    if muted {
+    if options.muted {
         args.push("--mute");
     }
-    args.extend_from_slice(extra);
+    args.extend_from_slice(options.extra);
     let window: Value = serde_json::from_slice(&output(&executable("release"), &args)?)
         .context("native settings probe did not emit JSON")?;
     write_json(&folder.join(format!("{label}.json")), &window)?;
     let bytes = fs::read(&capture)?;
-    validate_presentation(&window, &bytes, 120, false)?;
+    validate_presentation(&window, &bytes, u64::from(options.frames), false)?;
     Ok(
         json!({"window":window,"capture_png_sha256":format!("{:x}",Sha256::digest(&bytes)),
         "capture_png_bytes":bytes.len(),"reference_compared":false}),

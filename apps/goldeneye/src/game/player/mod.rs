@@ -41,6 +41,14 @@ pub(in crate::game) struct MovementFacts {
     pub crouch_aim_variant: bool,
     pub first_person_lateral_scale: f32,
     pub secondary_mode: u32,
+    /// `800f12d0` scans the retained first user's +0x3c camera item.
+    pub manager_item_listed: bool,
+    /// Every actor in the retained world list, including the player itself.
+    pub retained_actor_items: usize,
+    /// Non-self actors with a retained physics identity before source filters.
+    pub other_physics_actor_items: usize,
+    /// Other physics actors left after `8027f410`'s self and flag filters.
+    pub actor_contact_items: usize,
 }
 
 pub(in crate::game) struct MovementOwners<'a> {
@@ -99,6 +107,43 @@ impl Owned {
         let Some(item_id) = self.virtual_init.item() else {
             return Ok(None);
         };
+        let Some(phase21) = self.phase21.as_ref() else {
+            return Ok(None);
+        };
+        let Some(user_item) = phase21.user_item else {
+            return Ok(None);
+        };
+        let Some(camera) = phase21.camera.as_ref().filter(|_| phase21.user_camera) else {
+            return Ok(None);
+        };
+        ensure!(
+            user_item == item_id,
+            "movement item differs from the first local user's retained item"
+        );
+        let manager_item_listed = camera.item == item_id;
+        let actors = world.actors()?;
+        ensure!(
+            actors.contains(&item_id),
+            "movement item is absent from the retained actor list"
+        );
+        let retained_actor_items = actors.len();
+        let mut other_physics_actor_items = 0usize;
+        let mut actor_contact_items = 0usize;
+        for actor in actors.into_iter().filter(|&actor| actor != item_id) {
+            let item = world.item(actor)?;
+            if item.physics().is_none() {
+                continue;
+            }
+            other_physics_actor_items = other_physics_actor_items
+                .checked_add(1)
+                .context("retained physics actor count overflow")?;
+            if actor == camera.item && camera.excluded_from_player_actor_contacts() {
+                continue;
+            }
+            actor_contact_items = actor_contact_items
+                .checked_add(1)
+                .context("live actor contact item count overflow")?;
+        }
         let facts = MovementFacts {
             root_motion_enabled: self
                 .base
@@ -129,13 +174,22 @@ impl Owned {
                 .reset
                 .word(0x710)
                 .context("player secondary animation mode is unknown")?,
+            manager_item_listed,
+            retained_actor_items,
+            other_physics_actor_items,
+            actor_contact_items,
         };
         let physics = self
             .virtual_init
             .physics()
             .context("player movement physics owner is absent")?;
+        let item = world.item_mut(item_id)?;
+        ensure!(
+            item.handler() == Some(self.base.player()),
+            "movement item does not retain its PlayerNew handler"
+        );
         Ok(Some(MovementOwners {
-            item: world.item_mut(item_id)?,
+            item,
             physics,
             facts,
         }))

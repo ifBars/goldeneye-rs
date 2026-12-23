@@ -11,15 +11,20 @@ use ge_core::{
         command_actions, read_move,
     },
     movement::{
-        body::{FrameTiming, ItemPose, PathBody},
+        body::{CONTACT_GROUND, CONTACT_TOUCH, FrameTiming, ItemPose, PathBody},
         commit::{self, PlayerMotion},
+        contact::{
+            pass::{self, ItemComponent, PassEnvironment},
+            record::{ContactRecord, RecordTriangle, TriangleSource},
+            request::ContactRequest,
+        },
         locomotion,
-        math::ZERO,
+        math::{Vec4, ZERO},
         stick::{self, Intake},
     },
 };
 use serde::Serialize;
-use std::time::Duration;
+use std::{cell::RefCell, time::Duration};
 
 use crate::{game::player::MovementOwners, gameplay_input::channel::HostChannel};
 
@@ -34,6 +39,18 @@ pub(crate) struct Evidence {
     pub static_maps: usize,
     pub static_contact_queries: u64,
     pub static_contact_candidates: usize,
+    pub resolved_contact_passes: u64,
+    pub grounded_frames: u64,
+    pub floor_stable_frames: u64,
+    pub wall_contact_frames: u64,
+    pub wall_stopped_frames: u64,
+    pub retained_actor_items: usize,
+    pub other_physics_actor_items: usize,
+    pub actor_contact_items: usize,
+    pub manager_item_listed: bool,
+    pub item_component_matches_enemy_new: bool,
+    pub last_contact_word: u16,
+    pub last_step: [f32; 3],
     pub before: Option<[f32; 3]>,
     pub after: Option<[f32; 3]>,
     pub last_move: [f32; 2],
@@ -86,7 +103,7 @@ impl StaticCollisionWorld {
         &self,
         context: &crate::mission::MissionContext,
         request: &ge_core::movement::contact::request::ContactRequest,
-    ) -> Result<Vec<ge_core::movement::contact::record::ContactRecord>> {
+    ) -> Result<crate::mesh_query::LivePhysicsContacts> {
         self.validate(context)?;
         let maps = context.trigger_maps()?;
         let origin: [f32; 3] = request.origin[..3]
@@ -101,7 +118,7 @@ impl StaticCollisionWorld {
                 })
             })?;
         let Some(index) = selected else {
-            return Ok(Vec::new());
+            return Ok(crate::mesh_query::LivePhysicsContacts::empty());
         };
         let map = &maps[index];
         crate::world_query::live_static_contacts(
@@ -109,6 +126,66 @@ impl StaticCollisionWorld {
             map.data.descriptor.stored_hash,
             request,
         )
+    }
+}
+
+struct LiveContactEnvironment<'a> {
+    collision: &'a StaticCollisionWorld,
+    context: &'a crate::mission::MissionContext,
+    manager_item_listed: bool,
+    actor_contact_items: usize,
+    triangles: &'a RefCell<Option<crate::mesh_query::LiveTriangleSource>>,
+    static_candidates: usize,
+}
+
+impl PassEnvironment for LiveContactEnvironment<'_> {
+    fn rotation_frame(&mut self, order: u8, angles: Vec4) -> Result<[f32; 16]> {
+        match order {
+            3 => ge_core::animation::rotation::euler_order3_matrix(angles),
+            4 => euler_order4_matrix(angles),
+            _ => anyhow::bail!("player item contact Euler order {order} is unsupported"),
+        }
+    }
+
+    fn item_listed(&mut self) -> Result<bool> {
+        Ok(self.manager_item_listed)
+    }
+
+    fn collect(&mut self, request: &ContactRequest) -> Result<Vec<ContactRecord>> {
+        if request.actor_pass {
+            ensure!(
+                self.actor_contact_items == 0,
+                "live actor contact collection has unresolved retained physics items"
+            );
+        }
+        let collected = self.collision.collect(self.context, request)?;
+        self.static_candidates = collected.records.len();
+        self.triangles.replace(Some(collected.triangles));
+        Ok(collected.records)
+    }
+
+    fn item_component(&mut self) -> Result<ItemComponent> {
+        // item+0x154 is the retained PlayerNew handler. Its class chain does
+        // not contain the EnemyNew type record at 0x8053cce0.
+        Ok(ItemComponent::OtherClass)
+    }
+
+    fn contact_callback(&mut self, _: &ContactRecord) -> Result<()> {
+        // Every record this environment emits belongs to the immutable static
+        // world pass, so the moving-platform callback has no actor owner.
+        Ok(())
+    }
+}
+
+struct LiveTriangleProvider<'a>(&'a RefCell<Option<crate::mesh_query::LiveTriangleSource>>);
+
+impl TriangleSource for LiveTriangleProvider<'_> {
+    fn triangle(&mut self, record: &ContactRecord) -> Result<RecordTriangle> {
+        self.0
+            .borrow_mut()
+            .as_mut()
+            .context("live static triangle source was not collected")?
+            .triangle(record)
     }
 }
 
@@ -149,13 +226,8 @@ impl LiveMovement {
             },
             evidence: Evidence {
                 static_maps: collision.maps.len(),
-                pending: vec![
-                    "posed_player_root_motion_801314b0_80306d70",
-                    "live_actor_contact_collection_8027f410",
-                    "item_component_class_80539ce0",
-                    "world_manager_item_list_805d62f0",
-                ],
-                scope: "Window keyboard/mouse samples translate on the retained worker channel and build the known movement portion of one player command. Locomotion parameters bind to the retained player item/physics owners. Normal play waits for the separately reconstructed posed root-motion sample. The hidden developer stick probe alone uses the derived fresh walk velocity as a direct host check; it is not native gameplay parity. Static Tutorial collision source identities are retained, while contact response remains pending on named live owners.",
+                pending: vec!["posed_player_root_motion_801314b0_80306d70"],
+                scope: "Window keyboard/mouse samples translate on the retained worker channel and build the known movement portion of one player command. Locomotion parameters bind to the retained player item/physics owners. Normal play waits for the separately reconstructed posed root-motion sample. The hidden developer stick probe alone uses the derived fresh walk velocity as a direct host check; it is not native gameplay parity. The retained first-user camera item, PlayerNew handler class outcome and source-filtered actor list now supply the live contact pass over static Tutorial geometry.",
                 ..Evidence::default()
             },
             collision,
@@ -300,27 +372,64 @@ impl LiveMovement {
             },
             || Ok(shape.extent()),
         )?;
-        let contact_frame = match item
+        let order = item
             .rotation_mode_93()
-            .context("player item contact Euler order is unknown")?
-        {
-            3 => ge_core::animation::rotation::euler_order3_matrix(pose.rotation)?,
-            4 => euler_order4_matrix(pose.rotation)?,
-            order => anyhow::bail!("player item contact Euler order {order} is unsupported"),
+            .context("player item contact Euler order is unknown")?;
+        let triangle_source = RefCell::new(None);
+        let mut environment = LiveContactEnvironment {
+            collision: &self.collision,
+            context,
+            manager_item_listed: owners.facts.manager_item_listed,
+            actor_contact_items: owners.facts.actor_contact_items,
+            triangles: &triangle_source,
+            static_candidates: 0,
         };
-        let request = ge_core::movement::contact::request::prepare(
-            body.flags,
-            &pose,
-            contact_frame,
+        let pass = pass::run(
+            body,
+            &mut pose,
+            order,
             shape,
-            false,
+            &mut environment,
+            &mut LiveTriangleProvider(&triangle_source),
         )?;
-        // The retained environment currently supplies the world pass only.
-        // Actor contacts and the component/list predicates remain named
-        // pending, so these candidates are not promoted to resolved contacts.
-        let contacts = self.collision.collect(context, &request)?;
         self.evidence.static_contact_queries += 1;
-        self.evidence.static_contact_candidates = contacts.len();
+        self.evidence.static_contact_candidates = environment.static_candidates;
+        self.evidence.resolved_contact_passes += 1;
+        self.evidence.retained_actor_items = owners.facts.retained_actor_items;
+        self.evidence.other_physics_actor_items = owners.facts.other_physics_actor_items;
+        self.evidence.actor_contact_items = owners.facts.actor_contact_items;
+        self.evidence.manager_item_listed = owners.facts.manager_item_listed;
+        self.evidence.item_component_matches_enemy_new = false;
+        self.evidence.last_contact_word = body.contact;
+        self.evidence.last_step = [
+            pose.position[0] - before4[0],
+            pose.position[1] - before4[1],
+            pose.position[2] - before4[2],
+        ];
+        if body.contact & CONTACT_GROUND != 0 {
+            self.evidence.grounded_frames += 1;
+            if self.evidence.last_step[1].abs() <= 1e-4 {
+                self.evidence.floor_stable_frames += 1;
+            } else {
+                self.evidence.floor_stable_frames = 0;
+            }
+        } else {
+            self.evidence.floor_stable_frames = 0;
+        }
+        if body.contact & CONTACT_TOUCH != 0 {
+            self.evidence.wall_contact_frames += 1;
+            if self.evidence.last_step[0].hypot(self.evidence.last_step[2]) <= 1e-3 {
+                self.evidence.wall_stopped_frames += 1;
+            } else {
+                self.evidence.wall_stopped_frames = 0;
+            }
+        } else {
+            self.evidence.wall_stopped_frames = 0;
+        }
+        ensure!(
+            pass.records.len() == environment.static_candidates,
+            "live contact collection count changed during resolution"
+        );
         let zone = crate::game::world::zones::player_origin(
             context,
             outcome.zone_probe.map(f32::to_bits),

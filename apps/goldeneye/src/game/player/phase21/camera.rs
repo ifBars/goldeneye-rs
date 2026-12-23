@@ -85,6 +85,15 @@ pub(super) fn create(world: &mut World, registry: &mut Registry, target: ItemId)
 }
 
 impl Camera {
+    /// `8027f410` skips another actor with physics flag 0x400 when the queried
+    /// item is the first local user's player item. The camera initializer sets
+    /// that bit unconditionally and neither reached mask operation clears it.
+    pub(in crate::game::player) fn excluded_from_player_actor_contacts(&self) -> bool {
+        self.physics
+            .as_ref()
+            .is_some_and(|physics| physics.flags_set & 0x400 != 0)
+    }
+
     pub(super) fn register(&mut self, world: &mut World) -> Result<()> {
         ensure!(
             world.register_if_absent(self.item, REGISTRATION_MASK, &mut Components)?,

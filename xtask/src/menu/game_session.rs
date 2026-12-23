@@ -2295,37 +2295,82 @@ pub(super) fn run(disc: &str, preferences: &str, folder: &Path) -> Result<Value>
         folder,
         "new-game-movement",
         "confirm,down,confirm,confirm",
-        true,
-        &["--dev-movement-stick", "0", "1"],
+        super::ProbeOptions {
+            muted: true,
+            frames: 480,
+            extra: &["--dev-movement-stick", "0", "1"],
+        },
     )?;
-    validate(
+    validate_frames(
         &movement,
         Check::Loaded {
             difficulty: 1,
             reentry: false,
         },
+        480,
     )?;
     validate_tutorial_world(&movement)?;
     let movement_evidence = &movement["window"]["game_session"]["frame"]["movement"];
+    let commits = movement_evidence["probe_commits"]
+        .as_u64()
+        .context("movement probe commit count is absent")?;
+    let before = movement_evidence["before"]
+        .as_array()
+        .context("movement probe start position is absent")?;
+    let after = movement_evidence["after"]
+        .as_array()
+        .context("movement probe final position is absent")?;
+    let last_step = movement_evidence["last_step"]
+        .as_array()
+        .context("movement probe final step is absent")?;
+    let lane = |values: &[Value], index: usize| -> Result<f64> {
+        values
+            .get(index)
+            .and_then(Value::as_f64)
+            .context("movement probe position lane is absent")
+    };
     ensure!(
-        movement_evidence["probe_commits"]
-            .as_u64()
-            .is_some_and(|count| count > 0)
-            && movement_evidence["movement_commits"] == movement_evidence["probe_commits"]
-            && movement_evidence["static_contact_queries"]
+        commits > 0
+            && movement_evidence["movement_commits"] == commits
+            && movement_evidence["static_contact_queries"] == commits
+            && movement_evidence["resolved_contact_passes"] == commits
+            && movement_evidence["static_contact_candidates"]
                 .as_u64()
                 .is_some_and(|count| count > 0)
-            && movement_evidence["before"].is_array()
-            && movement_evidence["after"].is_array()
-            && movement_evidence["before"] != movement_evidence["after"],
-        "hidden authored stick did not move the retained player owner"
+            && movement_evidence["grounded_frames"] == commits
+            && movement_evidence["floor_stable_frames"]
+                .as_u64()
+                .is_some_and(|count| count >= 30)
+            && movement_evidence["wall_contact_frames"]
+                .as_u64()
+                .is_some_and(|count| count > 0)
+            && movement_evidence["wall_stopped_frames"]
+                .as_u64()
+                .is_some_and(|count| count >= 30)
+            && movement_evidence["retained_actor_items"]
+                .as_u64()
+                .is_some_and(|count| count >= 2)
+            && movement_evidence["other_physics_actor_items"]
+                .as_u64()
+                .is_some_and(|count| count >= 1)
+            && movement_evidence["actor_contact_items"] == 0
+            && movement_evidence["manager_item_listed"] == false
+            && movement_evidence["item_component_matches_enemy_new"] == false
+            && movement_evidence["last_contact_word"]
+                .as_u64()
+                .is_some_and(|word| word & 3 == 3)
+            && (lane(before, 1)? - lane(after, 1)?).abs() <= 0.001
+            && lane(last_step, 0)?.hypot(lane(last_step, 2)?) <= 0.001
+            && movement_evidence["pending"]
+                == json!(["posed_player_root_motion_801314b0_80306d70"]),
+        "hidden authored stick did not settle on the Tutorial floor and stop at the wall"
     );
     Ok(json!({
         "difficulty_page": difficulty_page, "difficulty_probes": difficulties,
         "cancel_reentry": cancel_reentry, "returned_menu": returned_menu,
         "movement_probe": movement,
         "reference_compared": false,
-        "scope": "Eight hidden native shared-handler probes present the tutorial difficulty page before allocating a session, load each source difficulty into one retained CPU session, suppress repeat confirmation, cancel/reenter Agent, return to the menu and inject one authored movement stick. One unmuted case verifies suspended primary menu music and zero reported device errors. The movement probe reports a retained item position change and static contact candidates; unresolved actor contacts and posed root motion remain pending. Captures and counters do not establish OS controls, speaker output, native provider timing or original visual/runtime parity."
+        "scope": "Eight hidden native shared-handler probes present the tutorial difficulty page before allocating a session, load each source difficulty into one retained CPU session, suppress repeat confirmation, cancel/reenter Agent, return to the menu and inject one authored movement stick. One unmuted case verifies suspended primary menu music and zero reported device errors. The bounded movement probe resolves the retained capsule against static Tutorial geometry, stays on the floor and stops after a sustained push into a wall. Posed root motion remains pending. Captures and counters do not establish OS controls, speaker output, native provider timing or original visual/runtime parity."
     }))
 }
 
@@ -2418,11 +2463,15 @@ fn expected_steps(check: Check) -> Vec<(&'static str, &'static str, &'static str
 }
 
 fn validate(probe: &Value, check: Check) -> Result<()> {
+    validate_frames(probe, check, 120)
+}
+
+fn validate_frames(probe: &Value, check: Check, frames: u64) -> Result<()> {
     let window = &probe["window"];
     ensure!(
         probe["reference_compared"] == false
             && window["hidden"] == true
-            && window["frames_presented"] == 120
+            && window["frames_presented"] == frames
             && window["gameplay_scene_uploads"]
                 .as_u64()
                 .is_some_and(|world| world <= 1 && window["scene_uploads"] == 1 + world)
@@ -2450,7 +2499,7 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
         game["render_world_available"].is_boolean()
             && game["frame"].is_object()
             && camera == (gameplay_frames > 0)
-            && gameplay_frames <= 120
+            && gameplay_frames <= frames
             && (!camera || game["active"]["camera_ready"] == true)
             && window["developer_render_probe_frames"] == 0,
         "game session presented a gameplay world without a camera"

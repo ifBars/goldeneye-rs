@@ -297,11 +297,49 @@ pub fn query_collection(
 
 /// Live movement adapter for the same initialized static records. Dynamic
 /// position contexts and actor contacts remain outside this helper.
+type LiveTriangleKey = (u32, [u32; 3], u32);
+
+pub(crate) struct LiveTriangleSource {
+    triangles: BTreeMap<LiveTriangleKey, ge_core::movement::contact::record::RecordTriangle>,
+}
+
+impl ge_core::movement::contact::record::TriangleSource for LiveTriangleSource {
+    fn triangle(
+        &mut self,
+        record: &ge_core::movement::contact::record::ContactRecord,
+    ) -> Result<ge_core::movement::contact::record::RecordTriangle> {
+        self.triangles
+            .get(&(
+                record.collected_record_key,
+                record.position_indices,
+                record.first_corner_key,
+            ))
+            .copied()
+            .context("live static contact triangle provenance is absent")
+    }
+}
+
+pub(crate) struct LivePhysicsContacts {
+    pub records: Vec<ge_core::movement::contact::record::ContactRecord>,
+    pub triangles: LiveTriangleSource,
+}
+
+impl LivePhysicsContacts {
+    pub(crate) fn empty() -> Self {
+        Self {
+            records: Vec::new(),
+            triangles: LiveTriangleSource {
+                triangles: BTreeMap::new(),
+            },
+        }
+    }
+}
+
 pub(crate) fn query_physics_contacts(
     edb: &Edb,
     records: &[CollectedRecord],
     request: &ge_core::movement::contact::request::ContactRequest,
-) -> Result<Vec<ge_core::movement::contact::record::ContactRecord>> {
+) -> Result<LivePhysicsContacts> {
     let mesh_request = MeshRequest::for_physics_shapes(
         request.origin[..3]
             .try_into()
@@ -365,11 +403,53 @@ pub(crate) fn query_physics_contacts(
             },
         )?;
     }
-    Ok(contacts
+    let contact_records = contacts
         .contacts()
         .iter()
         .map(ge_core::movement::contact::record::ContactRecord::from_bound)
-        .collect())
+        .collect::<Vec<_>>();
+    let mut triangles = BTreeMap::new();
+    for contact in &contact_records {
+        let record_index = usize::try_from(contact.collected_record_key)
+            .context("live contact record key exceeds host range")?
+            .checked_sub(1)
+            .context("live contact record key is zero")?;
+        let collected = records
+            .get(record_index)
+            .context("live contact record key is outside collection")?;
+        let resident = residents
+            .get(&collected.geometry_key)
+            .context("live contact resident mesh disappeared")?;
+        let mut corners = [[0.; 3]; 3];
+        for (corner, position) in corners.iter_mut().zip(contact.position_indices) {
+            *corner = resident
+                .mesh
+                .positions
+                .get(usize::try_from(position)?)
+                .copied()
+                .flatten()
+                .context("live contact static position was not decoded")?;
+        }
+        let key = (
+            contact.collected_record_key,
+            contact.position_indices,
+            contact.first_corner_key,
+        );
+        let triangle = ge_core::movement::contact::record::RecordTriangle {
+            record_matrix: collected.matrix,
+            corners,
+        };
+        if let Some(previous) = triangles.insert(key, triangle) {
+            ensure!(
+                previous == triangle,
+                "live contact triangle provenance aliases different geometry"
+            );
+        }
+    }
+    Ok(LivePhysicsContacts {
+        records: contact_records,
+        triangles: LiveTriangleSource { triangles },
+    })
 }
 
 #[cfg(test)]
