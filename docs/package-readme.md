@@ -29,6 +29,11 @@ Esc/Back cancels and returns
 to the menu. Loading runs off the window thread, menu music is suspended, and
 the accepted effect can finish. No game assets or original code are included.
 
+Once the Tutorial view appears, W, A, S and D walk. The mouse cursor stands for
+the Wii pointer: keep it near a window edge to turn or look, and move it back to
+the centre to stop. No click is needed. Aiming, firing and other actions do not
+work yet.
+
 Options opens Control, Screen and Sound Settings. Left/Right (or the on-screen
 arrows) changes volume and brightness; R restores the current settings page's
 defaults. Music and sound gains update immediately. Dialog volume is retained

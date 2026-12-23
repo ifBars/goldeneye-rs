@@ -1,11 +1,49 @@
 # Player movement
 
 `ge_core::movement` holds pure locomotion rules reconstructed from static
-SJBE52 revision-zero evidence. It is not wired into the game, and no reference
-trajectory has been compared. Builds and unit tests on synthetic fixtures are
-the only claims.
+SJBE52 revision-zero evidence. The on-foot path runs in the native game (see
+[walking and looking](#walking-and-looking)). No reference trajectory has been
+compared.
+
+## Walking and looking
+
+`apps/goldeneye/src/game/live_movement.rs` runs this each in-mission frame for
+`+0x704` states 2 and 3, in source order:
+
+1. The player animator's component tick (`80129ed0`), before the commit.
+2. Command intake. The move pair comes from the Nunchuk stick. On the pointer
+   path the filter `801c9a90` smooths the cursor, and virtual `+0x1b8`
+   (`80109120`) turns its distance from the screen centre into the look pair.
+   Turning is a rate, not a motion delta: a dead zone (0.4 horizontal, 0.5
+   vertical), a response curve and a four-second ramp after the reset
+   (`+0x748`).
+3. `8010c880`: the velocity, the yaw rate at `+0x97c` and the pitch at `+0xc64`
+   (clamped to a quarter turn either way).
+4. `8010cec0` animation parameters, the `8010d2a0` mode pick and the standing
+   view bob phase (`80138900`).
+5. The commit `8012a1d0` with `+0x57c` clear, physics and static contacts.
+6. `8010cec0` again on the committed velocities, then the handler's pose
+   writes. The aim rotation `800f86b0` turns first-person bone `0x0e000002`
+   by the pitch before the eye producer reads the camera bone.
+
+The host uses aim option 0 by default, in which the pointer pitches the view and
+a lost pointer levels it. The fresh profile stores option 1 (`play --aim-mode
+1`): virtual `+0x1d4` then removes pointer pitch while not aiming, and
+`80167c30` levels the pitch. Aiming is not bound.
+
+Not bound: the player actions (`8010a260`), the action change `80132e00` when
+`8010d2a0` picks another walking mode, the third-person pose writes
+(`80132340`), the first-person bone bob and height offsets (`80138ef0`,
+`8013ce30`), the slope level target (`80167d80`), ground probes and falls in
+`8010dbe0`, and aim assist.
 
 ## Where on-foot speed comes from
+
+The on-foot update `8010dbe0` clears the root-motion byte (`+0x57c`) before it
+calls `8010c880`, so walking moves by that velocity: direction times the
+approached stick magnitude (`+0xc74`, at most 0.5) times 4.2 standing, 2.6
+aiming, 2.2 crouched or 1.9 crouched and aiming. Root motion applies only where
+a state leaves `+0x57c` set.
 
 PlayerNew virtual +0x1c8 (`8012a1d0`) runs inside the player seconds stage
 after the animation stage. When root motion is enabled (player +0x57c), it
@@ -16,9 +54,8 @@ zero when the seconds are exactly zero. The channel argument is 4 for three
 mode-hash ranges and 3 otherwise.
 
 So walk, run and strafe speeds come from animation data selected by blend
-coordinates and physical-slot weights, not from movement constants in this
-path. `movement::locomotion` now reconstructs the pure input-to-animation
-transition. It remains unwired.
+coordinates and physical-slot weights. `movement::locomotion` reconstructs the
+velocity and animation-parameter steps.
 
 ## Commit
 
@@ -144,9 +181,8 @@ live gameplay result.
 - The static-mesh capsule gather binding and the integrator's frame position
   (the capsule refresh kernel itself is reconstructed; see
   [player contacts](player-contacts.md)).
-- Live owners for `8010c290`'s speed factor, the current +0x710 action history,
-  animator slot heads and the player tick. The pure transition does not resume
-  gameplay or mutate an animator.
+- The `8010c290` multiplier from virtual `+0x140`, and the writers of the
+  `+0x5ed`/`+0x5ee` multipliers (both clear after reset).
 - The wider semantic owner of +0xd01 and runtime confirmation of the
   crouch/aim `cf7/cf8` pair; no independent lean identity is claimed.
 - Broadway `frsqrte` estimate bits; the host seed keeps only the Newton step

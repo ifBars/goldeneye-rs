@@ -24,6 +24,7 @@ mod look;
 mod look_frame;
 mod move_stick;
 mod pointer;
+mod pointer_turn;
 mod presets;
 mod remap;
 mod translate;
@@ -71,6 +72,7 @@ pub use pointer::{
     RECENTRE_EASE_EXPONENT, RETURN_BLEND_SECONDS, RETURN_EASE_EXPONENT, filter_pointer,
     pointer_frame_step,
 };
+pub use pointer_turn::{AUTO_LEVEL_DELAY, TurnRamp, auto_level, pointer_turn, response_curve};
 pub use presets::{
     ControlDevice, PRESET_KEY_BASE, PRESET_ROW_BYTES, PRESET_ROW_WORDS, PresetIndices, PresetRow,
     PresetSelection, PresetTable, select_preset,

@@ -67,6 +67,20 @@ pub struct PlayOptions {
         requires_all = ["frames", "mute", "hidden"]
     )]
     pub dev_movement_stick: Vec<f32>,
+    /// Developer-only authored keyboard and mouse events for the ordinary
+    /// input path, counted from the first gameplay view:
+    /// FRAME:down:KEY, FRAME:up:KEY or FRAME:cursor:X,Y (window fractions).
+    #[arg(
+        long,
+        value_name = "EVENT",
+        requires_all = ["frames", "mute", "hidden"]
+    )]
+    pub dev_gameplay_input: Vec<String>,
+    /// Aim option value the pointer turn uses. The host default, 0, pitches
+    /// with the pointer. The fresh profile stores 1 (`8022c160`, profile
+    /// +0x15c), which levels the pitch unless aiming.
+    #[arg(long, value_name = "MODE", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=1))]
+    pub aim_mode: u8,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -364,6 +378,10 @@ pub fn run(options: PlayOptions) -> Result<()> {
             developer_camera,
             developer_startpoint_camera: options.dev_gameplay_startpoint_camera,
             movement_probe,
+            aim_mode: options.aim_mode,
+            gameplay_input: crate::gameplay_input::script::Script::parse(
+                &options.dev_gameplay_input,
+            )?,
             menu: session,
             game: crate::game::Controller::new(path, profile),
         },

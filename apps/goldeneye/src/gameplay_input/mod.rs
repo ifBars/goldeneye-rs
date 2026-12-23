@@ -23,6 +23,7 @@ pub mod channel;
 pub mod devices;
 pub mod gamepad;
 pub mod keyboard;
+pub mod script;
 #[cfg(windows)]
 pub mod sdl;
 pub mod wii;

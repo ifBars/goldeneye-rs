@@ -310,6 +310,7 @@ mod identity;
 mod look_frame;
 mod move_stick;
 mod pointer;
+mod pointer_turn;
 mod presets;
 mod turn;
 mod turn_settings;

@@ -60,6 +60,7 @@ struct Clip {
     index: usize,
     fraction: f32,
     frames_per_second: Option<u8>,
+    second_frames_per_second: Option<u8>,
     rate_bits: u32,
 }
 
@@ -111,6 +112,7 @@ impl Header {
             index: usize::try_from(trace.selected_index.context("rate clip absent")?)?,
             fraction: f32::from_bits(trace.fraction_bits.context("rate blend absent")?),
             frames_per_second: trace.first_fps,
+            second_frames_per_second: trace.second_fps,
             rate_bits,
         })
     }
@@ -120,6 +122,23 @@ impl Header {
             self.byte(at).context("script halfword unknown")?,
             self.byte(at + 1).context("script halfword unknown")?,
         ]))
+    }
+
+    /// The declared clip range, or the animation's frame count without one.
+    fn clip_span(&mut self, source: &mut impl Source, index: usize) -> Result<f32> {
+        let range = self.clip_word(index, 0x18).context("clip range unknown")?;
+        let declared = i32::from(range as u16 as i16) - i32::from((range >> 16) as u16 as i16);
+        if declared > 0 {
+            return Ok(declared as f32);
+        }
+        let mut lookup = position::Trace::new(u16::try_from(index)?);
+        if !self.resolve_position_animation(source, &mut lookup)? {
+            return Err(Unreconstructed("pending play clip").into());
+        }
+        Ok(f32::from(source.animation_frames(
+            lookup.file.context("play clip file absent")?,
+            lookup.binding.context("play clip metadata absent")?,
+        )?))
     }
 
     /// `803256c0` with initflag0.
@@ -245,27 +264,22 @@ impl Header {
         let Some(fps) = clip.frames_per_second else {
             return Ok(false);
         };
+        let mut fps = f32::from(fps);
+        let mut span = self.clip_span(source, clip.index)?;
+        // 80321f50: two selected clips blend their spans and frame rates.
         if clip.fraction != 0.0 {
-            return Err(Unreconstructed("two-clip rate blend").into());
-        }
-        let range = self
-            .clip_word(clip.index, 0x18)
-            .context("clip range unknown")?;
-        let declared = i32::from(range as u16 as i16) - i32::from((range >> 16) as u16 as i16);
-        let span = if declared > 0 {
-            declared as f32
-        } else {
-            let mut lookup = position::Trace::new(u16::try_from(clip.index)?);
-            if !self.resolve_position_animation(source, &mut lookup)? {
-                return Err(Unreconstructed("pending play clip").into());
+            let next = clip
+                .index
+                .checked_add(1)
+                .context("blended clip index overflow")?;
+            if let Some(next_fps) = clip.second_frames_per_second {
+                let next_span = self.clip_span(source, next)?;
+                span += clip.fraction * (next_span - span);
+                fps += clip.fraction * (f32::from(next_fps) - fps);
             }
-            f32::from(source.animation_frames(
-                lookup.file.context("play clip file absent")?,
-                lookup.binding.context("play clip metadata absent")?,
-            )?)
-        };
+        }
         let speed = f32::from_bits(self.word(0x2c).context("script speed unknown")?);
-        let rate = speed * (f32::from(fps) / inputs.rate.baseline as f32);
+        let rate = speed * (fps / inputs.rate.baseline as f32);
         let result = advance_phase(PhaseInputs {
             phase_bits: self.word(0x80).context("script phase unknown")?,
             script_duration_raw: source.duration()?,

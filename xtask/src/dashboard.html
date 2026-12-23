@@ -1873,7 +1873,7 @@
         const first=windows[0].game_session.active,
           late=windows[0].game_session.frame?.loader,
           posed=windows[0].game_session.frame?.player,
-          updated=posed && count(posed.updates) && posed.updates>0 && posed.pending===null && typeof posed.eye_height==="number" ? ` The player's first-person pose and eye producer ran in ${posed.updates.toLocaleString()} frames (latest eye height ${posed.eye_height.toFixed(2)}); the third-person pose and movement do not run.` : " Only the camera item pass runs in them.",
+          updated=posed && count(posed.updates) && posed.updates>0 && posed.pending===null && typeof posed.eye_height==="number" ? ` The player's first-person pose and eye producer ran in ${posed.updates.toLocaleString()} frames (latest eye height ${posed.eye_height.toFixed(2)}); the third-person pose does not run. Keyboard and mouse walk and turn the player; aiming and other actions are not bound.` : " Only the camera item pass runs in them.",
           lateSummary=late ? ` In-mission frames carried the loader to phase ${late.phase} after ${late.in_mission_updates.toLocaleString()} updates${late.mission_ready ? " (mission ready)" : ""}.${updated}` : "";
         const worldSamples=[...windows,reentry].map(window=>window.game_session.active.world_initialization),
           world=first.world_initialization;

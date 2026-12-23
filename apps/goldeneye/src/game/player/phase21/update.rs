@@ -6,8 +6,10 @@ use super::{super::Owned, camera::Camera, view::RenderView};
 use anyhow::{Context, Result, ensure};
 use ge_core::{
     animation::{
+        aim_rotation::{FIRST_PERSON_AIM_TAG, rotate_about_model_axis},
         frame::Precision,
         rotation::euler_order4_matrix,
+        skeleton::{LocalPose, Skeleton},
         transform::{self, ActorBoneCache},
     },
     camera::{
@@ -70,20 +72,66 @@ fn camera_bone(player: &Owned, world: &World, item: ItemId) -> Result<(CameraBon
     let Some(tag) = skin.skin_tag(primary.reference, CAMERA_TAG)? else {
         return Ok((CameraBone::TagUnresolved, None));
     };
-    let skeleton = runtime.skeleton();
-    let mut cache = ActorBoneCache::fresh(skeleton.bones().len(), 128)?;
-    let bone = cache.camera_bone(
-        skeleton,
-        usize::from(tag.bone_index),
-        &vec![Precision::ExactBranch; skeleton.bones().len()],
-        transform::Budget { parent_visits: 128 },
-    )?;
+    let aim = aim_angles(player)?;
+    let aimed;
+    let mut skeleton = runtime.skeleton();
+    if aim != [0.0; 2]
+        && let Some(aim_tag) = skin.skin_tag(primary.reference, FIRST_PERSON_AIM_TAG)?
+    {
+        aimed = aimed_skeleton(skeleton, usize::from(aim_tag.bone_index), aim)?;
+        skeleton = &aimed;
+    }
+    let bone = model_bone(skeleton, usize::from(tag.bone_index))?;
     Ok((
         CameraBone::Resolved {
             full_bits: bone.full_bits,
         },
         Some(tag.bone_index),
     ))
+}
+
+/// Player +0xc60 (yaw) and +0xc5c (pitch), the aim offsets `800f86b0` turns
+/// the first-person aim bone by.
+fn aim_angles(player: &Owned) -> Result<[f32; 2]> {
+    let angle = |offset| word(player.reset.word(offset), "player aim offset is unknown");
+    Ok([angle(0xc60)?, angle(0xc5c)?])
+}
+
+fn model_bone(skeleton: &Skeleton, index: usize) -> Result<transform::RequestedBone> {
+    let mut cache = ActorBoneCache::fresh(skeleton.bones().len(), 128)?;
+    cache.camera_bone(
+        skeleton,
+        index,
+        &vec![Precision::ExactBranch; skeleton.bones().len()],
+        transform::Budget { parent_visits: 128 },
+    )
+}
+
+/// A copy of the posed skeleton with the aim rotations, model +Y then +X,
+/// appended to the aim bone. The source mutates the committed locals before
+/// the eye read; the next pose evaluation overwrites them, so a copy keeps a
+/// latched pose from accumulating turns.
+fn aimed_skeleton(skeleton: &Skeleton, index: usize, [yaw, pitch]: [f32; 2]) -> Result<Skeleton> {
+    let model = model_bone(skeleton, index)?.full_bits;
+    let mut locals: Vec<LocalPose> = skeleton
+        .bones()
+        .iter()
+        .map(|bone| LocalPose {
+            translation_bits: bone.local_translation_bits(),
+            quaternion_bits: bone.local_quaternion_bits(),
+        })
+        .collect();
+    let local = locals.get_mut(index).context("aim bone is out of range")?;
+    for (axis, angle) in [([0.0, 1.0, 0.0], yaw), ([1.0, 0.0, 0.0], pitch)] {
+        if angle != 0.0 {
+            local.quaternion_bits =
+                rotate_about_model_axis(local.quaternion_bits, &model, axis, angle)?;
+        }
+    }
+    let mut aimed = skeleton.clone();
+    let count = locals.len();
+    aimed.commit_local_pose(&locals, None, count)?;
+    Ok(aimed)
 }
 
 /// Player +0x99c and +0xeb0..+0xecc with the initialized globals.

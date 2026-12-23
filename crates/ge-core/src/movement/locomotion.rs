@@ -1,6 +1,7 @@
-//! Input-to-locomotion animation parameters reconstructed from `8010c880`,
-//! `8010cec0`, `8010d2a0`, `801314b0` and `80132340`. Static SJBE52
-//! revision-zero evidence; this pure transition is not wired into the game.
+//! Input-to-locomotion rules reconstructed from `8010c880`, `8010cec0`,
+//! `8010d2a0`, `801314b0` and `80132340`. Static SJBE52 revision-zero
+//! evidence. The on-foot update `8010dbe0` clears the root-motion byte
+//! (+0x57c), so [`velocity`] is what the player commit moves by while walking.
 //!
 //! The source has two different bindings that must not be collapsed. The
 //! normalized move amount at player +0x99c is the FP slot-one script coordinate
@@ -20,6 +21,8 @@ const DIRECTION_HIGH_EXIT: f32 = f32::from_bits(0x3f54_7ae1);
 const DIRECTION_EPSILON: f32 = f32::from_bits(0x3a83_126f);
 const SPEED_EPSILON: f32 = f32::from_bits(0x3a83_126f);
 const LATERAL_EPSILON: f32 = f32::from_bits(0x3400_0000);
+/// `8010c290(..., 0)` second output: the reciprocal of the 7.5 look gain.
+const INVERSE_LOOK_GAIN: f32 = f32::from_bits(0x3e08_8889);
 const TURN_SCALE: f32 = f32::from_bits(0x3e4c_cccd);
 const LATERAL_SCALE: f32 = f32::from_bits(0x3ecc_cccd);
 
@@ -54,7 +57,7 @@ pub struct Context {
     pub speed_factor: f32,
     /// Player +0x97c.
     pub yaw_velocity: f32,
-    /// The X turn rate produced by the settings record in `8010cec0`.
+    /// The X turn rate of `8010cec0`: settings field 6 times 0.4125.
     pub turn_rate: f32,
     /// Player +0xe58: skip the ordinary [0, 0.5] move clamp.
     pub unclamped_move: bool,
@@ -125,23 +128,60 @@ pub const fn secondary_mode_for_aim(aiming: bool) -> u32 {
 /// through the locomotion animation parameters and physical-slot bindings.
 pub fn tick(state: State, intake: &Intake, context: Context) -> Result<Tick> {
     ensure!(
+        context.first_person_lateral_scale.is_finite(),
+        "unsupported nonfinite locomotion scale"
+    );
+    let approached = velocity(state.approached_magnitude, intake, context)?;
+    let (state, parameters) = parameters(
+        State {
+            approached_magnitude: approached.approached_magnitude,
+            ..state
+        },
+        approached.local_velocity,
+        context,
+    )?;
+    let (primary_mode, direction_latch) = select_primary_mode(
+        parameters.direction_coordinate,
+        state.direction_latch,
+        context.crouched,
+        context.crouched && context.aiming && context.crouch_aim_variant,
+    )?;
+    let (first_person, third_person) = bindings(
+        primary_mode,
+        context.secondary_mode,
+        parameters,
+        context.first_person_lateral_scale,
+    );
+    Ok(Tick {
+        state: State {
+            direction_latch,
+            ..state
+        },
+        parameters,
+        primary_mode,
+        first_person,
+        third_person,
+    })
+}
+
+/// The velocity `8010c880` writes at player +0x968 and the approached move
+/// magnitude it keeps at +0xc74.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Velocity {
+    pub approached_magnitude: f32,
+    pub local_velocity: [f32; 4],
+}
+
+/// The move half of `8010c880`. `approached_magnitude` is the previous +0xc74.
+pub fn velocity(approached_magnitude: f32, intake: &Intake, context: Context) -> Result<Velocity> {
+    ensure!(
         context.dt.is_finite() && context.dt >= 0.0,
         "unsupported locomotion dt"
     );
     ensure!(
-        context.speed_factor.is_finite()
-            && context.yaw_velocity.is_finite()
-            && context.turn_rate.is_finite()
-            && context.first_person_lateral_scale.is_finite(),
+        context.speed_factor.is_finite() && approached_magnitude.is_finite(),
         "unsupported nonfinite locomotion scale"
     );
-    ensure!(
-        state.approached_magnitude.is_finite()
-            && state.low_speed_turn.is_finite()
-            && state.direction_coordinate.is_finite(),
-        "unsupported nonfinite locomotion state"
-    );
-
     let polar = intake.movement_polar;
     ensure!(
         polar.angle.is_finite() && polar.magnitude.is_finite(),
@@ -152,13 +192,37 @@ pub fn tick(state: State, intake: &Intake, context: Context) -> Result<Tick> {
     } else {
         polar.magnitude.clamp(0.0, MOVE_MAX)
     };
-    let approached_magnitude = approach(state.approached_magnitude, target, context.dt);
+    let approached_magnitude = approach(approached_magnitude, target, context.dt);
     let angle = polar.angle - std::f32::consts::FRAC_PI_2;
     let (sine, cosine) = rotation::sin_cos(angle)?;
     let scaled = approached_magnitude * context.speed_factor;
-    let local_velocity = [cosine * scaled, 0.0, -sine * scaled, 0.0];
+    Ok(Velocity {
+        approached_magnitude,
+        local_velocity: [cosine * scaled, 0.0, -sine * scaled, 0.0],
+    })
+}
 
-    // `8010c290(..., 0)` returns the reciprocal of the same speed factor.
+/// `8010cec0`: the animation parameters for the current local velocity. It
+/// runs once in the player think stage and again in the handler update after
+/// the commit re-expressed the velocity. It overwrites +0xc74 with the
+/// normalized speed and keeps the direction latch for [`select_primary_mode`].
+pub fn parameters(
+    state: State,
+    local_velocity: [f32; 4],
+    context: Context,
+) -> Result<(State, Parameters)> {
+    ensure!(
+        context.speed_factor.is_finite()
+            && context.yaw_velocity.is_finite()
+            && context.turn_rate.is_finite()
+            && local_velocity.iter().all(|v| v.is_finite()),
+        "unsupported nonfinite locomotion scale"
+    );
+    ensure!(
+        state.low_speed_turn.is_finite() && state.direction_coordinate.is_finite(),
+        "unsupported nonfinite locomotion state"
+    );
+    // `8010c290(..., 0)` returns the reciprocal of the speed factor.
     let inverse_speed = reciprocal_or_zero(context.speed_factor);
     let normalized_x = local_velocity[0] * inverse_speed;
     let normalized_z = local_velocity[2] * inverse_speed;
@@ -171,7 +235,10 @@ pub fn tick(state: State, intake: &Intake, context: Context) -> Result<Tick> {
 
     let low_speed_target = f32::from(normalized_speed < HALF);
     let low_speed_turn = approach(state.low_speed_turn, low_speed_target, context.dt);
-    let turn = context.yaw_velocity * reciprocal_or_zero(context.turn_rate) * TURN_SCALE;
+    let turn = context.yaw_velocity
+        * reciprocal_or_zero(context.turn_rate)
+        * INVERSE_LOOK_GAIN
+        * TURN_SCALE;
     let turn_contribution = low_speed_turn * turn.abs();
     let speed_coordinate = (normalized_speed + turn_contribution).clamp(0.0, 1.0);
     let lateral_squared = (normalized_x * LATERAL_SCALE).powi(2) + normalized_z.powi(2);
@@ -197,37 +264,20 @@ pub fn tick(state: State, intake: &Intake, context: Context) -> Result<Tick> {
             && direction_coordinate.is_finite(),
         "locomotion parameter overflow"
     );
-
-    let (primary_mode, direction_latch) = select_primary_mode(
-        direction_coordinate,
-        state.direction_latch,
-        context.crouched,
-        context.crouched && context.aiming && context.crouch_aim_variant,
-    )?;
-    let parameters = Parameters {
-        local_velocity,
-        speed_coordinate,
-        lateral_coordinate,
-        direction_coordinate,
-    };
-    let (first_person, third_person) = bindings(
-        primary_mode,
-        context.secondary_mode,
-        parameters,
-        context.first_person_lateral_scale,
-    );
-    Ok(Tick {
-        state: State {
-            approached_magnitude,
+    Ok((
+        State {
+            approached_magnitude: normalized_speed,
             low_speed_turn,
             direction_coordinate,
-            direction_latch,
+            direction_latch: state.direction_latch,
         },
-        parameters,
-        primary_mode,
-        first_person,
-        third_person,
-    })
+        Parameters {
+            local_velocity,
+            speed_coordinate,
+            lateral_coordinate,
+            direction_coordinate,
+        },
+    ))
 }
 
 /// Direction hysteresis and stance mode selection from `8010d2a0`.

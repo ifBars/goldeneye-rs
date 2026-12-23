@@ -35,12 +35,29 @@ use ge_core::mission::{
 use providers::Provider;
 
 pub(in crate::game) struct MovementFacts {
-    pub root_motion_enabled: bool,
+    /// Player +0x704, the on-foot state machine.
+    pub state_704: u32,
+    /// Player +0x708; bit 7 keeps the pointer mode override off.
+    pub word_708: u32,
+    /// Player +0x70c, the standing or walking action.
+    pub primary_mode: u32,
+    /// Byte +0xe59: the stumble state that changes speed and posture.
+    pub stumbling: bool,
     pub crouched: bool,
     pub aiming: bool,
     pub crouch_aim_variant: bool,
     pub first_person_lateral_scale: f32,
     pub secondary_mode: u32,
+    /// Byte +0xd25 or +0xd53: the turn update skips both rates.
+    pub turn_blocked: bool,
+    /// Byte +0xf58.
+    pub look_lock: bool,
+    /// Byte +0x5e4, read by virtual +0x144 in pointer modes 1 and 2.
+    pub attached_view: Option<bool>,
+    /// `8010c290` multipliers from bytes +0x5ee and +0x5ed.
+    pub speed_scale: f32,
+    /// Player +0x748 and +0x74c as the reset stored them.
+    pub turn_ramp: ge_core::input::TurnRamp,
     /// `800f12d0` scans the retained first user's +0x3c camera item.
     pub manager_item_listed: bool,
     /// Every actor in the retained world list, including the player itself.
@@ -51,8 +68,24 @@ pub(in crate::game) struct MovementFacts {
     pub actor_contact_items: usize,
 }
 
+impl MovementFacts {
+    /// `8010c290(..., 1)` for the reached single-player branch.
+    pub fn speed_factor(&self) -> f32 {
+        use super::live_movement::{AIM_SPEED, CROUCH_AIM_SPEED, CROUCH_SPEED, STAND_SPEED};
+        let base = match (self.crouched, self.aiming) {
+            (false, false) => STAND_SPEED,
+            (false, true) => AIM_SPEED,
+            (true, false) => CROUCH_SPEED,
+            (true, true) => CROUCH_AIM_SPEED,
+        };
+        base * self.speed_scale
+    }
+}
+
 pub(in crate::game) struct MovementOwners<'a> {
     pub item: &'a mut ge_core::mission::player::item::Item,
+    /// Only the per-frame words are written through this borrow.
+    pub reset: &'a mut PendingReset,
     pub physics: &'a ge_core::mission::player::physics::Owner,
     pub facts: MovementFacts,
 }
@@ -144,36 +177,55 @@ impl Owned {
                 .checked_add(1)
                 .context("live actor contact item count overflow")?;
         }
-        let facts = MovementFacts {
-            root_motion_enabled: self
+        let reset_byte = |offset: u16| -> Result<bool> {
+            Ok(self
+                .reset
+                .byte(offset)
+                .with_context(|| format!("player byte {offset:#x} is unknown"))?
+                != 0)
+        };
+        let reset_word = |offset: u16| {
+            self.reset
+                .word(offset)
+                .with_context(|| format!("player word {offset:#x} is unknown"))
+        };
+        let base_word = |offset: u16| {
+            self.base
+                .word(offset)
+                .with_context(|| format!("player word {offset:#x} is unknown"))
+        };
+        let base_flag = |offset: u16| -> Result<bool> {
+            Ok(self
                 .base
-                .byte(0x57c)
-                .ok_or_else(|| anyhow::anyhow!("player root-motion byte is unknown"))?
-                != 0,
-            crouched: self
-                .reset
-                .byte(0xc54)
-                .context("player crouch byte is unknown")?
-                != 0,
-            aiming: self
-                .reset
-                .byte(0xd00)
-                .context("player aim byte is unknown")?
-                != 0,
-            crouch_aim_variant: self
-                .reset
-                .byte(0xd01)
-                .context("player crouch-aim byte is unknown")?
-                != 0,
-            first_person_lateral_scale: f32::from_bits(
-                self.reset
-                    .word(0xec4)
-                    .context("player first-person lateral scale is unknown")?,
-            ),
-            secondary_mode: self
-                .reset
-                .word(0x710)
-                .context("player secondary animation mode is unknown")?,
+                .byte(offset)
+                .with_context(|| format!("player byte {offset:#x} is unknown"))?
+                != 0)
+        };
+        let mut speed_scale = 1.0f32;
+        if base_flag(0x5ee)? {
+            speed_scale *= 1.15;
+        }
+        if base_flag(0x5ed)? {
+            speed_scale *= 0.8;
+        }
+        let facts = MovementFacts {
+            state_704: base_word(0x704)?,
+            word_708: base_word(0x708)?,
+            primary_mode: reset_word(0x70c)?,
+            stumbling: reset_byte(0xe59)?,
+            crouched: reset_byte(0xc54)?,
+            aiming: reset_byte(0xd00)?,
+            crouch_aim_variant: reset_byte(0xd01)?,
+            first_person_lateral_scale: f32::from_bits(reset_word(0xec4)?),
+            secondary_mode: reset_word(0x710)?,
+            turn_blocked: reset_byte(0xd25)? || reset_byte(0xd53)?,
+            look_lock: reset_byte(0xf58)?,
+            attached_view: self.base.byte(0x5e4).map(|byte| byte != 0),
+            speed_scale,
+            turn_ramp: ge_core::input::TurnRamp {
+                remaining: f32::from_bits(base_word(0x748)?),
+                duration: f32::from_bits(base_word(0x74c)?),
+            },
             manager_item_listed,
             retained_actor_items,
             other_physics_actor_items,
@@ -190,6 +242,7 @@ impl Owned {
         );
         Ok(Some(MovementOwners {
             item,
+            reset: &mut self.reset,
             physics,
             facts,
         }))

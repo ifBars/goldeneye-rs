@@ -65,6 +65,12 @@ bounds, which include distant instances and the unresolved large black batch.
 The StartPoint-derived view remains host-only inspection state: it does not set
 session camera readiness or replace any phase-21 camera producer.
 
+Two hidden probes drive movement. `play --dev-gameplay-input FRAME:down:KeyW`
+(also `up` and `cursor:X,Y` in window fractions, repeatable) feeds authored
+events through the window's keyboard and mouse mapper, counted in presented
+gameplay frames. `play --dev-movement-stick X Y` replaces the translated sample
+with one stick pair. Both require `--frames`, `--mute` and `--hidden`.
+
 ## Producers and creation
 
 These pure rules exist with synthetic tests. The native path runs

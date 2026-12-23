@@ -309,6 +309,7 @@ impl Controller {
         requested_at: Instant,
         input: ge_core::input::RemoteStatus,
         movement_probe: Option<[f32; 2]>,
+        aim_mode: u8,
     ) -> Result<bool> {
         if self.frame.in_flight
             || !self.snapshot.as_ref().is_some_and(|snapshot| {
@@ -327,6 +328,7 @@ impl Controller {
             requested_at,
             input,
             movement_probe,
+            aim_mode,
         }) {
             Ok(()) => {
                 self.frame.requested();

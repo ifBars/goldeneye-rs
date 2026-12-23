@@ -25,6 +25,8 @@ pub(super) struct Request {
     pub requested_at: Instant,
     pub input: RemoteStatus,
     pub movement_probe: Option<[f32; 2]>,
+    /// The aim option value the pointer turn settings use.
+    pub aim_mode: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]

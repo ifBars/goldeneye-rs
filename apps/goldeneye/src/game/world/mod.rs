@@ -47,6 +47,7 @@ impl OwnedWorld {
         movement: &mut super::live_movement::LiveMovement,
         input: ge_core::input::RemoteStatus,
         probe: Option<[f32; 2]>,
+        aim_mode: u8,
         elapsed: std::time::Duration,
     ) -> Result<()> {
         let Some(id) = self.player else {
@@ -60,7 +61,7 @@ impl OwnedWorld {
             let Some(owners) = player.movement_owners(&mut actors.world)? else {
                 return Ok(());
             };
-            movement.step(context, owners, input, probe, elapsed)
+            movement.step(context, owners, input, probe, aim_mode, elapsed)
         })?;
         Ok(())
     }
@@ -285,10 +286,25 @@ impl OwnedWorld {
         self.camera
     }
 
+    /// The player's seconds-stage component tick (`80129ed0`), which the
+    /// source runs before the locomotion commit.
+    pub fn player_animation_stage(&mut self, step: &StepGlobals) -> Result<()> {
+        let Some(id) = self.player else {
+            return Ok(());
+        };
+        self._world_hooks.with_player_actors(|actors| {
+            actors
+                .players
+                .get_mut(&id)
+                .context("animation player owner is absent")?
+                .animation_stage(step)
+        })
+    }
+
     /// The reconstructed part of the world's item handler passes: the player
     /// item's update, then each user's camera update, which the source runs
     /// after every other handler.
-    pub fn item_handler_passes(&mut self, step: &StepGlobals) -> Result<()> {
+    pub fn item_handler_passes(&mut self) -> Result<()> {
         let Some(id) = self.player else {
             return Ok(());
         };
@@ -298,7 +314,7 @@ impl OwnedWorld {
                 .players
                 .get_mut(&id)
                 .context("frame player owner is absent")?;
-            player.item_update(&mut actors.world, step)?;
+            player.item_update(&mut actors.world)?;
             player.camera_pass(&mut actors.world, rng)?;
             Ok(player.committed_view())
         })?;

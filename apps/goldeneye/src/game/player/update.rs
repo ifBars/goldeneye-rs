@@ -1,10 +1,12 @@
-//! The player item's part of one ordinary item pass (`XItem::v30`,
-//! `0x80280300`): the handler update `0x801312c0` -> `0x801314b0`, then the
-//! item's component updates (`0x80302a90` -> animator virtual +18).
+//! The player's two animation entry points around the movement commit.
 //!
-//! Only the first-person animator and the eye producer are reconstructed here.
-//! `Owned::item_update` is the one entry point; movement joins the handler
-//! update at its start, before the pose and eye read the item's position.
+//! `animation_stage` is the seconds stage's component tick (`0x80129ed0` ->
+//! `0x80302a90` -> animator virtual +18). It runs before the commit and marks
+//! the item (flag 0x400), so the world item pass does not tick it again.
+//! `item_update` is the handler update `0x801312c0` -> `0x801314b0`, which
+//! poses the skeleton and reruns the eye after movement and physics.
+//!
+//! Only the first-person animator and the eye producer are reconstructed.
 use super::{Owned, phase21::update::read_eye};
 use anyhow::{Context, Result};
 use ge_core::{
@@ -54,28 +56,37 @@ fn reached(result: Result<()>) -> Result<Option<&'static str>> {
 }
 
 impl Owned {
-    /// One ordinary item pass over the published player, after phase 21
-    /// scheduled its camera.
-    pub fn item_update(&mut self, world: &mut World, step: &StepGlobals) -> Result<()> {
+    fn animated_receiver(&self) -> Option<Identity> {
         if !self.phase21.as_ref().is_some_and(|p| p.scheduled()) {
-            return Ok(());
+            return None;
         }
-        let Some(receiver) = self
-            .components
+        self.components
             .preparation
             .first_person()
             .map(|fp| fp.animator().identity())
-        else {
+    }
+
+    /// The handler update of one ordinary item pass, after phase 21 scheduled
+    /// the camera.
+    pub fn item_update(&mut self, world: &mut World) -> Result<()> {
+        let Some(receiver) = self.animated_receiver() else {
             return Ok(());
         };
         self.handler_update(receiver, world)?;
-        self.component_update(receiver, step)?;
         self.progress.updates = self
             .progress
             .updates
             .checked_add(1)
             .context("player update count overflow")?;
         Ok(())
+    }
+
+    /// The first-person animator's clocks and trailing evaluation.
+    pub fn animation_stage(&mut self, step: &StepGlobals) -> Result<()> {
+        match self.animated_receiver() {
+            Some(receiver) => self.component_update(receiver, step),
+            None => Ok(()),
+        }
     }
 
     fn word(&self, at: u16) -> Result<u32> {

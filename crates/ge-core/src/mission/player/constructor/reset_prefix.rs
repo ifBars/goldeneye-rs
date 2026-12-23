@@ -84,6 +84,25 @@ impl PendingReset {
             self.bytes.insert(offset + delta as u16, byte);
         }
     }
+    /// Words the in-mission think stage and handler update rewrite every
+    /// frame: the animation parameters (+0x99c..+0x9a4), aim offsets
+    /// (+0xc5c, +0xc60), pitch (+0xc64), view bob phase and gain scale
+    /// (+0xebc, +0xec0).
+    pub const LIVE_WORDS: [u16; 8] = [0x99c, 0x9a0, 0x9a4, 0xc5c, 0xc60, 0xc64, 0xebc, 0xec0];
+
+    pub fn store_live_word(&mut self, offset: u16, word: u32) -> Result<()> {
+        ensure!(
+            self.stage == Stage::Complete,
+            "live player words need the completed reset"
+        );
+        ensure!(
+            Self::LIVE_WORDS.contains(&offset),
+            "not a per-frame player word"
+        );
+        self.word_store(offset, word);
+        Ok(())
+    }
+
     pub fn player(&self) -> PlayerId {
         self.player
     }

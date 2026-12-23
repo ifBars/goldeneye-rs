@@ -66,6 +66,8 @@ pub struct GameSession {
     pub developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     pub developer_startpoint_camera: bool,
     pub movement_probe: Option<[f32; 2]>,
+    pub aim_mode: u8,
+    pub gameplay_input: crate::gameplay_input::script::Script,
     pub menu: Session,
     pub game: crate::game::Controller,
 }
@@ -100,6 +102,8 @@ pub fn run(
         developer_camera: session.developer_camera,
         developer_startpoint_camera: session.developer_startpoint_camera,
         movement_probe: session.movement_probe,
+        aim_mode: session.aim_mode,
+        gameplay_input: session.gameplay_input,
         keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse::new(
             crate::gameplay_input::bindings::Bindings::default().keyboard,
         ),
@@ -477,6 +481,8 @@ struct App<'a> {
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     developer_startpoint_camera: bool,
     movement_probe: Option<[f32; 2]>,
+    aim_mode: u8,
+    gameplay_input: crate::gameplay_input::script::Script,
     keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse,
     last_tick: Instant,
     size: [u32; 2],
@@ -557,8 +563,19 @@ impl App<'_> {
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
+        if !self.gameplay_input.is_empty()
+            && let Some(state) = self.native.as_ref()
+            && state.gameplay_frames_presented > 0
+        {
+            self.gameplay_input.apply(
+                state.gameplay_frames_presented,
+                [state.config.width, state.config.height],
+                &mut self.keyboard_mouse,
+            );
+        }
         let input = self.keyboard_mouse.sample();
-        self.game.request_frame(now, input, self.movement_probe)?;
+        self.game
+            .request_frame(now, input, self.movement_probe, self.aim_mode)?;
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted

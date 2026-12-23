@@ -2361,17 +2361,78 @@ pub(super) fn run(disc: &str, preferences: &str, folder: &Path) -> Result<Value>
                 .is_some_and(|word| word & 3 == 3)
             && (lane(before, 1)? - lane(after, 1)?).abs() <= 0.001
             && lane(last_step, 0)?.hypot(lane(last_step, 2)?) <= 0.001
-            && movement_evidence["pending"]
-                == json!(["posed_player_root_motion_801314b0_80306d70"]),
+            && movement_evidence["pending"] == json!(WALKING_PENDING),
         "hidden authored stick did not settle on the Tutorial floor and stop at the wall"
     );
+    let walk = walk_probe(disc, preferences, folder)?;
     Ok(json!({
         "difficulty_page": difficulty_page, "difficulty_probes": difficulties,
         "cancel_reentry": cancel_reentry, "returned_menu": returned_menu,
         "movement_probe": movement,
+        "walk_probe": walk,
         "reference_compared": false,
-        "scope": "Eight hidden native shared-handler probes present the tutorial difficulty page before allocating a session, load each source difficulty into one retained CPU session, suppress repeat confirmation, cancel/reenter Agent, return to the menu and inject one authored movement stick. One unmuted case verifies suspended primary menu music and zero reported device errors. The bounded movement probe resolves the retained capsule against static Tutorial geometry, stays on the floor and stops after a sustained push into a wall. Posed root motion remains pending. Captures and counters do not establish OS controls, speaker output, native provider timing or original visual/runtime parity."
+        "scope": "Nine hidden native shared-handler probes present the tutorial difficulty page before allocating a session, load each source difficulty into one retained CPU session, suppress repeat confirmation, cancel/reenter Agent, return to the menu, inject one authored movement stick and feed authored keyboard and cursor events through the window input mapper. One unmuted case verifies suspended primary menu music and zero reported device errors. The bounded movement probe resolves the retained capsule against static Tutorial geometry, stays on the floor and stops after a sustained push into a wall. The walk probe turns with the cursor, pitches, and walks with W. Player actions, the walking action change and the third-person pose remain unbound. Captures and counters do not establish OS controls, speaker output, native provider timing or original visual/runtime parity."
     }))
+}
+
+/// Movement dependencies still unbound once a walking direction is reached.
+const WALKING_PENDING: [&str; 4] = [
+    "player_actions_8010a260",
+    "third_person_pose_80132340",
+    "aim_bone_offsets_80138ef0_8013ce30",
+    "primary_mode_change_80132e00",
+];
+
+/// Authored window events on the ordinary input path: hold the cursor right
+/// of and above the centre, recentre it, then hold W.
+fn walk_probe(disc: &str, preferences: &str, folder: &Path) -> Result<Value> {
+    let walk = super::probe_extra(
+        disc,
+        preferences,
+        folder,
+        "new-game-walk",
+        "confirm,down,confirm,confirm",
+        super::ProbeOptions {
+            muted: true,
+            frames: 480,
+            extra: &[
+                "--dev-gameplay-input",
+                "1:cursor:0.9,0.2",
+                "--dev-gameplay-input",
+                "90:cursor:0.5,0.5",
+                "--dev-gameplay-input",
+                "100:down:KeyW",
+            ],
+        },
+    )?;
+    validate_frames(
+        &walk,
+        Check::Loaded {
+            difficulty: 1,
+            reentry: false,
+        },
+        480,
+    )?;
+    let frame = &walk["window"]["game_session"]["frame"];
+    let evidence = &frame["movement"];
+    let number = |value: &Value| value.as_f64().context("walk probe value is absent");
+    let commits = number(&evidence["movement_commits"])?;
+    let travelled = (number(&evidence["after"][0])? - number(&evidence["before"][0])?)
+        .hypot(number(&evidence["after"][2])? - number(&evidence["before"][2])?);
+    ensure!(
+        commits > 0.0
+            && evidence["probe_commits"] == 0
+            && number(&evidence["pointer_frames"])? > 0.0
+            && number(&evidence["turn_frames"])? > 0.0
+            && number(&evidence["yaw"])? - number(&evidence["yaw_before"])? > 0.1
+            && number(&evidence["pitch"])? < -0.01
+            && travelled > 1.0
+            && number(&evidence["grounded_frames"])? == commits
+            && evidence["pending"] == json!(WALKING_PENDING)
+            && frame["player"]["pending"].is_null(),
+        "authored keyboard and cursor input did not turn, pitch and walk the player"
+    );
+    Ok(walk)
 }
 
 /// The Tutorial's late phases: the two in-mission updates phases 22 and 23

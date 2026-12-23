@@ -73,7 +73,7 @@ struct LoadedMission {
     world: OwnedWorld,
     render_world: Option<presentation::World>,
     movement: super::live_movement::LiveMovement,
-    frame_input: Option<(ge_core::input::RemoteStatus, Option<[f32; 2]>)>,
+    frame_input: Option<(ge_core::input::RemoteStatus, Option<[f32; 2]>, u8)>,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -101,21 +101,25 @@ impl Retained for LoadedMission {
         self.world.camera_snapshot()
     }
     fn begin_frame(&mut self, request: frame::Request) {
-        self.frame_input = Some((request.input, request.movement_probe));
+        self.frame_input = Some((request.input, request.movement_probe, request.aim_mode));
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
-        let (sample, probe) = self
+        let (sample, probe, aim_mode) = self
             .frame_input
             .context("mission frame input was not captured")?;
+        // Source order: the component tick (v19c) precedes the commit, then
+        // physics, then the handler update poses the skeleton.
+        self.world.player_animation_stage(&input.step)?;
         self.world.movement_pass(
             &self.context,
             &mut self.movement,
             sample,
             probe,
+            aim_mode,
             Duration::from_secs_f32(input.step.seconds_step),
         )?;
         // Movement runs first so the pose and eye read the moved player item.
-        self.world.item_handler_passes(&input.step)
+        self.world.item_handler_passes()
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
