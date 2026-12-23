@@ -38,6 +38,9 @@ const CONTROLLER_FIELDS: &[&str] = &[
     "retired_workers",
     "retired_worker_failures",
     "active",
+    "frame",
+    "render_world_available",
+    "camera_snapshot_available",
     "provider",
     "native_provider_timing_verified",
     "scope",
@@ -52,6 +55,7 @@ const SNAPSHOT_FIELDS: &[&str] = &[
     "resources_retained",
     "map_instances",
     "source_start_points",
+    "static_render_scenes",
     "world_registered",
     "player_created",
     "camera_ready",
@@ -2358,7 +2362,9 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
         probe["reference_compared"] == false
             && window["hidden"] == true
             && window["frames_presented"] == 120
-            && window["scene_uploads"] == 1
+            && window["gameplay_scene_uploads"]
+                .as_u64()
+                .is_some_and(|world| world <= 1 && window["scene_uploads"] == 1 + world)
             && window["game_session_shutdown_complete"] == true,
         "game session presentation or shutdown did not complete"
     );
@@ -2374,6 +2380,15 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
     ] {
         count(game, field)?;
     }
+    // No worker owns a gameplay camera yet, so nothing may present the world.
+    ensure!(
+        game["camera_snapshot_available"] == false
+            && game["render_world_available"].is_boolean()
+            && game["frame"].is_object()
+            && window["gameplay_frames_presented"] == 0
+            && window["developer_render_probe_frames"] == 0,
+        "game session presented a gameplay world without a camera"
+    );
     ensure!(
         game["provider"] == "host_local_semantic"
             && game["native_provider_timing_verified"] == false
@@ -2679,12 +2694,13 @@ mod tests {
         let snapshot = active.then(|| json!({
             "stage":"awaiting_world","difficulty":difficulty,"level_hash":0x0181016b,"start_point_id":1,
             "session_active":true,"local_users":1,"resources_retained":3,"map_instances":2,"source_start_points":2,
-            "world_registered":false,"player_created":false,"camera_ready":false,"mode":3,"backend":2,
+            "static_render_scenes":0,"world_registered":false,"player_created":false,"camera_ready":false,"mode":3,"backend":2,
             "manager_ready_flags_raw":0,"user_ready_flags_raw":0,"source_create_counter":7,
             "created_session_selected":true,"failure":null,"world_initialization":world_fixture(),
         }));
         json!({"reference_compared":false,"window":{
             "hidden":true,"frames_presented":120,"scene_uploads":1,"game_session_shutdown_complete":true,
+            "gameplay_scene_uploads":0,"gameplay_frames_presented":0,"developer_render_probe_frames":0,
             "menu":{"screen":if matches!(check,Check::ReturnedMenu){"main_menu"}else{"new_game_difficulty"},
                 "selected":difficulty,"has_save":false,"settings":settings,
                 "parents":if matches!(check,Check::ReturnedMenu){json!([])}else{json!([["main_menu",0]])}},
@@ -2693,6 +2709,7 @@ mod tests {
                 "audio":unmuted.then(||json!({"primary_gain":0.0,"device_errors":0})),"menu_audio":null},
             "game_session":{"requested":requested,"loaded":loaded,"cancelled":cancelled,"failed":0,
                 "retired_workers":0,"retired_worker_failures":0,"active":snapshot,
+                "frame":{},"render_world_available":false,"camera_snapshot_available":false,
                 "provider":"host_local_semantic","native_provider_timing_verified":false,"scope":"Authored host fixture"},
         }})
     }

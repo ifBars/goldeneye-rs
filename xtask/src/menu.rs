@@ -217,7 +217,11 @@ fn validate_presentation(window: &Value, png: &[u8], frames: u64, resized: bool)
                 .as_u64()
                 .is_some_and(|n| n >= frames)
             && (!resized || window["resize_count"].as_u64().is_some_and(|n| n >= 1))
-            && window["scene_uploads"] == 1,
+            // The retained static world may be uploaded ahead of its camera;
+            // count it apart from the single frontend scene.
+            && window["gameplay_scene_uploads"]
+                .as_u64()
+                .is_some_and(|world| world <= 1 && window["scene_uploads"] == 1 + world),
         "menu native presentation/resize/upload checks failed"
     );
     ensure!(
@@ -585,7 +589,7 @@ fn validate_menu_audio(playback: &Value) -> Result<()> {
 mod tests {
     use super::*;
     fn window() -> Value {
-        json!({"hidden":true,"frames_presented":3,"resize_count":1,"scene_uploads":1,
+        json!({"hidden":true,"frames_presented":3,"resize_count":1,"scene_uploads":1,"gameplay_scene_uploads":0,
             "menu":{"screen":"main_menu","selected":0,"has_save":false},"textures":17,
             "playback":{"stage":"main_menu","muted":true},
             "adapter":"Authored adapter","backend":"Authored backend","surface_format":"Rgba8Unorm",
