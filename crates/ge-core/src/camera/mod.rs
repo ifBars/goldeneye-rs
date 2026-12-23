@@ -46,8 +46,8 @@ pub use sources::{
 pub use trig::{fast_cos, fast_sin, fast_sincos, wrap_angle};
 pub use vector::Vec3;
 pub use view::{
-    CameraView, ProjectionInputs, build_view_up, column_major_view_projection, sdk_cotangent,
-    sdk_fov_degrees,
+    CameraView, ProjectionInputs, ViewConfig, build_view_up, column_major_view_projection,
+    configure_view, sdk_cotangent, sdk_fov_degrees,
 };
 
 use std::fmt;

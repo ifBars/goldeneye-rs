@@ -2,6 +2,7 @@ use anyhow::{Context, Result, ensure};
 
 use super::common_shape::{ShapeOutcome, ShapeRequest};
 use super::types::*;
+use crate::mission::player::identity::ItemId;
 use crate::mission::spawn::{self, CatalogEntry, SourceSpawnPlan};
 
 pub struct Registry {
@@ -234,6 +235,7 @@ impl Registry {
             parent: None,
             children: Vec::new(),
             animator: AnimatorState::NotRequired,
+            attached_item: None,
         });
         self.scratch.push(id);
         let derived = self
@@ -544,6 +546,28 @@ impl Registry {
                 .map(|index| self.catalog[index]),
             pose: plan.pose(),
         })
+    }
+
+    fn start_point_mut(&mut self, id: TriggerId) -> Result<&mut Trigger> {
+        let object = self
+            .objects
+            .get_mut(usize::try_from(id.get() - 1)?)
+            .context("trigger identity is not owned by this registry")?;
+        ensure!(
+            object.descriptor.is_start_point(),
+            "phase21 attach needs a StartPoint trigger"
+        );
+        Ok(object)
+    }
+    /// Phase 21: StartPoint +0x0c = the user's item.
+    pub fn attach_start_point_item(&mut self, id: TriggerId, item: ItemId) -> Result<()> {
+        self.start_point_mut(id)?.attached_item = Some(item);
+        Ok(())
+    }
+    /// 0x8003f1a0 store to StartPoint +0x9c (numeric 1).
+    pub fn store_start_point_numeric1(&mut self, id: TriggerId, value: u32) -> Result<()> {
+        self.start_point_mut(id)?.runtime_numeric[1] = value;
+        Ok(())
     }
 
     pub fn trigger(&self, id: TriggerId) -> Result<&Trigger> {

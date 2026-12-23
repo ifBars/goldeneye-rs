@@ -19,6 +19,9 @@ use anyhow::{Result, bail, ensure};
 use super::publication::{Phase21Poll, UserCompletion, binds_player, poll_phase21};
 pub use crate::mission::player::constructor::initializer_tail::Step;
 
+pub mod snapshot;
+pub mod startpoint;
+
 /// Resource/state word that skips phase-21 binding (frontend world).
 pub const SKIP_RESOURCE_WORD: u32 = 0x0108_0004;
 /// 0x80020510 horizontal match limit (0.015).

@@ -130,6 +130,18 @@ impl Owner {
         ensure!(slot < 8, "creation member slot outside source table");
         Ok(())
     }
+    /// Loader phase 21: player +0x574 = the user's +0x88 controller channel.
+    pub fn link_input_channel(&mut self, channel: u32) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        self.w(0x574, channel);
+        Ok(())
+    }
+    /// StartPoint virtual 0x8003f1a0: player byte +0x1030.
+    pub fn store_start_point_byte(&mut self, value: u8) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        self.b(0x1030, value);
+        Ok(())
+    }
     pub(crate) fn completion_interface_kind(&self) -> Option<u32> {
         (self.bindings.get(&0x4e8) == Some(&Binding::EmbeddedInterface))
             .then(|| self.word(0x4ec))

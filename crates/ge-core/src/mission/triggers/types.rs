@@ -494,6 +494,8 @@ pub struct Trigger {
     pub(super) parent: Option<TriggerId>,
     pub(super) children: Vec<TriggerId>,
     pub(super) animator: AnimatorState,
+    /// +0x0c: the item linked to this trigger.
+    pub(super) attached_item: Option<crate::mission::player::identity::ItemId>,
 }
 
 impl Trigger {
@@ -604,6 +606,9 @@ impl Trigger {
     }
     pub fn animator(&self) -> AnimatorState {
         self.animator
+    }
+    pub fn attached_item(&self) -> Option<crate::mission::player::identity::ItemId> {
+        self.attached_item
     }
 }
 

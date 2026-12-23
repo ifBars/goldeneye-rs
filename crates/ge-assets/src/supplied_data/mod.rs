@@ -2,11 +2,13 @@
 //! streamed for identity checks; only its checked data section is retained.
 //! Original instructions are never exposed, retained or executed by this adapter.
 mod bone_tags;
+mod control_presets;
 mod data;
 mod initializer_table;
 pub(crate) mod loader;
 use anyhow::Result;
 pub use bone_tags::{BONE_TAG_COUNT, BoneTagTable};
+pub use control_presets::{CONTROL_PRESET_WORDS, CONTROL_PRESETS};
 pub(crate) use data::{Data, field};
 pub use initializer_table::{INITIALIZER_KEYS, INITIALIZER_SELECTIONS, InitializerTable};
 pub(crate) use loader::load;

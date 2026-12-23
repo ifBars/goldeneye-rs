@@ -1,6 +1,7 @@
 //! Source-written EXItem fields needed by the initial player owner operation.
 //! This is sparse typed state, not a zeroed native object image.
 use super::identity::{ComponentId, ItemId, PhysicsId, PlayerId, WorldId};
+use crate::mission::triggers::TriggerId;
 use anyhow::{Result, ensure};
 mod initializer;
 mod pose;
@@ -86,6 +87,8 @@ pub struct Item {
     rotation_mode_93: Option<u8>,
     handler: Option<PlayerId>,
     physics: Option<PhysicsId>,
+    /// +0x15c.
+    start_point: Option<TriggerId>,
     position: [u32; 4],
     rotation: [u32; 4],
     scale: [u32; 4],
@@ -123,6 +126,7 @@ impl Item {
             rotation_mode_93: None,
             handler: None,
             physics: None,
+            start_point: None,
             position: [0; 4],
             rotation: [0; 4],
             scale: [0x3f80_0000; 4],
@@ -175,6 +179,13 @@ impl Item {
     }
     pub fn handler(&self) -> Option<PlayerId> {
         self.handler
+    }
+    pub fn start_point(&self) -> Option<TriggerId> {
+        self.start_point
+    }
+    /// 0x80302910: item +0x15c = the StartPoint.
+    pub fn attach_start_point(&mut self, trigger: TriggerId) {
+        self.start_point = Some(trigger);
     }
     pub fn physics(&self) -> Option<PhysicsId> {
         self.physics

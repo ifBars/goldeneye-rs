@@ -401,3 +401,15 @@ fn frame_runs_in_source_order_and_keeps_unknowns_explicit() {
     );
     assert_eq!(no_source, Err(CameraUnresolved::MissingRenderCamera));
 }
+
+#[test]
+fn view_configuration_scales_half_the_height_by_the_half_angle() {
+    let view = super::configure_view([0.0, 0.0, 640.0, 400.0], std::f32::consts::FRAC_PI_2);
+    assert_eq!(view.rect, [0.0, 0.0, 640.0, 400.0]);
+    assert!((view.focal - 200.0).abs() < 1.0e-3);
+    // A zero tangent leaves the focal length zero instead of infinite.
+    assert_eq!(
+        super::configure_view([0.0, 0.0, 1.0, 400.0], 0.0).focal,
+        0.0
+    );
+}

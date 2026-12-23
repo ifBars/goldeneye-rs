@@ -63,6 +63,28 @@ impl ProjectionInputs {
     }
 }
 
+/// The view record 0x802cbbf0 writes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewConfig {
+    /// +0x00..+0x0c: x, y, width, height.
+    pub rect: [f32; 4],
+    /// +0x10: half the height over the tangent of half the angle.
+    pub focal: f32,
+    /// +0x14: vertical field of view in radians.
+    pub fov_radians: f32,
+}
+
+/// 0x802cbbf0. The tangent is evaluated by the host math library.
+pub fn configure_view(rect: [f32; 4], fov_radians: f32) -> ViewConfig {
+    let tangent = f64::from(0.5 * fov_radians).tan() as f32;
+    let reciprocal = if tangent == 0.0 { 0.0 } else { 1.0 / tangent };
+    ViewConfig {
+        rect,
+        focal: 0.5 * rect[3] * reciprocal,
+        fov_radians,
+    }
+}
+
 const DEGREES_TO_RADIANS: f32 = f32::from_bits(0x3c8e_fa35);
 
 /// Degrees passed to the SDK perspective: the render camera degrees are
