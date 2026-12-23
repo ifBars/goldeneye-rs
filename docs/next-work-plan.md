@@ -161,8 +161,9 @@ block play:
    `802db040` and transforms follow.
 2. The fractional frame decoder `8029ca30` is reconstructed. Bind the blend
    coordinate and mode hash (`player+0x710`) so root motion gives walk speed.
-3. The trigger runtime, handlers and scripts are connected. Decode `Range27`
-   (`800c8090`, `800c81c0`, `800c7fb0`), which halts a real Tutorial tree pass.
+3. The trigger runtime, handlers and scripts are connected, including `Range27`,
+   the Actor12 tail and the checkpoint message. Pickup spawn and take
+   (`800c7d20`, `800c8270`) and the other host operations are still needed.
 4. Action identities (fire, aim, crouch, reload, use, switch, melee, pause), the
    yaw-rate helper and the Wii Remote pointer filter (`801c9a90`).
 5. Gameplay HUD: reticle, ammo and health from the HUD constructor (`8018b8d0`).
