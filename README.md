@@ -32,10 +32,10 @@ It does **not** run the original executable, and it is not an emulator or a port
 of the N64 game.
 
 > [!IMPORTANT]
-> **Not playable yet.** The current build runs the startup sequence, menus,
-> settings and Extras. **New Game** loads the Tutorial and shows it from the
-> player's eyes, but you can't walk or look around yet. Combat is not
-> available.
+> **Early prototype, not a playable game yet.** The current build runs the
+> startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
+> where you can walk and look around with keyboard and mouse. There is no
+> combat, no visible weapon or characters, no HUD and no objectives.
 
 ## Status
 
@@ -55,8 +55,9 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Startup and title screen | ✅ **Working**: startup screens, logo movies, title animation |
 | Main menu | ✅ **Working**: navigation and menu audio |
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
-| New Game / Tutorial loading | 🟨 **Partial**: world data loads; player initialization unfinished |
-| Player, camera, movement and controls | 🟨 **Rules only**: camera, movement, input, frame timing and Tutorial triggers are reconstructed and tested but not wired into the game |
+| New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
+| Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
+| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested, not wired into the game |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
@@ -66,18 +67,21 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 
 - [x] Open the game and use startup, menus and settings.
 - [x] Load Tutorial world data through New Game.
-- [ ] Finish player initialization and pose setup. **← current work**
-- [ ] Enable the gameplay camera and player controls.
+- [x] Finish player initialization and pose setup.
+- [ ] Enable the gameplay camera and player controls. Walking and looking run;
+      aim, crouch, fire and other actions do not.
 - [ ] Play and complete the Tutorial.
 
 These are checkpoints, not equal shares of the remaining effort. The
 [next work plan](docs/next-work-plan.md) sets out the route, including profiles
 and the gamepad backend.
 
-**Latest checkpoint:** New Game now shows the Tutorial shooting range from the
-game's own camera at standing height, and floors and walls stop the player in
-automated tests. Your keyboard and mouse don't move or turn the view yet.
-Characters, weapons and the HUD are not drawn, and lighting is a preview.
+**Latest checkpoint:** New Game shows the Tutorial from the player's eyes, and
+keyboard and mouse walk and turn the view, with floor and wall collision.
+Automated hidden probes cover this; nobody has played through it by hand, and
+nothing has been compared with the original game. Lighting is a preview.
+Development is paused at this point.
+
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 
@@ -128,8 +132,19 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Select | Enter, or click |
 | Back | Esc |
 
-Gameplay controls will be documented once the player is playable. Keyboard and
-mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)
+| In the Tutorial | Keyboard / mouse |
+| --- | --- |
+| Walk forward / back | W / S |
+| Strafe left / right | A / D |
+| Turn | Move the cursor toward the left or right edge |
+| Look up / down | Move the cursor toward the top or bottom edge |
+| Return to menu | Esc |
+
+The mouse works like the Wii pointer, not PC mouse-look: distance from the
+centre sets the turn speed, and the cursor is not captured. Turning ramps up
+over the first four seconds. `--aim-mode 1` uses the original fresh-profile
+setting, which levels the view unless aiming; aiming is not built yet, so the
+default is `0`. Keyboard and mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)
 maps Xbox, PlayStation, Switch Pro, GameCube adapter and Wii Remote devices.
 Gameplay does not use it yet, and no device has been tested on real hardware.
 

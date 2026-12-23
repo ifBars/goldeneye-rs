@@ -7,16 +7,25 @@ when code and receipts land.
 
 ## Where things stand
 
-Native New Game completes animation preload and the player initializer. The
-constructor's final tail stores the StartPoint pose and zone before applying
-the local user's name. The native host now supplies a fresh, unsaved campaign
-record during session admission; original saves and profile selection are not
-reconstructed. A New Game run returns from the constructor and publishes the
-player to the local user, then runs the post-publication reset `80139d90` up to
-its first action replay (`80132e00`). See [player creation](player-creation.md).
+Development is paused. New Game creates the player and camera, runs in-mission
+frames and draws the Tutorial from the player's eyes. Keyboard and mouse walk,
+turn and pitch, with static floor and wall contact. Hidden probes cover this;
+it has not been played by hand or compared with the original. See
+[player update](player-update.md) and [player creation](player-creation.md).
 
-Several systems now exist as pure, tested `ge-core` rules but are not wired into
-the live path:
+Resume here, roughly in this order:
+
+1. Play New Game by hand and record what feels or looks wrong.
+2. Bind the trigger runtime, handlers and scripts to the live world, then
+   objectives and hints, through to the Tutorial's level change.
+3. Draw the first-person arms and weapon, characters and the HUD.
+4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground
+   probes and falling (`8010dbe0`), the walking animation action (`80132e00`)
+   and the third-person pose (`80132340`).
+
+The table lists `ge-core` rule modules. Movement, camera, input, frame pacing and
+contacts now run in part of the live path; triggers, objectives and HUD do not.
+The track sections below predate that wiring:
 
 | System | Module | Doc |
 | --- | --- | --- |

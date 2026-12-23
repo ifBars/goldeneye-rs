@@ -172,8 +172,8 @@
       "acceptance": "Compare trajectories, acceleration, crouching, leaning, and traversal.",
       "state": "in_progress",
       "weight": 4,
-      "progress": 25,
-      "basis": "Input reaches movement and static contact queries in the native game; walking waits for the player pose and contact response."
+      "progress": 50,
+      "basis": "Walking and strafing run in the native game with floor and wall collision; crouch, actions and falling are missing."
     },
     {
       "id": "sim.collision",
@@ -192,8 +192,8 @@
       "acceptance": "Match FOV, recoil, aim assist, view bob, and input response.",
       "state": "in_progress",
       "weight": 3,
-      "progress": 25,
-      "basis": "New Game shows a live view at standing eye height; look input, view bob and recoil are missing."
+      "progress": 50,
+      "basis": "A live first-person view turns, pitches and bobs; aiming and recoil are missing and parity is unverified."
     },
     {
       "id": "sim.interactions",
@@ -492,8 +492,8 @@
       "acceptance": "Map keyboard/mouse/controllers while retaining original input semantics.",
       "state": "in_progress",
       "weight": 2,
-      "progress": 25,
-      "basis": "Keyboard and mouse drive menus and reach in-mission movement; gamepads are unwired and untested on hardware."
+      "progress": 50,
+      "basis": "Keyboard and mouse drive menus, walking and looking; actions are unbound and gamepads are unwired."
     },
     {
       "id": "platform.save",

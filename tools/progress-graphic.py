@@ -27,7 +27,7 @@ OUTPUT = ROOT / "docs" / "assets" / "progress.svg"
 MILESTONES = [
     ("Menus and settings", True),
     ("Tutorial world loads", True),
-    ("Player initialization", False),
+    ("Player initialization", True),
     ("Camera and controls", False),
     ("Playable Tutorial", False),
 ]

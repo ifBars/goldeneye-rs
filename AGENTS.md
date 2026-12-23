@@ -120,8 +120,9 @@ creates the camera item, runs the view tail and first camera update, and
 in-mission frames drive phases 22 to 25. The per-frame player update poses the
 first-person skeleton, and the window draws the world from that camera at
 standing height. Static floor and wall contact resolves. Keyboard and mouse
-reach movement, but ordinary input waits for posed root motion and the
-two-clip movement blend; only a hidden probe moves the player. Destroyed temporaries' sampled locals do
+walk, turn and pitch through the ordinary input path (the host defaults the aim
+option to 0; the fresh profile stores 1). Actions, third-person pose and ground
+probes remain. Development was paused by the user at this point. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after
