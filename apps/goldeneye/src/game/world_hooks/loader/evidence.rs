@@ -109,13 +109,16 @@ pub(super) fn build(run: &Run, state: &State) -> Result<Evidence> {
     let sounds = sum(service.banks.values().map(|bank| bank.sounds))?;
     let waves = sum(service.banks.values().map(|bank| bank.waves))?;
     let readiness = run.readiness.as_ref();
+    // Phase 21 queues one more promotion once it returns; the late cursor
+    // then waits in phase 22.
+    let late = usize::from(run.late.is_some());
     let complete = pre_complete
         && maps_complete
-        && run.phase.current() == 21
+        && run.phase.current() == 21 + u8::from(run.late.is_some())
         && run.phase.pending().is_none()
         && run.catalog_rebuilt
-        && run.promotions == 12
-        && run.resource_polls == 12
+        && run.promotions == 12 + late
+        && run.resource_polls == 12 + late
         && run.checkpoint_skips == 2
         && !checkpoint.restore_active()
         && stats.failed == 0

@@ -76,6 +76,15 @@ impl FileBinding {
         );
         Ok(body)
     }
+    /// 0x80339ae0 over the resident body of skin `reference`: the bone bound
+    /// to `tag`, or `None` when the tag table ends first.
+    pub(crate) fn skin_tag(&self, reference: u32, tag: u32) -> Result<Option<skin::Tag>> {
+        let body = self
+            .source
+            .base_skin_body(reference)?
+            .context("tagged skin body is absent from the resident base")?;
+        self.source.base_skin_tag(&body, tag, 4096)
+    }
     /// Section key a type-0x04 object descriptor names in the resident base;
     /// `None` is a genuine absent descriptor.
     pub(crate) fn script_section_key(&self, reference: u32) -> Result<Option<u32>> {

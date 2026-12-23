@@ -1,11 +1,16 @@
 # Gameplay camera rules
 
 `ge_core::camera` holds pure rules for the in-mission camera item handler,
-reconstructed from static SJBE52 revision-zero evidence. Handler
-initialization and the mode 0 change run in the native New Game path, which
-creates the camera item in loader phase 21. No camera update, view or
-projection runs there yet, so the session still reports the camera as not
-ready. No reference parity has been measured.
+reconstructed from static SJBE52 revision-zero evidence. In the native New
+Game path loader phase 21 creates the camera item, runs the view tail and
+runs one camera update. The window draws the Tutorial world from that
+update's view. No reference parity has been measured.
+
+The first-person skeleton still holds its constructor pose at that point
+(identity locals), so the eye lands on the player item's position, at floor
+height. Head height needs the per-frame player update to pose the skeleton
+(`0x80306d70`) and rerun the eye producer (`0x800f9610`), which is not
+reconstructed.
 
 ## Frame order
 
@@ -36,12 +41,12 @@ renderer's right-handed zero-to-one depth matrix, which
 `ge_render::GpuScene::update_view_projection` uploads. Aspect and the view
 origin are explicit inputs.
 
-The native game window now has a camera-gated static-world presentation path.
+The native game window has a camera-gated static-world presentation path.
 The worker decodes detached render payloads from the retained registered maps;
 the window uploads them to its existing device, owns depth across all map
 passes and recreates depth on resize. It draws nothing from that payload until
-a typed camera snapshot supplies this projection. No current gameplay owner
-supplies one, so normal New Game behavior remains the loading checkpoint.
+a typed camera snapshot supplies this projection. In ordinary New Game the
+only source is the committed view of the reconstructed camera update.
 
 For bounded graphics checks only, `play --dev-gameplay-camera` accepts an
 authored eye, target and FOV and requires both `--frames` and `--mute`. Captures
@@ -59,8 +64,8 @@ session camera readiness or replace any phase-21 camera producer.
 
 ## Producers and creation
 
-These pure rules exist with synthetic tests. Only `initialize_handler` and
-`set_mode` run in the native path.
+These pure rules exist with synthetic tests. The native path runs
+`initialize_handler`, `set_mode`, `produce_eye` and `update_camera_frame`.
 
 - `camera::produce_eye` builds the first-person eye from the camera bone's
   full matrix and the owner item's world matrix. Orientation comes from the
@@ -78,8 +83,11 @@ These pure rules exist with synthetic tests. Only `initialize_handler` and
   refreshes the snapshot, links the StartPoint, creates the camera item and
   sets mode 0. The view tail registers the world view and runs each handler's
   update once. Completion returns `QueuePhase22`; the caller then calls
-  `PhaseState::apply_case21`. The native run stops in the view tail at
-  `80009a40` (see [player creation](player-creation.md)).
+  `PhaseState::apply_case21`. The native run returns from phase 21 (see
+  [player creation](player-creation.md)).
+- `camera::display` holds the boot video mode (640 x 448) and the viewport
+  rectangles. `camera::root_item_matrix` is the owner world matrix for a root
+  item.
 
 The frame counter is the app owner's +0xac word. The in-mission update
 increments it after the camera pass.
@@ -91,14 +99,13 @@ handler mode 10, the player view override, the post-blend hook and a missing
 render camera. Callers must supply the inputs whose producers are not
 reconstructed yet:
 
-- the third-person eye branch, euler order 4 and the owner world matrix
+- the third-person eye branch, attached and parented owner items
 - aim and look input, which writes the actor yaw and pitch, including
   sensitivity, smoothing, limits and aim assist
 - shake-slot eviction, and the remaining writers of the view override
   (+0x724) beyond the identified Tutorial paths
-- the 0x8032b450 world-view registration body, and the game display viewport
-  that 0x80009a40 copies before it. `camera::configure_view` is the 0x802cbbf0
-  rule, which has no caller yet
+- the 0x8032b450 portal visibility body and the GX view virtual 0x80293e30.
+  The host renderer stands in for both and counts them as adaptations
 - the network snapshot and join branches of phase 21
 
 Paired-single trigonometry, reciprocal square root estimates and GX depth

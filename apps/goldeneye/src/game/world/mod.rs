@@ -34,6 +34,8 @@ pub(super) struct OwnedWorld {
     _world_hooks: super::world_hooks::Attempt,
     loader: Option<super::world_hooks::loader::Run>,
     player: Option<ge_core::mission::player::identity::PlayerId>,
+    /// The view the latest reconstructed camera update committed.
+    camera: Option<super::presentation::CameraSnapshot>,
 }
 
 impl OwnedWorld {
@@ -249,7 +251,12 @@ impl OwnedWorld {
             _world_hooks: world_hooks,
             loader,
             player: None,
+            camera: None,
         })
+    }
+
+    pub fn camera_snapshot(&self) -> Option<super::presentation::CameraSnapshot> {
+        self.camera
     }
 
     pub fn evidence(&self) -> &Evidence {
@@ -367,6 +374,7 @@ impl OwnedWorld {
                     )?;
                     player.advance_phase21(super::player::Phase21World {
                         session,
+                        rng: self.definitions.rng_mut(),
                         world: &mut actors.world,
                         items: &mut actors.registry,
                         triggers: &mut self.registry,
@@ -382,6 +390,9 @@ impl OwnedWorld {
                         )?;
                         player.record_late_loader(pending);
                         self.evidence.loader = Some(loader.evidence(hook)?);
+                    }
+                    if let Some(view) = player.committed_view() {
+                        self.camera = Some(super::presentation::CameraSnapshot::live(view)?);
                     }
                     let evidence = player.evidence(
                         &actors.world,

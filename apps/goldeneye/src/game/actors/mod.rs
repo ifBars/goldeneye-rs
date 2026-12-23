@@ -67,6 +67,11 @@ impl Definitions {
         self.level.descriptor_fallback()
     }
 
+    /// The shared engine stream, for rules that draw from it themselves.
+    pub fn rng_mut(&mut self) -> &mut SourceRngOwner {
+        &mut self.rng
+    }
+
     /// Generic player handler construction consumes the same engine stream as
     /// the earlier Actor12 selector. It does not select another definition.
     pub fn draw_handler_seed(&mut self) -> Result<u16> {

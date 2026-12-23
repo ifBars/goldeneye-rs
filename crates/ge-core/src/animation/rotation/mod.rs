@@ -4,6 +4,7 @@
 //!
 //! - scalar sine/cosine `80299050` (also the lane form inside `802a54d0`),
 //! - Euler order-four matrix, `802a54d0` case four (`802a5a14`): Ry·Rx·Rz,
+//! - Euler order-three matrix, case three (`802a57f0`): Rx·Rz·Ry,
 //! - Euler order-four quaternion, `802a9ef0` case four: qy·qx·qz,
 //! - quaternion to Euler order four, `8036da60` (its own quaternion matrix
 //!   followed by `80341460` case four),
@@ -112,6 +113,42 @@ pub fn euler_order4_matrix(euler: Euler) -> Result<[f32; 16]> {
     ensure!(
         matrix.iter().all(|v| v.is_finite()),
         "Euler order-four matrix overflow"
+    );
+    Ok(matrix)
+}
+
+/// Source `802a57f0` (case three of `802a54d0`): column-major Rx·Rz·Ry from
+/// Euler lanes x, y, z. Lane w of the input is not read.
+pub fn euler_order3_matrix(euler: Euler) -> Result<[f32; 16]> {
+    let (sx, cx) = sin_cos(euler[0])?;
+    let (sy, cy) = sin_cos(euler[1])?;
+    let (sz, cz) = sin_cos(euler[2])?;
+    let zero = source_zero();
+    let cz_one = 1.0 * cz;
+    let cx_sz = cx * sz;
+    let sx_sz = sx * sz;
+    let zero_sz = zero * sz;
+    let matrix = [
+        cz_one.mul_add(cy, zero * -sy),
+        cx_sz.mul_add(cy, -sx * -sy),
+        sx_sz.mul_add(cy, cx * -sy),
+        zero_sz.mul_add(cy, zero * -sy),
+        1.0 * -sz,
+        cx * cz,
+        sx * cz,
+        zero * cz,
+        nmsub(cz_one, -sy, zero * cy),
+        nmsub(cx_sz, -sy, -sx * cy),
+        nmsub(sx_sz, -sy, cx * cy),
+        nmsub(zero_sz, -sy, zero * cy),
+        zero,
+        zero,
+        zero,
+        1.0,
+    ];
+    ensure!(
+        matrix.iter().all(|v| v.is_finite()),
+        "Euler order-three matrix overflow"
     );
     Ok(matrix)
 }

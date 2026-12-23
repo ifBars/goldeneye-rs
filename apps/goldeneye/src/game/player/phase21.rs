@@ -1,14 +1,16 @@
 //! Loader phase 21 on the published player: completion poll, user binding, the
 //! five user snapshot refreshes, the StartPoint attach, the camera item and the
-//! start of the view tail. The cursor stops at the first effect without an
-//! owner.
+//! view tail through the first camera update.
 mod camera;
 mod script;
+mod update;
+mod view;
 
 use super::Owned;
 use anyhow::{Context, Result, bail, ensure};
 use ge_core::mission::{
     player::world::World,
+    source_rng::SourceRngOwner,
     trigger_scripts::{Program, Vm},
     triggers::runtime::{Event, post_creation_event},
 };
@@ -55,6 +57,7 @@ const FRESH_GAME_BYTE_646: u8 = 0;
 /// The owners phase 21 reaches besides the player itself.
 pub(crate) struct Phase21World<'a> {
     pub session: &'a Session,
+    pub rng: &'a mut SourceRngOwner,
     pub world: &'a mut World,
     pub items: &'a mut item_registry::Registry,
     pub triggers: &'a mut Registry,
@@ -91,6 +94,8 @@ pub(super) struct Retained {
     pub camera: Option<camera::Camera>,
     /// user+3c holds the camera item.
     pub user_camera: bool,
+    pub view: view::ViewTail,
+    pub update: Option<update::Update>,
 }
 
 impl Retained {
@@ -108,6 +113,14 @@ impl Owned {
         self.publication
             .as_ref()
             .is_some_and(|prefix| prefix.cursor().returned())
+    }
+
+    /// The view the latest camera update committed, if one ran.
+    pub fn committed_view(&self) -> Option<ge_core::camera::CameraView> {
+        self.phase21
+            .as_ref()?
+            .update
+            .map(|update| update.frame.view)
     }
 
     /// Phase 21 ran its completion stores, so the loader owes phase 22.
@@ -232,9 +245,9 @@ impl Owners<'_, '_> {
     }
 }
 
-/// Providers the reached prefix cannot call.
+/// Providers only a checkpoint restore or a network session reaches.
 fn unreached<T>() -> Result<T> {
-    bail!("phase21 provider past the pending view setup is not reconstructed")
+    bail!("phase21 restore or network provider is not reconstructed")
 }
 
 impl Target for Owners<'_, '_> {
@@ -415,52 +428,119 @@ impl Target for Owners<'_, '_> {
     fn game_byte_646(&mut self) -> Result<u8> {
         Ok(FRESH_GAME_BYTE_646)
     }
+    /// 0x80009a40: each user's player forgets +0xfed and the application takes
+    /// its item position, then the game view is set up.
     fn call_80009a40(&mut self) -> Result<Step<()>> {
-        // It copies the game display object's viewport (+0x34..+0x40, +0x64,
-        // +0x68) and runs that object's view virtual. The host owns neither.
-        Ok(Step::Pending("phase21_game_viewport_80009a40"))
+        self.player.base.store_view_reset_byte()?;
+        if let Some(item) = self.retained.user_item {
+            // 0x800081e0 skips only a player whose +0x704 word is six.
+            if self.player.base.word(0x704) != Some(6) {
+                let item = self.context.world.item(item)?;
+                if item.zone() == u16::MAX {
+                    return Ok(Step::Pending("phase21_position_zone_8032ac70"));
+                }
+                let position = item.position_bits().map(f32::from_bits);
+                let zone = item.zone();
+                self.retained.view.record_position(position, zone);
+            }
+        }
+        self.retained.view.initialize_game_view()?;
+        Ok(Step::Done(()))
     }
+    /// 0x801ad470: the session's view layout exists in modes two and three.
     fn lookup_801ad470(&mut self) -> Result<bool> {
-        unreached()
+        Ok(matches!(self.context.session.mode(), 2 | 3))
     }
+    /// 0x80170c90 with the one-view layout; 0x801c8160 links the view to the
+    /// user's camera handler and player.
     fn call_80170c90(&mut self) -> Result<Step<()>> {
-        unreached()
+        ensure!(
+            self.user_count()? == 1,
+            "split-screen view layouts are not reconstructed"
+        );
+        let camera = match self.retained.camera.as_ref() {
+            Some(camera) => Some(
+                self.context
+                    .world
+                    .item(camera.item)?
+                    .position_bits()
+                    .map(f32::from_bits),
+            ),
+            None => None,
+        };
+        self.retained.view.create_render_view(camera)?;
+        self.player.base.link_render_view()?;
+        Ok(Step::Done(()))
     }
     fn render_view_rect_words(&mut self) -> Result<Option<[i32; 4]>> {
-        unreached()
+        Ok(self.retained.view.render.map(|render| render.viewport.rect))
     }
     fn configure_listener(&mut self) -> Result<Step<()>> {
-        unreached()
+        self.retained.view.write_view_point()?;
+        Ok(Step::Done(()))
     }
     fn store_game_view_defaults(&mut self) -> Result<()> {
-        unreached()
+        self.retained.view.store_game_defaults()
     }
-    fn configure_game_view(&mut self, _: [f32; 4]) -> Result<Step<()>> {
-        unreached()
+    fn configure_game_view(&mut self, rect: [f32; 4]) -> Result<Step<()>> {
+        self.retained.view.configure_game(rect)?;
+        Ok(Step::Done(()))
     }
     fn copy_loader_scalars(&mut self) -> Result<()> {
-        unreached()
+        // The view keeps the words the loader stored at phase 16.
+        ensure!(
+            self.retained.view.game.is_some(),
+            "game view owner is absent"
+        );
+        Ok(())
     }
     fn render_view_virtual(&mut self) -> Result<Step<()>> {
-        unreached()
+        // GX view application belongs to the host renderer.
+        self.retained.view.host_adaptations += 1;
+        Ok(Step::Done(()))
     }
     fn register_world_view(&mut self) -> Result<Step<()>> {
-        unreached()
+        // 0x8032b450 builds portal visibility for the renderer. The host draws
+        // every retained static map instead.
+        self.retained.view.world_view_registered = true;
+        self.retained.view.host_adaptations += 1;
+        Ok(Step::Done(()))
     }
     fn finish_view_registration(&mut self) -> Result<Step<()>> {
-        unreached()
+        // 0x802deb10 waits for queued loads; the host loads synchronously.
+        self.retained.view.registration_finished = true;
+        self.retained.view.host_adaptations += 1;
+        Ok(Step::Done(()))
     }
-    fn camera_handler_present(&mut self, _: usize) -> Result<bool> {
-        unreached()
+    fn camera_handler_present(&mut self, user: usize) -> Result<bool> {
+        ensure!(user == 0, "phase21 local user is absent");
+        Ok(self.retained.user_camera && self.retained.camera.is_some())
     }
-    fn update_camera(&mut self, _: usize) -> Result<Step<()>> {
-        unreached()
+    fn update_camera(&mut self, user: usize) -> Result<Step<()>> {
+        ensure!(user == 0, "phase21 local user is absent");
+        let session_mode = self.context.session.mode();
+        let camera = self
+            .retained
+            .camera
+            .as_mut()
+            .context("phase21 camera owner absent")?;
+        self.retained.update = Some(update::update(
+            self.player,
+            camera,
+            self.retained.view.render_mut()?,
+            self.context.world,
+            self.context.rng,
+            session_mode,
+        )?);
+        Ok(Step::Done(()))
     }
     fn clear_restore_byte(&mut self) -> Result<()> {
-        unreached()
+        // 0x806eb9d9 is already zero; no checkpoint restore ran.
+        Ok(())
     }
     fn manager_14_present(&mut self) -> Result<bool> {
-        unreached()
+        // Only a network session stores manager +0x14.
+        Ok(false)
     }
     fn set_owner_flag_200(&mut self) -> Result<Step<()>> {
         unreached()

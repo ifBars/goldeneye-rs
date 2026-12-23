@@ -2,16 +2,16 @@
 //! object, user link and user player stores, then the post-publication virtual.
 //! Once that virtual returns, the caller stores the created byte and loader
 //! phase 21 binds the user's player and item, refreshes the user snapshot, runs
-//! the StartPoint attach and its script, creates the camera item and waits in
-//! the view tail.
+//! the StartPoint attach and its script, creates the camera item, runs the view
+//! tail and the first camera update, and queues the late loader phases.
 use super::{closed, count};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 
 pub(super) const STAGE: &str = "player_creation_publication_pending";
 pub(super) const CREATED_STAGE: &str = "player_phase21_pending";
-/// The only phase-21 stop the supported Tutorial reaches.
-const PHASE21_STOP: &str = "phase21_game_viewport_80009a40";
+/// What the supported Tutorial waits on once phase 21 has returned.
+const PHASE21_STOP: &str = "loader_phase22_in_mission_update_800082a0";
 /// Level loadout code and every dirty bit, including the primary mode change.
 const TUTORIAL_CODE: u64 = 0x4540_0015;
 const DIRTY_MASK: u64 = 0x21e1;
@@ -94,7 +94,7 @@ pub(super) fn validate(c: &Value) -> Result<()> {
     if published {
         ensure!(
             c["phase21"] == phase21(),
-            "phase21 effects differ from its view tail stop"
+            "phase21 effects differ from its returned view tail"
         );
         validate_reset(&c["publication_reset"])
     } else {
@@ -107,14 +107,25 @@ pub(super) fn validate(c: &Value) -> Result<()> {
 }
 
 /// The Tutorial's one user: six refresh calls with no change, the StartPoint
-/// script's single ENABLE delivery and a camera item in mode 0.
+/// script's single ENABLE delivery, a camera item in mode 0, the view tail and
+/// one camera update. The eye is at the item's height while the first-person
+/// skeleton still holds its constructor pose.
 pub(super) fn phase21() -> Value {
-    json!({"stage":"tail","user_player_bound":true,"user_item_linked":true,
+    json!({"stage":"returned","user_player_bound":true,"user_item_linked":true,
         "snapshot_refreshes":6,"snapshot_changes":0,"controller_classic":0,
         "snapshot_tail_cleared":true,"input_channel_linked":true,
         "startpoint_linked":true,"startpoint_attached":true,"script_deliveries":1,
         "camera_item_created":true,"camera_registered":true,"camera_physics_bound":true,
         "camera_mode_zero":true,"user_camera_linked":true,
+        "view_tail":{"game_view_initialized":true,"game_rect":[0,0,1,1],
+            "game_view_size_bits":[640f32.to_bits(),448f32.to_bits()],
+            "render_view_rect":[0,0,640,448],"render_view_camera_linked":true,
+            "game_view_scalar_bits":[0.001f32.to_bits(),1500f32.to_bits()],
+            "view_point_radius_bits":23f32.to_bits(),"view_point_at_camera_item":true,
+            "position_zone":529,"position_has_previous":false,
+            "world_view_registered":true,"registration_finished":true,"host_adaptations":4},
+        "camera_update":{"updates":1,"eye_producer_ran":true,"camera_bone":47,
+            "fov_degrees_bits":49f32.to_bits(),"eye_height_above_item_bits":0},
         "pending_dependency":PHASE21_STOP})
 }
 
@@ -161,15 +172,15 @@ fn validate_reset(reset: &Value) -> Result<()> {
 }
 
 /// Measured Tutorial checkpoint: first member slot, linked type-4 completion
-/// object, both user stores, the returned reset and phase 21 through camera
-/// creation.
+/// object, both user stores, the returned reset and phase 21 through the first
+/// camera update.
 pub(super) fn validate_native(c: &Value) -> Result<()> {
     ensure!(
         c["stage"] == CREATED_STAGE
             && c["pending_dependency"] == PHASE21_STOP
             && c["publication_member_slot"] == 0
             && c["publication_user_player_stored"] == true,
-        "Tutorial creation does not stop in the phase-21 view tail"
+        "Tutorial creation does not wait for the first in-mission update"
     );
     Ok(())
 }

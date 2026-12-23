@@ -314,7 +314,7 @@ pub(super) fn build(
             .is_some_and(|state| state.physics_backlink_bound),
         completion_published: false,
         player_created: owned.created(),
-        camera_ready: false,
+        camera_ready: owned.committed_view().is_some(),
         original_history_verified: false,
         native_timing_verified: false,
         base_state_sha256: base,

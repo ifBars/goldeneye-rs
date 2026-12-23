@@ -700,7 +700,8 @@ fn validate_loader(loader: &Value, world: &Value) -> Result<bool> {
                 pending.is_some_and(|next| matches!(next, 8 | 10..=19 | 21))
             } else {
                 pending.is_none()
-                    && (matches!(current, 7 | 8 | 10..=19) || (complete && current == 21))
+                    && (matches!(current, 7 | 8 | 10..=19)
+                        || (complete && matches!(current, 21 | 22)))
             }
             && [
                 "backend_sequence",
@@ -751,10 +752,11 @@ fn validate_loader(loader: &Value, world: &Value) -> Result<bool> {
             } else {
                 loader["sound_info_rows"] == 0 && loader["sound_info_bytes"] == 0
             }
-            && count(loader, "barrier_promotions")? <= 12
+            && count(loader, "barrier_promotions")? <= 13
             && count(loader, "resource_polls")? >= count(loader, "barrier_promotions")?
             && if complete {
-                current == 21
+                // Phase 21 returning adds the one promotion into phase 22.
+                matches!(current, 21 | 22)
                     && pending.is_none()
                     && loader["pre_hooks_complete"] == true
                     && loader["maps_constructed"] == world["maps_activated"]
@@ -766,8 +768,8 @@ fn validate_loader(loader: &Value, world: &Value) -> Result<bool> {
                     && count(loader, "work_completed")? > commands
                     && loader["work_pending"] == 0
                     && loader["work_failed"] == 0
-                    && loader["barrier_promotions"] == 12
-                    && loader["resource_polls"] == 12
+                    && loader["barrier_promotions"] == current - 9
+                    && loader["resource_polls"] == current - 9
                     && count(loader, "work_busy_polls")? >= commands
                     && loader["phase8_byte"] == 10
                     && count(loader, "phase8_resets")? >= 2
@@ -1225,12 +1227,13 @@ fn validate_player_initialization(player: &Value, world: &Value, snapshot: &Valu
             && [
                 "handler_kind_bound",
                 "completion_published",
-                "camera_ready",
                 "original_history_verified",
                 "native_timing_verified"
             ]
             .into_iter()
             .all(|field| player[field] == false)
+            // Only the returned view tail runs a camera update.
+            && player["camera_ready"] == created
             && [
                 "attempt_bound",
                 "catalog_bound",
@@ -1248,7 +1251,7 @@ fn validate_player_initialization(player: &Value, world: &Value, snapshot: &Valu
             && world["catalog_complete"] == true
             && snapshot["world_registered"] == true
             && snapshot["player_created"] == created
-            && snapshot["camera_ready"] == false
+            && snapshot["camera_ready"] == created
             && count(player, "creation_dispatches")? == count(snapshot, "local_users")?
             && count(player, "base_reset_calls")? == 2 * count(player, "creation_dispatches")?
             && player["handler_rng_reads"] == player["creation_dispatches"]
@@ -2383,12 +2386,17 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
     ] {
         count(game, field)?;
     }
-    // No worker owns a gameplay camera yet, so nothing may present the world.
+    // Only a reconstructed camera update may present the world.
+    let camera = game["camera_snapshot_available"]
+        .as_bool()
+        .context("game session camera availability absent")?;
+    let gameplay_frames = count(window, "gameplay_frames_presented")?;
     ensure!(
-        game["camera_snapshot_available"] == false
-            && game["render_world_available"].is_boolean()
+        game["render_world_available"].is_boolean()
             && game["frame"].is_object()
-            && window["gameplay_frames_presented"] == 0
+            && camera == (gameplay_frames > 0)
+            && gameplay_frames <= 120
+            && (!camera || game["active"]["camera_ready"] == true)
             && window["developer_render_probe_frames"] == 0,
         "game session presented a gameplay world without a camera"
     );
@@ -2528,7 +2536,8 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
         ensure!(
             count(snapshot, "map_instances")? <= count(snapshot, "resources_retained")?
                 && snapshot["player_created"] == created
-                && snapshot["camera_ready"] == false,
+                && snapshot["camera_ready"] == created
+                && game["camera_snapshot_available"] == created,
             "New Game retained CPU resources falsely promote live world/player/camera readiness"
         );
         validate_world(snapshot)?;

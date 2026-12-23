@@ -52,7 +52,7 @@ fn fixture() -> Value {
     }
     c["preload"] = super::super::player_preload::tests::native_returned_preload(&c);
     c["stage"] = json!("player_phase21_pending");
-    c["pending_dependency"] = json!("phase21_game_viewport_80009a40");
+    c["pending_dependency"] = json!("loader_phase22_in_mission_update_800082a0");
     c["publication_member_slot"] = json!(0);
     c["publication_completion_kind"] = json!(4);
     for k in [
@@ -74,7 +74,7 @@ fn fixture() -> Value {
     }
     c["attachment"] = super::super::player_attachment::tests::fixture();
     c["attachment"]["registry_identities"] = json!(36);
-    json!({"pending_dependency":"phase21_game_viewport_80009a40","component_initialization":c})
+    json!({"pending_dependency":"loader_phase22_in_mission_update_800082a0","component_initialization":c})
 }
 #[test]
 fn observed_tutorial_exhausts_registry_samples_resident_temporaries_and_clears_flag() {

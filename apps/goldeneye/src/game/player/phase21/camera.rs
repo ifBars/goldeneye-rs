@@ -1,7 +1,7 @@
 //! 0x801c8240: the user's camera item. The wrapperless item factory
 //! (0x8027fe80) builds it, the camera handler initializes on the user's item,
-//! the world registers it, then 0x8025d470 and 0x8025db50(0) run. No camera
-//! update has run, so no view exists yet.
+//! the world registers it, then 0x8025d470 and 0x8025db50(0) run. The first
+//! update runs later, at the end of the view tail.
 use anyhow::{Context, Result, ensure};
 use ge_core::{
     camera::{
@@ -39,6 +39,8 @@ pub(crate) struct Camera {
     pub registered: bool,
     pub physics: Option<Physics>,
     pub mode: Option<ModeChange>,
+    /// Completed scheduled updates.
+    pub updates: u32,
 }
 
 struct Components;
@@ -78,6 +80,7 @@ pub(super) fn create(world: &mut World, registry: &mut Registry, target: ItemId)
         registered: false,
         physics: None,
         mode: None,
+        updates: 0,
     })
 }
 
@@ -104,6 +107,17 @@ impl Camera {
             flags_keep: 0xfcfd,
             flags_set: 0x4401,
         });
+        Ok(())
+    }
+
+    /// The tail of 0x8025d590: physics flags |= 0x302.
+    pub(super) fn mark_updated(&mut self) -> Result<()> {
+        let physics = self.physics.as_mut().context("camera physics absent")?;
+        physics.flags_set |= 0x302;
+        self.updates = self
+            .updates
+            .checked_add(1)
+            .context("camera update count overflow")?;
         Ok(())
     }
 

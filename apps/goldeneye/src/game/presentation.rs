@@ -109,6 +109,19 @@ impl CameraSnapshot {
     const NEAR: f32 = f32::from_bits(0x3ca3_d70a);
     const FAR: f32 = f32::from_bits(0x464b_2000);
 
+    /// The view one reconstructed camera update committed.
+    pub(crate) fn live(view: CameraView) -> Result<Self> {
+        let snapshot = Self {
+            source: CameraSource::Live,
+            view,
+            near: Self::NEAR,
+            far: Self::FAR,
+            origin: [0.0; 3],
+        };
+        snapshot.view_projection(1.0)?;
+        Ok(snapshot)
+    }
+
     pub fn view_projection(self, aspect: f32) -> Result<[f32; 16]> {
         Ok(column_major_view_projection(
             &self.view,

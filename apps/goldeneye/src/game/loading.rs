@@ -74,6 +74,9 @@ impl Retained for LoadedMission {
     fn take_render_world(&mut self) -> Option<presentation::World> {
         self.render_world.take()
     }
+    fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
+        self.world.camera_snapshot()
+    }
     fn finish_session_load(
         &mut self,
         session: &mut Session,

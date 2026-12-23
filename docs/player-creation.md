@@ -554,10 +554,33 @@ update has run.
 ### View tail
 
 The restore byte is zero and `game+646` is zero, so the tail calls `80009a40`.
-It stops there at `phase21_game_viewport_80009a40`: that routine copies the game
-display object's viewport and runs its view virtual, and the host owns neither.
-The render views (`80170c90`), world view registration (`8032b450`), view
-configuration (`802cbbf0`) and each camera's first update do not run.
+It clears player `+fed`, stores the item position and zone in the application's
+position history (`800081e0`), and configures the game display's view from its
+boot rectangle (0, 0, 1, 1) and 64 degrees. These values and the 640 x 448
+frame buffer come from the boot code.
+
+The session is in mode 3, so `80170c90` creates the one local user's render
+view over the whole frame buffer and `801c8160` links it to the camera handler
+and the player's `+570`. The tail then writes the first map's view point
+(radius 23), gives the game view the render view's rectangle at 50 degrees and
+copies the loader's view scalars.
+
+Three calls are host adaptations: the GX view virtual belongs to the host
+renderer, `8032b450` builds portal visibility that the host replaces by drawing
+every static map, and `802deb10` waits for loads the host already completed
+synchronously.
+
+### First camera update
+
+`8025d590` runs once for the user. The eye producer reads camera bone 47 (tag
+`0x0e000028`) of the first-person skeleton through a fresh actor cache, the
+player item's world matrix (Euler order 3, byte `+93`) and the item rotation in
+order 4, stores the player's view caches and sets `+5b0`. The camera rules then
+commit eye, target, up and 49 degrees to the render view, and the window draws
+the Tutorial world from it.
+
+The skeleton has not been posed since its constructor, so the eye is at the
+item's position on the floor. Phase 21 then queues phase 22.
 
 A hidden, muted New Game run on the supported image reached this boundary, and
 the local xtask Tutorial gate accepted a capture of it.
@@ -569,8 +592,7 @@ once with the controller, rather than recreated on each load. Native removal and
 destructor/cache cleanup remain required; retained cancelled objects do not imply
 completed native lifetime behavior or active simulation.
 
-Player completion, sampled gameplay poses, camera/view setup and gameplay
-remain incomplete. The native checkpoint says **Preparing player**. Progress
+Sampled gameplay poses, in-mission frames and gameplay remain incomplete. Progress
 evidence reports the reached constructor prefix and pending dependency, with
 original history and timing explicitly unverified. It hashes private state and
 does not export original pose arrays, source pointers or executable code.

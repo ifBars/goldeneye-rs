@@ -142,6 +142,42 @@ impl Owner {
         self.b(0x1030, value);
         Ok(())
     }
+    /// 0x80009a40: player byte +0xfed = 0.
+    pub fn store_view_reset_byte(&mut self) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        self.b(0xfed, 0);
+        Ok(())
+    }
+    /// 0x801047e0: player +0x570 = the user's render view. The constructor NULL
+    /// word gives way to the host's semantic link.
+    pub fn link_render_view(&mut self) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        ensure!(
+            self.word(0x570) == Some(0),
+            "render view requires the constructor NULL link"
+        );
+        self.words.remove(&0x570);
+        self.bindings.insert(0x570, Binding::RenderView);
+        Ok(())
+    }
+    pub fn render_view_linked(&self) -> bool {
+        self.bindings.get(&0x570) == Some(&Binding::RenderView)
+    }
+    /// 0x801048d0 after the eye producer: the eye, target and up caches
+    /// (+0x5b4, +0x5c4, +0x5d4; fourth lanes zero) and the computed byte +0x5b0.
+    pub fn store_view_cache(&mut self, lanes: [[u32; 3]; 3]) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        for (base, vector) in [0x5b4, 0x5c4, 0x5d4].into_iter().zip(lanes) {
+            for (offset, bits) in (base..base + 16)
+                .step_by(4)
+                .zip(vector.into_iter().chain([0]))
+            {
+                self.w(offset, bits);
+            }
+        }
+        self.b(0x5b0, 1);
+        Ok(())
+    }
     pub(crate) fn completion_interface_kind(&self) -> Option<u32> {
         (self.bindings.get(&0x4e8) == Some(&Binding::EmbeddedInterface))
             .then(|| self.word(0x4ec))

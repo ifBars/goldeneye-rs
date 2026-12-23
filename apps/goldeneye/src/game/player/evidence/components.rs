@@ -213,7 +213,7 @@ pub(super) fn build(
         None
     };
     let final_tail = final_tail::build(player, world)?;
-    let phase21 = phase21::build(player);
+    let phase21 = phase21::build(player, world)?;
     let (stage, pending_dependency) = if let Some(phase) = &phase21 {
         ("player_phase21_pending", phase.pending_dependency)
     } else if let Some(publication) = &player.publication {

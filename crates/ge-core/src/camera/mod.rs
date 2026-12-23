@@ -10,10 +10,12 @@
 //! substitute result.
 mod bob;
 mod bob_state;
+pub mod display;
 mod eye;
 mod frame;
 mod handler;
 mod init;
+mod owner;
 mod shake;
 mod sources;
 mod trig;
@@ -37,6 +39,7 @@ pub use init::{
     HandlerInit, HandlerInitGlobals, ModeChange, OrbitSeed, PhysicsFlags, TargetItem,
     initialize_handler, seed_eye_mode0, seed_target, set_mode,
 };
+pub use owner::{ItemTransform, root_item_matrix};
 pub use shake::{
     PROXIMITY_SOURCE_COUNT, ProximityJitter, apply_periodic_shake, apply_proximity_jitter,
 };
@@ -69,6 +72,8 @@ pub enum CameraUnresolved {
     /// duration). The original would continue with the value; this rule set
     /// refuses to publish it.
     NonFinite(&'static str),
+    /// An owner item transform branch that is not reconstructed.
+    ItemTransform(&'static str),
 }
 
 impl fmt::Display for CameraUnresolved {
@@ -79,6 +84,7 @@ impl fmt::Display for CameraUnresolved {
             Self::PostBlendHook => f.write_str("camera post-blend hook is unresolved"),
             Self::MissingRenderCamera => f.write_str("camera source has no render camera"),
             Self::NonFinite(what) => write!(f, "non-finite camera value: {what}"),
+            Self::ItemTransform(what) => write!(f, "unresolved camera owner: {what}"),
         }
     }
 }

@@ -9,7 +9,7 @@ mod final_tail;
 mod initializer;
 mod initializer_tail;
 mod loadout;
-mod phase21;
+pub(crate) mod phase21;
 pub(super) use phase21::Phase21World;
 mod pose;
 mod preload;

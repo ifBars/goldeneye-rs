@@ -38,6 +38,47 @@ const ANGLES: [[f32; 3]; 6] = [
     [1.5, -2.9, 0.4],
 ];
 
+/// Independent f64 reference for Rx·Rz·Ry, column-major.
+fn reference_order3(e: [f64; 3]) -> [f64; 16] {
+    let (sx, cx) = e[0].sin_cos();
+    let (sy, cy) = e[1].sin_cos();
+    let (sz, cz) = e[2].sin_cos();
+    [
+        cz * cy,
+        cx * sz * cy + sx * sy,
+        sx * sz * cy - cx * sy,
+        0.,
+        -sz,
+        cx * cz,
+        sx * cz,
+        0.,
+        cz * sy,
+        cx * sz * sy - sx * cy,
+        sx * sz * sy + cx * cy,
+        0.,
+        0.,
+        0.,
+        0.,
+        1.,
+    ]
+}
+
+#[test]
+fn order_three_matrix_is_x_then_z_then_y() {
+    for angles in ANGLES {
+        let [x, y, z] = angles;
+        let matrix = euler_order3_matrix([x, y, z, 9.0]).unwrap();
+        let reference = reference_order3(angles.map(f64::from));
+        for (lane, (value, expected)) in matrix.iter().zip(reference).enumerate() {
+            assert!(
+                close(*value, expected as f32, 4e-6),
+                "{angles:?} lane {lane}: {value} != {expected}"
+            );
+        }
+    }
+    assert!(euler_order3_matrix([f32::NAN, 0.0, 0.0, 0.0]).is_err());
+}
+
 #[test]
 fn sin_cos_tracks_host_trig_and_rejects_unsupported() {
     for step in -400..=400 {
