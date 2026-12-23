@@ -7,13 +7,13 @@
 
 use super::Work;
 use crate::mission::trigger_handlers::{
-    self as handlers, Coverage, InsideQuery, ItemHandle as HandlerItem, KindEffect, KindReply,
-    Message as HandlerMessage, Occupant, OccupantQuery, Request, Runtime as Fields, Slot, Status,
-    Target, radius03, range, sequence,
+    self as handlers, ActorReach, Coverage, InsideQuery, ItemHandle as HandlerItem, KindEffect,
+    KindReply, Message as HandlerMessage, Occupant, OccupantQuery, Reach, Request,
+    Runtime as Fields, Slot, Status, Target, radius03, range, range27, sequence,
 };
 use crate::mission::triggers::runtime::{
     AttachedOp, Cx, Event, Halt, Inside, ItemHandle, KindRuntime, Kinds, Message, Pending,
-    Response, fade_alpha,
+    Response, distance_squared, fade_alpha, flags,
 };
 use crate::mission::triggers::{TriggerId, TriggerKind};
 
@@ -169,6 +169,42 @@ impl handlers::Host for Bridge<'_, '_> {
         }
     }
 
+    fn reach(&mut self) -> Option<Reach> {
+        if self.halt.is_some() {
+            return None;
+        }
+        let distance = self.distance?;
+        let Some(point) = self.cx.host.reference_point() else {
+            self.fail(Halt::unavailable(self.id, "trigger reference point"));
+            return None;
+        };
+        Some(Reach {
+            distance_squared_bits: distance.to_bits(),
+            point_y_bits: point[1].to_bits(),
+            position_y_bits: self.cx.graph.node(self.id).position_bits[1],
+        })
+    }
+
+    fn actor_reach(&mut self) -> Option<ActorReach> {
+        if self.halt.is_some() {
+            return None;
+        }
+        let actor = self.cx.host.actor_position(self.id)?;
+        let Some(point) = self.cx.host.reference_point() else {
+            self.fail(Halt::unavailable(self.id, "trigger reference point"));
+            return None;
+        };
+        let trigger = self.cx.graph.node(self.id).position();
+        Some(ActorReach {
+            trigger_squared_bits: distance_squared(trigger, point).to_bits(),
+            actor_squared_bits: distance_squared(actor, point).to_bits(),
+        })
+    }
+
+    fn signal_animator(&mut self, rt: &mut Fields, event: u32) {
+        self.mutate(rt, |cx, id| cx.signal_animator(id, event));
+    }
+
     fn refresh_shape(&mut self) {
         self.issue(Work::RefreshShape);
     }
@@ -198,9 +234,15 @@ impl handlers::Host for Bridge<'_, '_> {
     }
 
     fn resource_notify(&mut self, token: u32, value: u32, with_sender: bool) {
-        // The range exit is the one notify the app byte +0x191 suppresses.
+        // The range exit is the one notify the app byte +0x191 suppresses, and
+        // the one that passes the sender.
         let kind = self.cx.graph.node(self.id).kind;
-        if matches!(kind, TriggerKind::Range0c | TriggerKind::Range82) {
+        if with_sender
+            && matches!(
+                kind,
+                TriggerKind::Range0c | TriggerKind::Range27 | TriggerKind::Range82
+            )
+        {
             match self.ask(|cx, _| cx.host.sound_muted()) {
                 Some(false) => {}
                 Some(true) => return,
@@ -253,18 +295,25 @@ impl handlers::Host for Bridge<'_, '_> {
             | E::Actor12VariantMatches
             | E::Actor12InWindow
             | E::Actor12ActorIdle
+            | E::Actor12ActorResident
+            | E::Actor12ActorRemovable
+            | E::Actor12Fade
             | E::Radius74Step
+            | E::PickupTake { .. }
             | E::Radius03Spawn { .. } => self.ask(|cx, id| cx.host.kind_query(id, effect)),
             E::A3Marker { .. }
             | E::A3PlayerHook
             | E::Actor12OrderPlayer
             | E::Actor12ControllerCommand
             | E::Actor12MarkActor
+            | E::Actor12SetFade { .. }
+            | E::Checkpoint { .. }
             | E::Shape71Register
             | E::Shape71Unregister
             | E::AuxAcStart
             | E::AuxAcStop
             | E::RangeSpawn
+            | E::PickupUnregister
             | E::RangeRefresh
             | E::RangeItemActivate
             | E::RangeLinkSend
@@ -342,12 +391,12 @@ impl HandlerKind {
         slot: Slot,
         message: Option<HandlerMessage>,
     ) -> Result<Response, Halt> {
-        // The range slots read radius² straight from the record.
-        if matches!(
+        // These slots read radius² straight from the record.
+        let reads_radius = matches!(
             self.0,
             TriggerKind::Range0c | TriggerKind::Range27 | TriggerKind::Range82
-        ) && cx.graph.node(id).radius_squared_bits.is_none()
-        {
+        ) || (self.0 == TriggerKind::Actor12 && slot == Slot::ActiveUpdate);
+        if reads_radius && cx.graph.node(id).radius_squared_bits.is_none() {
             return Err(Halt {
                 trigger: id,
                 reason: Pending::NotDerived("radius squared"),
@@ -396,20 +445,22 @@ impl KindRuntime for HandlerKind {
                 cx.issue(id, Work::Kind(KindEffect::AuxAcStop));
                 Ok(())
             }
-            TriggerKind::Range27 => Err(Halt::unavailable(id, "Range27 exit 800c7fb0")),
             // `8003f160` detaches and forgets the item without releasing it.
             TriggerKind::StartPoint => {
                 cx.exit_children(id)?;
                 cx.graph.node_mut(id).attached = None;
                 Ok(())
             }
-            TriggerKind::Radius03 | TriggerKind::Range0c | TriggerKind::Range82 => {
+            TriggerKind::Radius03
+            | TriggerKind::Range0c
+            | TriggerKind::Range27
+            | TriggerKind::Range82 => {
                 let mut bridge = Bridge::new(cx, id);
                 let mut fields = bridge.load();
-                if self.0 == TriggerKind::Radius03 {
-                    radius03::exit(&mut fields, &mut bridge);
-                } else {
-                    range::exit(&mut fields, &mut bridge);
+                match self.0 {
+                    TriggerKind::Radius03 => radius03::exit(&mut fields, &mut bridge),
+                    TriggerKind::Range27 => range27::exit(&mut fields, &mut bridge),
+                    _ => range::exit(&mut fields, &mut bridge),
                 }
                 bridge.store(&fields);
                 bridge.finish()
@@ -420,6 +471,24 @@ impl KindRuntime for HandlerKind {
 }
 
 impl Cx<'_> {
+    /// Posts `event` to the trigger's animator when property mask bit26 allows.
+    fn signal_animator(&mut self, id: TriggerId, event: u32) -> Result<(), Halt> {
+        let node = self.graph.node(id);
+        if node.property_mask & flags::property::ANIMATOR == 0 {
+            Ok(())
+        } else if node.script.is_some() {
+            self.run_script(id, |vm, host| vm.post(event, host).map(drop))
+        } else if let Some(animator) = node.animator {
+            self.applied(
+                id,
+                |host| host.animator_signal(animator, event),
+                "animator signal",
+            )
+        } else {
+            Ok(())
+        }
+    }
+
     /// Sequence command `8017c510` for the trigger that owns the sequence.
     pub(in crate::mission::triggers::runtime) fn sequence_message(
         &mut self,

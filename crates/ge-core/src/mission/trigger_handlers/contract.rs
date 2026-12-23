@@ -231,6 +231,35 @@ pub enum PromptFade {
     Reset,
 }
 
+/// Trigger words the Range27 take routine `800c8270` can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PickupState {
+    /// Numeric3 (+0xa4). Bit31 marks the pickup taken.
+    pub flags: u32,
+    /// Numeric6..=8 (+0xb0..+0xb8), the ammunition words.
+    pub stock: [u32; 3],
+}
+
+/// Inputs of Range27's second, tighter test, as f32 bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reach {
+    /// The squared distance the preceding inside test reported.
+    pub distance_squared_bits: u32,
+    /// Reference point y (`805c958c`).
+    pub point_y_bits: u32,
+    /// Trigger position y (+0x14).
+    pub position_y_bits: u32,
+}
+
+/// Squared distances from the reference point, as f32 bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActorReach {
+    /// To the trigger position (+0x10).
+    pub trigger_squared_bits: u32,
+    /// To the owned actor's position (+0xf8).
+    pub actor_squared_bits: u32,
+}
+
 /// A native write or call with no result that the handler cannot perform
 /// itself. The host must apply these in the order they are issued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +312,14 @@ pub trait Host {
     fn deliver(&mut self, rt: &mut Runtime, target: Target, msg: Message);
     /// Inside test `80024250`.
     fn inside(&mut self, query: InsideQuery) -> Option<bool>;
+    /// Read after a successful [`InsideQuery::WithDepth`] test.
+    fn reach(&mut self) -> Option<Reach>;
+    /// Actor12's two distances.
+    fn actor_reach(&mut self) -> Option<ActorReach>;
+    /// Posts an event to the trigger's animator (+0x84), when it has one and
+    /// property mask bit26 is set. A script can change the trigger, so the
+    /// working copy is passed.
+    fn signal_animator(&mut self, rt: &mut Runtime, event: u32);
     /// Shape refresh `800273f0`, called only when a shape payload exists.
     fn refresh_shape(&mut self);
     /// Base deactivation tail `80025900`. It releases the owned item.
@@ -359,6 +396,29 @@ pub enum KindEffect {
     Actor12MarkActor,
     /// Actor12 active guard: actor +0x108 zero or actor flag 0x1000. Reply: Flag.
     Actor12ActorIdle,
+    /// Room residency (`8032b2e0`) of the actor's room (+0x164). Reply: Flag.
+    Actor12ActorResident,
+    /// Whether a non-resident actor may be removed: false only for an NPC
+    /// controller with `80068140` nonzero and +0x5c8 zero. Reply: Flag.
+    Actor12ActorRemovable,
+    /// Reads the actor controller's f32 at +0x90. Reply: [`KindReply::Value`].
+    Actor12Fade,
+    /// Writes the actor controller's f32 at +0x90.
+    Actor12SetFade { value_bits: u32 },
+    /// StartPoint checkpoint store (`8003f664..`). `entrance` is numeric0,
+    /// written to `806eb694+0x338` after clearing +0x35c, and passed with
+    /// `record` to `800cb010`. `options` is numeric1: without bit5 it shows
+    /// notice 0x43000007 and plays sound 0x2d700421, and bit6 is the
+    /// `80227170(805de4bc)` argument. `level` is numeric8 before the native
+    /// clamp into `805de4c8`. `sound` and `stream` are played.
+    Checkpoint {
+        entrance: u32,
+        options: u32,
+        record: u32,
+        sound: u32,
+        level: u32,
+        stream: u32,
+    },
     /// Radius74 step `80032a30`. Reply: Flag (true keeps the trigger active).
     Radius74Step,
     /// Shape71 global set `805cdaa4`: append when absent.
@@ -369,8 +429,23 @@ pub enum KindEffect {
     AuxAcStart,
     /// AuxAc vt+0x20 `800d6710(805d3194, trigger)`.
     AuxAcStop,
-    /// Range spawn vt+0x28 (`80031c50` Range0c, `80032180` Range82).
+    /// Range spawn vt+0x28 (`80031c50` Range0c, `80032180` Range82,
+    /// `800c7d20` Range27). Range27's body also appends the trigger to the
+    /// pickup list (`805d19a8`), and may rewrite its w78.
     RangeSpawn,
+    /// Range27 exit: ordered removal from the pickup list, when present.
+    PickupUnregister,
+    /// Range27 vt+0x2c `800c8270(trigger, distance)`: take or prompt for the
+    /// pickup. It does nothing without a suitable local player. `definition`
+    /// is w78, `options` numeric5 and `reserve` numeric9. Reply:
+    /// [`KindReply::Pickup`] with the trigger words as the routine left them.
+    PickupTake {
+        definition: u32,
+        options: u32,
+        reserve: u32,
+        distance_squared_bits: u32,
+        state: PickupState,
+    },
     /// Range vt+0x2c (`80031730` Range0c, `800324c0` Range82).
     RangeRefresh,
     /// Range item activation `80286b50` when header bit5 and the item
@@ -394,6 +469,10 @@ pub enum KindReply {
     Flag(bool),
     /// AD and Radius03 spawns: the new item when creation succeeded.
     Spawned(Option<ItemHandle>),
+    /// [`KindEffect::PickupTake`].
+    Pickup(PickupState),
+    /// A raw word, for [`KindEffect::Actor12Fade`].
+    Value(u32),
 }
 
 pub(super) fn pending(slot: Slot, missing: Missing) -> Pending {

@@ -49,10 +49,7 @@ Some slots are not handled here. `dispatch` returns `Pending` with an
 
 - Default receive slot `80023c70`: shared runtime.
 - Generic and CommonBe: shared runtime.
-- Range27 update and poll.
-- StartPoint message 0xa3 without numeric1 bit 0x20000000.
 - The Range82 item-control messages 0x10, 0x11, 0xa5, 0xa6 and 0xa9.
-- The Actor12 distance/despawn tail.
 
 SourceNull rows create no runtime object.
 
@@ -78,9 +75,21 @@ SourceNull rows create no runtime object.
   finishes after that sequence ends.
 - Radius1b fires when occupied, on message 0x10 or when an active countdown
   ends. It writes a pending level, or teleports within the level.
+- Actor12's distance tail removes a non-resident actor when its controller
+  allows, writes off a resident actor that is far from the player while the
+  player is near the trigger, and fades one out when both are outside the
+  radius. A write-off records the loss and posts animator event 0x103.
 - StartPoint turns a numeric1 request into a link send two updates later.
+  Message 0xa3 stores a checkpoint unless numeric1 bit 0x20000000 consumes it.
+  A typed numeric7 makes the store one-time; its gate read passes 1 to the
+  resource provider, not the token, as the original does.
 - The sequence rules deliver a sequence's message command to a link or to the
   owner, and mark the owner when the sequence ends.
+- Range27 is a pickup. Its poll stays out while the stored resource state is
+  nonzero and otherwise spawns the item on entry. While active it calls the
+  take routine inside a second radius (numeric2) and 1.5 units of height,
+  unless numeric3 bit 0x100 is set. Numeric3 bit31 finishes it on the next
+  call.
 - Range0c/82, Radius74, Shape71, AuxAc and Common8a follow the slot rules in
   the module sources.
 

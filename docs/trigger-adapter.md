@@ -94,14 +94,15 @@ Every method defaults to unavailable.
 | `script_system_tick`, `frame_seconds_bits` | Ticking script threads |
 | `context_locked` | Script event 0x105 |
 | `script_query` | Script player and profile opcodes |
-| `resource_query` | Resource-gated kinds and script op 0x34 |
+| `resource_query` | Resource-gated kinds, Range27's poll, the StartPoint checkpoint and script op 0x34 |
 | `occupant`, `line_of_sight` | Radius06 and Radius1b |
+| `actor_position` | The Actor12 distance tail |
 | `player_exists` | Radius1b |
 | `trigger_level`, `level_resident` | Radius1b firing |
 | `time_scale_bits` | An active Radius1b countdown |
 | `sequence_blocked_by_player` | Radius03 creating its sequence |
 | `prompt_fade_bits` | Radius03 with numeric1 bit 0x2 |
-| `kind_query` | AD, Actor12 and Radius03 spawns; Actor12 gates; Radius74 step |
+| `kind_query` | AD, Actor12 and Radius03 spawns; Actor12 gates, actor tests and fade read; Radius74 step; Range27 take |
 
 A host that answers `resource_query` should perform `ResourceNotify` in
 `perform`. Otherwise a later query in the same pass does not see the write.
@@ -113,7 +114,7 @@ A host that answers `resource_query` should perform `ResourceNotify` in
 | Variant | Meaning |
 | --- | --- |
 | `Trigger(Request)` | Player hold, sequence busy byte, prompt fade, item delete and skip, level bookkeeping, teleport, level change |
-| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, shape set, aux and Common8a actions |
+| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, pickup list removal, actor mark and fade write, checkpoint store, shape set, aux and Common8a actions |
 | `RefreshShape` | Shape payload refresh |
 | `ResourceNotify` | Resource-state write |
 | `MarkOccupant` | Occupant flag 0x10 |
@@ -126,13 +127,15 @@ offered to `perform`.
 
 ## Still pending
 
-A halt stops the whole tree pass. These slots are not decoded, so a full
-Tutorial graph cannot complete a pass yet:
+A halt stops the whole tree pass. Every slot of the Tutorial kinds now has a
+rule except Range82's item-control messages (0x10, 0x11, 0xa5, 0xa6, 0xa9 at
+`80032220`). Other halts come from providers the host has not supplied.
 
-- Range27 update, poll and exit (`800c8090`, `800c81c0`, `800c7fb0`). The
-  Tutorial has five rows, the first being its second trigger.
-- The Actor12 active tail (`80036744`).
-- StartPoint message 0xa3 without numeric1 bit 0x20000000 (`8003f58c`).
+Range27's three slots are reconstructed. Its item spawn (`800c7d20`) and take
+routine (`800c8270`) are host operations. A host that has not provided the take
+routine halts only when the player is inside the pickup's second radius. The
+later weapon swap (vtable +0x34, `800c8550`) also marks a pickup taken and has
+no runtime entry.
 
 Also not reconstructed: sequence playback and its command `0x16000110`, the
 script creation gate and system tick bodies, and the world countdown timer.

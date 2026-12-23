@@ -9,7 +9,7 @@ use crate::mission::objectives::{
 };
 use crate::mission::trigger_handlers::{
     self as handlers, KindEffect, KindReply, LevelChange, Occupant, OccupantQuery, Request,
-    radius1b, radius03,
+    radius1b, radius03, range27,
 };
 use crate::mission::trigger_scripts::program::{EVENT_SLOTS, PROGRAM_VERSION, events};
 use crate::mission::trigger_scripts::{self as scripts, CreateGate, Instruction, Program, State};
@@ -36,6 +36,9 @@ struct World {
     programs: HashMap<u64, Arc<Program>>,
     gate: Option<CreateGate>,
     spawn: Option<KindReply>,
+    stored: Option<u32>,
+    resident: bool,
+    actor: Option<[f32; 3]>,
     level: Option<Option<u32>>,
     hints: Vec<u32>,
     instances: u64,
@@ -66,6 +69,9 @@ impl World {
             programs: HashMap::new(),
             gate: Some(CreateGate::NotHandled),
             spawn: Some(KindReply::Spawned(Some(handlers::ItemHandle(70)))),
+            stored: None,
+            resident: false,
+            actor: None,
             level: Some(Some(THIS_LEVEL)),
             hints: Vec::new(),
             instances: 0,
@@ -155,8 +161,17 @@ impl Services for World {
         // The only occupant query in these fixtures is the exit volume's.
         Some((distance_squared([20.0, 0.0, 0.0], self.player) <= 9.0).then_some(Occupant(1)))
     }
-    fn kind_query(&mut self, _: TriggerId, _: KindEffect) -> Option<KindReply> {
-        self.spawn
+    fn resource_query(&mut self, _: u32) -> Option<u32> {
+        self.stored
+    }
+    fn kind_query(&mut self, _: TriggerId, effect: KindEffect) -> Option<KindReply> {
+        match effect {
+            KindEffect::Actor12ActorResident => Some(KindReply::Flag(self.resident)),
+            _ => self.spawn,
+        }
+    }
+    fn actor_position(&mut self, _: TriggerId) -> Option<[f32; 3]> {
+        self.actor
     }
     fn player_exists(&mut self) -> Option<bool> {
         Some(true)
@@ -549,18 +564,114 @@ fn a_host_that_performs_work_leaves_nothing_pending_but_the_level() {
     assert!(rt.pending_level_change().is_some());
 }
 
+const STORED: u32 = 0x4200_0031;
+
+fn pickup(value: u64) -> NodeSeed {
+    let mut seed = seed(value, TriggerKind::Range27);
+    seed.header = header::SKIP_ROOM_GATE;
+    seed.radius_squared_bits = Some(100.0f32.to_bits());
+    seed.numeric[2] = 1.0f32.to_bits();
+    seed.numeric[13] = STORED;
+    seed.variant_byte = 0;
+    seed
+}
+
 #[test]
-fn undecoded_slots_halt_with_their_native_entry() {
+fn a_pickup_spawns_offers_and_finishes_without_halting_the_pass() {
+    let mut world = World::new();
+    world.player = [5.0, 0.0, 0.0];
+    world.stored = Some(0);
+    // The second trigger is a pickup; the pass must reach the third.
     let mut rt = Runtime::new(
-        Graph::new(vec![seed(1, TriggerKind::Range27)]).unwrap(),
+        Graph::new(vec![
+            seed(1, TriggerKind::Active91),
+            pickup(2),
+            seed(3, TriggerKind::Active91),
+        ])
+        .unwrap(),
         Kinds::tutorial(),
     );
+    let report = rt.tree_pass(&mut world);
+    assert!(report.complete(), "{:?}", report.halted);
+    assert!(node(&rt, 2).is_active());
+    assert_eq!(work(&report), [(2, Work::Kind(KindEffect::RangeSpawn))]);
+    assert!(rt.attach_item(id(2), ItemHandle(9)));
+
+    // Outside the take radius nothing is asked of the player.
+    let report = rt.tree_pass(&mut world);
+    assert!(report.complete(), "{:?}", report.halted);
+    assert!(report.requests.is_empty());
+
+    // Inside it, the take routine marks the pickup.
+    world.player = [0.5, 0.0, 0.0];
+    world.spawn = Some(KindReply::Pickup(handlers::PickupState {
+        flags: range27::TAKEN,
+        stock: [0; 3],
+    }));
+    let report = rt.tree_pass(&mut world);
+    assert!(report.complete(), "{:?}", report.halted);
+    assert_eq!(node(&rt, 2).numeric()[3], range27::TAKEN);
+
+    let report = rt.tree_pass(&mut world);
+    assert!(report.complete(), "{:?}", report.halted);
+    assert!(node(&rt, 2).is_dead());
+    assert_eq!(node(&rt, 2).attached(), None);
+    let notify = |value, with_sender| {
+        (
+            2,
+            Work::ResourceNotify {
+                token: STORED,
+                value,
+                with_sender,
+            },
+        )
+    };
+    assert_eq!(
+        work(&report),
+        [
+            notify(1, false),
+            notify(0, true),
+            (2, Work::Kind(KindEffect::PickupUnregister)),
+        ]
+    );
+}
+
+#[test]
+fn a_pickup_without_a_stored_state_provider_halts_at_its_poll() {
+    let mut rt = Runtime::new(Graph::new(vec![pickup(1)]).unwrap(), Kinds::tutorial());
     let report = rt.tree_pass(&mut World::new());
     assert_eq!(
         report.halted.unwrap().reason,
         Pending::Handler(handlers::Pending {
             slot: handlers::Slot::InactivePoll,
-            missing: handlers::Missing::UndecodedPath(0x800c_81c0)
+            missing: handlers::Missing::ResourceProvider(STORED)
         })
     );
+}
+
+#[test]
+fn a_written_off_actor_signals_the_script_of_its_trigger() {
+    let program = program(&[(0x103, &[op(0xb7, 2, GOAL_KEY)])]);
+    let mut actor = scripted(1, TriggerKind::Actor12);
+    actor.radius_squared_bits = Some(4.0f32.to_bits());
+    actor.factory_status = FactoryStatus::Status2;
+    let mut rt = Runtime::new(Graph::new(vec![actor]).unwrap(), Kinds::tutorial());
+    let mut world = World::new().with_program(1, program);
+    world.player = [0.0; 3];
+    world.spawn = Some(KindReply::Flag(false));
+    assert!(rt.start_registered_scripts(&mut world).complete());
+    assert!(rt.attach_item(id(1), ItemHandle(9)));
+
+    // The actor is busy, not resident and not removable, so it stays.
+    let report = rt.tree_pass(&mut world);
+    assert!(report.complete(), "{:?}", report.halted);
+    assert!(node(&rt, 1).is_active());
+
+    // Resident, near its trigger and far from the player.
+    world.resident = true;
+    world.actor = Some([100.0, 0.0, 0.0]);
+    let report = rt.tree_pass(&mut world);
+    assert!(report.complete(), "{:?}", report.halted);
+    assert_eq!(world.state(GOAL_KEY), 2);
+    assert!(!node(&rt, 1).is_active());
 }

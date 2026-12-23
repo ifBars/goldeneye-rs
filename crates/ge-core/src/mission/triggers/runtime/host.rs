@@ -152,8 +152,13 @@ pub trait Services {
         None
     }
     /// The kind operations whose result steers the handler: the AD, Actor12
-    /// and Radius03 spawns, the three Actor12 gates and the Radius74 step.
+    /// and Radius03 spawns, the Actor12 gates, actor tests and fade read, the
+    /// Radius74 step and the Range27 take routine.
     fn kind_query(&mut self, _: TriggerId, _: KindEffect) -> Option<KindReply> {
+        None
+    }
+    /// Position of the actor a trigger owns (actor +0xf8).
+    fn actor_position(&mut self, _: TriggerId) -> Option<[f32; 3]> {
         None
     }
     fn player_exists(&mut self) -> Option<bool> {

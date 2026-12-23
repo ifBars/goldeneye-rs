@@ -344,13 +344,72 @@ fn start_point_delays_a_requested_send_by_two_updates() {
     assert_eq!(rt.flags, FLAG_SEND_PENDING);
 
     let mut host = FakeHost::new();
+    rt.numeric[1] = start_point::ARMED;
+    start_point::receive(&mut rt, &mut host, Message(0xa3)).unwrap();
+    assert_eq!(rt.numeric[1], 0);
+    assert_eq!(host.calls, vec![Call::Base(0xa3)]);
+}
+
+#[test]
+fn start_point_checkpoint_types_its_references_and_stores_once() {
+    let mut rt = runtime(&[
+        (0, 4),
+        (1, start_point::QUIET),
+        (4, 0x4300_0009),
+        (5, 0x2d70_0005),
+        (7, 0x4200_0031),
+        (8, 77),
+        (9, 0x2d70_0006),
+    ]);
+    let checkpoint = Call::Effect(KindEffect::Checkpoint {
+        entrance: 4,
+        options: start_point::QUIET,
+        record: 0x4300_0009,
+        sound: 0x2d70_0005,
+        level: 77,
+        stream: 0x2d70_0006,
+    });
+    let mut host = FakeHost::new().replies(&[Some(KindReply::Done)]);
+    host.resource = Some(0);
+    start_point::receive(&mut rt, &mut host, Message(0xa3)).unwrap();
+    assert_eq!(
+        host.calls,
+        vec![
+            Call::Base(0xa3),
+            Call::Resource(start_point::GATE_QUERY),
+            Call::Notify(0x4200_0031, 1, false),
+            checkpoint,
+        ]
+    );
+
+    // A stored answer skips the whole checkpoint.
+    let mut host = FakeHost::new();
+    host.resource = Some(1);
+    start_point::receive(&mut rt, &mut host, Message(0xa3)).unwrap();
+    assert_eq!(host.calls.len(), 2);
+
+    // Without a provider nothing is stored.
+    let mut host = FakeHost::new();
     assert_eq!(
         start_point::receive(&mut rt, &mut host, Message(0xa3))
             .unwrap_err()
             .missing,
-        Missing::UndecodedPath(0x8003_f58c)
+        Missing::ResourceProvider(start_point::GATE_QUERY)
     );
-    rt.numeric[1] = start_point::ARMED;
+
+    // Untyped words read as zero and there is no gate.
+    let mut rt = runtime(&[(4, 0x4300_0000), (7, 0x4100_0031), (9, 0x2e00_0001)]);
+    let mut host = FakeHost::new().replies(&[Some(KindReply::Done)]);
     start_point::receive(&mut rt, &mut host, Message(0xa3)).unwrap();
-    assert_eq!(rt.numeric[1], 0);
+    assert_eq!(
+        host.calls[1..],
+        [Call::Effect(KindEffect::Checkpoint {
+            entrance: 0,
+            options: 0,
+            record: 0,
+            sound: 0,
+            level: 0,
+            stream: 0,
+        })]
+    );
 }

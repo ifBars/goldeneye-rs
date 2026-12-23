@@ -1,7 +1,7 @@
 //! Range0c (`8056cde0`) and Range82 (`8056cda8`) item volumes. Both share the
 //! poll `80031de0`, the update `80031cc0` and the vt+0x20 tail `80031620`.
-//! Range27 shares only its receive slot with Range0c; its update and poll
-//! are not decoded.
+//! Range27 shares the receive slot and the vt+0x20 tail; its update and poll
+//! are in [`super::range27`].
 use super::contract::*;
 
 /// Header bit5: activate a spawned item whose controller byte +0x7d is zero.

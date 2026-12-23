@@ -6,6 +6,7 @@ mod coverage;
 mod exit_path;
 mod radius06;
 mod range;
+mod range27;
 mod relay;
 mod resource08;
 mod volumes;
@@ -30,6 +31,9 @@ pub(super) enum Call {
     Objective(u32),
     ObjectiveState(u32),
     Effect(KindEffect),
+    Reach,
+    ActorReach,
+    Signal(u32),
     Request(Request),
 }
 
@@ -51,6 +55,8 @@ pub(super) struct FakeHost {
     pub level: Option<Option<u32>>,
     pub resident: Option<bool>,
     pub level_pending: Option<bool>,
+    pub reach: Option<Reach>,
+    pub actor_reach: Option<ActorReach>,
     pub frame_seconds: Option<f32>,
     pub time_scale: Option<f32>,
 }
@@ -85,6 +91,17 @@ impl Host for FakeHost {
     fn inside(&mut self, query: InsideQuery) -> Option<bool> {
         self.calls.push(Call::Inside(query));
         self.inside.pop_front().flatten()
+    }
+    fn reach(&mut self) -> Option<Reach> {
+        self.calls.push(Call::Reach);
+        self.reach
+    }
+    fn actor_reach(&mut self) -> Option<ActorReach> {
+        self.calls.push(Call::ActorReach);
+        self.actor_reach
+    }
+    fn signal_animator(&mut self, _: &mut Runtime, event: u32) {
+        self.calls.push(Call::Signal(event));
     }
     fn refresh_shape(&mut self) {
         self.calls.push(Call::Shape);

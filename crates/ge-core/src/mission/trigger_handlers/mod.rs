@@ -20,6 +20,7 @@ pub mod radius03;
 pub mod radius06;
 pub mod radius1b;
 pub mod range;
+pub mod range27;
 pub mod relay;
 pub mod resource08;
 pub mod sequence;
@@ -27,9 +28,10 @@ pub mod start_point;
 pub mod volumes;
 
 pub use contract::{
-    FLAG_ACTIVE, FLAG_FINISHED, FLAG_SEND_PENDING, HEADER_DISABLED, Host, InsideQuery, ItemHandle,
-    KindEffect, KindReply, LevelChange, Link, Message, Missing, Occupant, OccupantQuery, Outcome,
-    Pending, PromptFade, Request, Runtime, Slot, Status, Target,
+    ActorReach, FLAG_ACTIVE, FLAG_FINISHED, FLAG_SEND_PENDING, HEADER_DISABLED, Host, InsideQuery,
+    ItemHandle, KindEffect, KindReply, LevelChange, Link, Message, Missing, Occupant,
+    OccupantQuery, Outcome, Pending, PickupState, PromptFade, Reach, Request, Runtime, Slot,
+    Status, Target,
 };
 
 use crate::mission::triggers::TriggerKind;
@@ -44,8 +46,6 @@ pub enum Coverage {
     DefaultReceive,
     /// Generic and CommonBe, owned by the shared runtime.
     SharedRuntime,
-    /// Native body identified but not decoded.
-    Undecoded(u32),
     /// Kind absent from the Tutorial survey; not examined by this module.
     NotSurveyed,
 }
@@ -66,8 +66,8 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
         | TriggerKind::Ad
         | TriggerKind::Actor12
         | TriggerKind::Range0c
-        | TriggerKind::Range82 => [Here, Here, Here],
-        TriggerKind::Range27 => [Undecoded(0x800c_8090), Undecoded(0x800c_81c0), Here],
+        | TriggerKind::Range82
+        | TriggerKind::Range27 => [Here, Here, Here],
         TriggerKind::Radius1b | TriggerKind::Radius03 | TriggerKind::StartPoint => {
             [Here, Here, Here]
         }
@@ -96,7 +96,6 @@ pub fn dispatch<H: Host + ?Sized>(
         Coverage::Here => {}
         Coverage::DefaultReceive => return unowned(0x8002_3c70),
         Coverage::SharedRuntime => return unowned(0),
-        Coverage::Undecoded(entry) => return unowned(entry),
         Coverage::NotSurveyed => return unowned(0),
     }
     let message = || msg.ok_or(contract::pending(slot, Missing::KindStep));
@@ -136,6 +135,8 @@ pub fn dispatch<H: Host + ?Sized>(
         (K::Actor12, Slot::ReceiveMessage) => actor12::receive(rt, host, message()?),
         (K::Range0c | K::Range82, Slot::ActiveUpdate) => range::active_update(rt, host),
         (K::Range0c | K::Range82, Slot::InactivePoll) => range::inactive_poll(rt, host),
+        (K::Range27, Slot::ActiveUpdate) => range27::active_update(rt, host),
+        (K::Range27, Slot::InactivePoll) => range27::inactive_poll(rt, host),
         (K::Range0c | K::Range27, Slot::ReceiveMessage) => {
             range::receive_tail(rt, host, message()?)
         }
