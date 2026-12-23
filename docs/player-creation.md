@@ -499,6 +499,11 @@ Player virtual `+134` (`8010d4f0`) then runs on the default `+e59 == 0` branch:
 4. The closing stores match the constructor callback's: `+e60`, `+704`, the
    physics motion clear, `+708` and `+220 |= 1`.
 
+One open discrepancy: the constructor's callback is this same virtual with
+`+704` zero, and its first invocation is reconstructed as `0900071e` with
+stored direction -1. The instructions of `8010d2a0` give `0900071f` for that
+direction. The constructor path has not been changed or re-verified.
+
 The virtual ends with `8015df90`, which picks script `04001dac` for this
 weapon row, and `801536c0`. For the default weapon that is the same cleanup
 path the constructor already takes, with every link NULL, so the constructor's
