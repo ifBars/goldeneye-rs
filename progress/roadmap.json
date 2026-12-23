@@ -172,8 +172,8 @@
       "acceptance": "Compare trajectories, acceleration, crouching, leaning, and traversal.",
       "state": "in_progress",
       "weight": 4,
-      "progress": 10,
-      "basis": "Locomotion and fall rules are tested; the player cannot move."
+      "progress": 25,
+      "basis": "Input reaches movement and static contact queries in the native game; walking waits for the player pose and contact response."
     },
     {
       "id": "sim.collision",
@@ -493,7 +493,7 @@
       "state": "in_progress",
       "weight": 2,
       "progress": 25,
-      "basis": "Keyboard and mouse drive menus; gameplay and gamepad input are unwired and untested on hardware."
+      "basis": "Keyboard and mouse drive menus and reach in-mission movement; gamepads are unwired and untested on hardware."
     },
     {
       "id": "platform.save",
