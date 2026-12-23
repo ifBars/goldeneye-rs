@@ -27,7 +27,7 @@ the live path:
 | Root motion and order-four rotations | `animation::root_motion`, `animation::rotation` | [locomotion-root-motion.md](locomotion-root-motion.md) |
 | Gameplay camera, eye, shake, bob | `camera` | [gameplay-camera.md](gameplay-camera.md) |
 | Post-preload cursors, publication, phase 21 | `mission::player::constructor`, `mission::session::player_load` | [player-creation.md](player-creation.md) |
-| Trigger runtime, per-kind handlers, scripts | `mission::triggers::runtime`, `mission::trigger_handlers`, `mission::trigger_scripts` | [trigger-runtime.md](trigger-runtime.md), [trigger-handlers.md](trigger-handlers.md), [trigger-scripts.md](trigger-scripts.md) |
+| Trigger runtime, per-kind handlers, scripts | `mission::triggers::runtime`, `mission::trigger_handlers`, `mission::trigger_scripts` | [trigger-runtime.md](trigger-runtime.md), [trigger-handlers.md](trigger-handlers.md), [trigger-scripts.md](trigger-scripts.md), [trigger-adapter.md](trigger-adapter.md) |
 | Objectives, hint panel, notices | `mission::objectives`, `hud` | [mission-objectives.md](mission-objectives.md), [tutorial-hud.md](tutorial-hud.md) |
 
 ## Track 1: profiles (unblocks the critical path)
@@ -154,15 +154,13 @@ Known risks to verify on real hardware before claiming support:
 These run in parallel with Tracks 1 and 2 and are ordered by how much they
 block play:
 
-1. Capsule-versus-triangle kernel `802d90c0`, so the player stands on and is
-   blocked by world geometry. The sphere (`802dc330`) and kind-2 (`802db040`)
-   kernels follow.
-2. Fractional frame decoder `8029ca30`, so 30 fps clips sampled at 60 Hz give
-   real root motion and walk speed. Then the blend-coordinate and mode-hash
-   binding (`player+0x710`).
-3. An adapter between the trigger runtime core (`Kinds` registry) and the
-   per-kind handlers' `contract::Host`, plus the Radius03 → Radius1b hop on the
-   Tutorial exit path.
+1. The capsule/triangle kernel `802d90c0` is reconstructed. Bind the static-mesh
+   capsule gather `802ccdd0` so level geometry reaches it; the kind-2 kernel
+   `802db040` and transforms follow.
+2. The fractional frame decoder `8029ca30` is reconstructed. Bind the blend
+   coordinate and mode hash (`player+0x710`) so root motion gives walk speed.
+3. The trigger runtime, handlers and scripts are connected. Decode `Range27`
+   (`800c8090`, `800c81c0`, `800c7fb0`), which halts a real Tutorial tree pass.
 4. Action identities (fire, aim, crouch, reload, use, switch, melee, pause), the
    yaw-rate helper and the Wii Remote pointer filter (`801c9a90`).
 5. Gameplay HUD: reticle, ammo and health from the HUD constructor (`8018b8d0`).

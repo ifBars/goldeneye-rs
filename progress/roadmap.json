@@ -63,7 +63,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 50,
-      "basis": "Skeletons, clips and integer frames decode; the fractional frame decoder is missing."
+      "basis": "Skeletons, clips, integer and fractional frames decode; some rotation orders and adjustments are missing."
     },
     {
       "id": "assets.audio",
@@ -213,7 +213,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Tutorial triggers are constructed at load; runtime, handlers and scripts are tested but unwired."
+      "basis": "Tutorial triggers are constructed at load; the connected runtime, handlers and scripts are tested but unwired."
     },
     {
       "id": "sim.animation",
