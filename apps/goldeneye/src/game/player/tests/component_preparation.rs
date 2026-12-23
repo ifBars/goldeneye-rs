@@ -57,7 +57,7 @@ impl ge_core::animation::mode::runtime::Provider for ModeSource {
     fn resolve_mode(&mut self, reference: u32) -> Result<Option<usize>> {
         self.calls.push("resolve");
         match reference {
-            0x0900_071e => Ok(Some(1)),
+            0x0900_071f => Ok(Some(1)),
             0 => Ok(Some(0)),
             _ => anyhow::bail!("fallback must not precede pending command effects"),
         }
@@ -627,7 +627,7 @@ fn initial_selector_chain_with_phase(
     );
     let mut action = ge_core::mission::player::actions::Pending::begin(&base, &mut reset).unwrap();
     assert_eq!(reset.byte(0xc7c), Some(0xff));
-    assert_eq!(action.generic(), 0x0900_071e);
+    assert_eq!(action.generic(), 0x0900_071f);
     action
         .bind_components(&preparation, world.item(receipt.item()).unwrap())
         .unwrap();

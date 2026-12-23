@@ -21,7 +21,7 @@ fn first_action_return_keeps_enclosing_callback_and_repeat_execution_pending() {
     let action = returned_action();
     super::super::player_action::validate(&action).unwrap();
     assert_eq!(action["callback_returned"], false);
-    assert_eq!(action["generic_request"], 0x0900_071e);
+    assert_eq!(action["generic_request"], 0x0900_071f);
     for (key, value) in [
         ("callback_returned", json!(true)),
         ("action_invocation_returned", json!(false)),

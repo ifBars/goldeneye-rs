@@ -8,7 +8,7 @@ fn fixture() -> Value {
             "inventory_key":0x0200_0830u32,"records":1,"selected_record":0,"count":1,"limit":1,
             "flags":0,"ordinal_raw":255,"guns_resource":0x0109_000fu32,"guns_payload_bytes":7_765_056,
             "metadata_source_index":0,"metadata_primary_key":0x4b00_002cu32,"weapon_registry_keys":38,
-            "weapon_order_keys":29,"selected_order_index":27,"primary_request":0x0900_071eu32,
+            "weapon_order_keys":29,"selected_order_index":27,"primary_request":0x0900_071fu32,
             "secondary_request":0x0900_0b70u32,"static_data":{
                 "game_id":"SJBE52","revision":0,"main_dol_partition_offset":261_888,
                 "dol_bytes":6_087_648,"dol_sha256":DOL,"data_section_index":5,

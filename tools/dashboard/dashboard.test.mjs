@@ -2418,7 +2418,7 @@ function withRepeatedAction(report,stage='returned') {
     const dispatch={phase:'returned',captured_position_bits:0,captured_head_present:true,captured_matched:true,
       tp_coordinate_written:false,seek_bits:0,seek_node_present:false,seek_returned:true,override_writes:2,
       fp_coordinate_bits:0,fp_coordinate_written:false,tp_active_slots:3,fp_active_slots:2,
-      calls:[repeatModeCallFixture('third_person',0x090000a1,false,0x0900071e),repeatModeCallFixture('third_person_secondary',0x090000a2,false,0x0900071e),repeatModeCallFixture('first_person',0x090000a3,true,0)],state_sha256:'f'.repeat(64)};
+      calls:[repeatModeCallFixture('third_person',0x090000a1,false,0x0900071f),repeatModeCallFixture('third_person_secondary',0x090000a2,false,0x0900071f),repeatModeCallFixture('first_person',0x090000a3,true,0)],state_sha256:'f'.repeat(64)};
     c.repeat_action={stage,generic_request:0x09000765,parameter_bits:0x7f7fffff,weapon_key:a.weapon_key,variant:a.variant,
       remap_calls:3,map_rows_read:3,fp_mapped:0x090000a3,tp_mapped:0x090000a1,tp_secondary_mapped:0x090000a2,
       mapping_state_sha256:'a'.repeat(64),dispatch,suffix,action_invocation_returned:stage==='returned',callback_returned:false,state_sha256:'b'.repeat(64)};
@@ -3252,7 +3252,7 @@ function withNativeFp(report) {
   withReturnedFp(report);
   for(const probe of [...report.menu.details.game_session.difficulty_probes,report.menu.details.game_session.cancel_reentry]) {
     const a=probe.window.game_session.active.world_initialization.player_initialization.component_initialization.initial_action,fp=a.fp_dispatch;
-    a.fp_mapped=0x0900071e;Object.assign(fp.selector,{requested:a.fp_mapped,target_index:13,transition_rows:5,commands_issued:2,commands_executed:2,return_word:0x0900000b});
+    a.fp_mapped=0x0900071f;Object.assign(fp.selector,{requested:a.fp_mapped,target_index:14,transition_rows:5,commands_issued:2,commands_executed:2,return_word:0x0900000b});
     Object.assign(fp,{setter_return_word:0x0900000b,primary_changed:true,mask_commands_returned:1,mask_capture:maskEffectsPlayerFixture()});
     Object.assign(fp.command,{set_reference:9,set_index:9,effective_flags_or:39});
     const h=fp.command.last_completed_child;h.descriptor_index=187;h.phase_zero.frame_range=76;h.phase_zero.position.descriptor_index=11;
@@ -3448,7 +3448,7 @@ function tpDispatchPlayerFixture() {
     rate_queries:0,rate_returns:0,clip_reuses:0,position_returns:0,pending_dependency:null,rate_bits:[null,null],state_sha256:'e'.repeat(64)};
 }
 function initialActionPlayerFixture() {
-  return {stage:'tp_command_pending',generic_request:0x0900071e,parameter_bits:0,direction_raw:255,
+  return {stage:'tp_command_pending',generic_request:0x0900071f,parameter_bits:0,direction_raw:255,
     weapon_key:0x020000ab,variant:0,remap_calls:3,map_rows_read:20,fp_mapped:0x090000ab,tp_mapped:0x090000ac,
     tp_secondary_mapped:0x090000ad,source_tables_reused:true,mode_controls_created:4,mode_history_updated:false,
     callback_returned:false,action_invocation_returned:false,state_sha256:'a'.repeat(64),mapping_state_sha256:'b'.repeat(64),tp_capture:tpCapturePlayerFixture(),tp_selector:tpSelectorPlayerFixture(),tp_command:tpCommandPlayerFixture(),tp_dispatch:tpDispatchPlayerFixture(),fp_dispatch:null,suffix:null};

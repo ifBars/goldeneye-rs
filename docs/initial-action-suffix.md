@@ -6,7 +6,7 @@ camera and does not finish the enclosing player callback.
 
 ## Mask lookup and application
 
-The caller classifies the retained primary mode. The fresh mode `0x0900071e`
+The caller classifies the retained primary mode. The fresh mode `0x0900071f`
 selects state 1. Secondary history is read for classification only when the
 primary mode does not select a specific state.
 

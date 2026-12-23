@@ -84,7 +84,7 @@ pub(super) fn build(
         ) && state.player() == player.base.player()
             && state.resolved().len() == 3
             && owner.mappings.len() == 3
-            && state.generic() == 0x0900_071e
+            && state.generic() == 0x0900_071f
             && player.reset.byte(0xc7c) == Some(0xff)
             && player.base.word(0x704) == Some(0),
         "initial action caller boundary differs"

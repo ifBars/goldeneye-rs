@@ -402,7 +402,7 @@ one inline clip, range76, animation directory11 and FPS30. Insertion raises acti
 count to two without an old-head copy in that previously empty slot.
 
 Both FP commands return before the cursor returns 0x0900000b. The setter stores
-the requested generic and mapped modes, both 0x0900071e, rather than that returned
+the requested generic and mapped modes, both 0x0900071f, rather than that returned
 word. Comparing the saved NULL primary head with the new control clears secondary
 history. A final slot-one blend-coordinate helper returns before FP dispatch.
 The first action invocation now completes its ordered mask-attribute and parameter
@@ -499,10 +499,13 @@ Player virtual `+134` (`8010d4f0`) then runs on the default `+e59 == 0` branch:
 4. The closing stores match the constructor callback's: `+e60`, `+704`, the
    physics motion clear, `+708` and `+220 |= 1`.
 
-One open discrepancy: the constructor's callback is this same virtual with
-`+704` zero, and its first invocation is reconstructed as `0900071e` with
-stored direction -1. The instructions of `8010d2a0` give `0900071f` for that
-direction. The constructor path has not been changed or re-verified.
+The constructor reaches this same virtual through `8012e830` virtual `+168`,
+virtual `+10` (`8012f640`) and `80130cc0`, with `+704` still zero. Its fresh
+heading is `0.0`, aim byte `+c54` is zero and paired bytes `+d00/+d01` are
+zero, so `8010d2a0` selects and stores direction -1. In the normal unpaired
+branch, `neg` followed by `andc` reduces that signed -1 input to zero before
+the arithmetic shift; adding the base therefore returns `0900071f`.
+Direction +1 is the case that subtracts one and returns `0900071e`.
 
 The virtual ends with `8015df90`, which picks script `04001dac` for this
 weapon row, and `801536c0`. For the default weapon that is the same cleanup

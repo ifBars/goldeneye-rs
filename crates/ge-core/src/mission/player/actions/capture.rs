@@ -14,7 +14,7 @@ impl Pending {
     ) -> Result<()> {
         ensure!(
             self.stage == Stage::AwaitingThirdPersonDispatch
-                && self.generic == 0x0900_071e
+                && self.generic == 0x0900_071f
                 && self.components.is_some_and(|ids| components
                     .animator()
                     .is_some_and(|tp| tp.identity() == ids[1])),

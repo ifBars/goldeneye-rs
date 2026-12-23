@@ -79,7 +79,7 @@ impl InitialInventory {
             map_rows: 4096,
             remap_steps: 64,
         };
-        let primary = tables.map_fp_normal(record.key, 0x0900_071e, 0, budget, |mode| {
+        let primary = tables.map_fp_normal(record.key, 0x0900_071f, 0, budget, |mode| {
             Ok(view.resolve_mode(mode)?.is_some())
         })?;
         let secondary = tables.map_fp_normal(record.key, 0x0900_0765, 0, budget, |mode| {

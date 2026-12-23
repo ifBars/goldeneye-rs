@@ -1589,9 +1589,9 @@ fn validate_tutorial_fp(player: &Value) -> Result<()> {
             && fp["fallback"] == 0x0900_065eu32
             && count(fp, "fallback_writes")? > count(&action["tp_capture"], "fallback_writes")?
             && selector["stage"] == "returned"
-            && selector["requested"] == 0x0900_071eu32
+            && selector["requested"] == 0x0900_071fu32
             && selector["previous"] == 0
-            && selector["target_index"] == 13
+            && selector["target_index"] == 14
             && selector["attempts"] == 1
             && selector["lookups"] == 2
             && selector["transition_rows"] == 5
@@ -1751,8 +1751,8 @@ fn validate_tutorial_repeat(player: &Value) -> Result<()> {
         "Tutorial repeated action did not complete its real setters, seek and second suffix"
     );
     for (ordinal, index, attempts, lookups, rows, set, tracked, previous) in [
-        (0, 169, 2, 3, 150, 156, false, 0x0900_071eu32),
-        (1, 172, 2, 3, 153, 159, false, 0x0900_071eu32),
+        (0, 169, 2, 3, 150, 156, false, 0x0900_071fu32),
+        (1, 172, 2, 3, 153, 159, false, 0x0900_071fu32),
         (2, 143, 1, 2, 139, 85, true, 0),
     ] {
         let call = &dispatch["calls"][ordinal];

@@ -43,13 +43,13 @@ pub(in crate::menu::game_session) fn returned_action() -> Value {
 }
 pub(in crate::menu::game_session) fn native_action() -> Value {
     let mut action = returned_action();
-    action["fp_mapped"] = json!(0x0900_071e);
+    action["fp_mapped"] = json!(0x0900_071f);
     let fp = &mut action["fp_dispatch"];
     fp["mask_commands_returned"] = json!(1);
     fp["mask_capture"] = super::super::player_mask::tests::fixture();
     let selector = &mut fp["selector"];
-    selector["requested"] = json!(0x0900_071e);
-    selector["target_index"] = json!(13);
+    selector["requested"] = json!(0x0900_071f);
+    selector["target_index"] = json!(14);
     selector["transition_rows"] = json!(5);
     selector["commands_issued"] = json!(2);
     selector["commands_executed"] = json!(2);

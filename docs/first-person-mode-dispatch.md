@@ -40,7 +40,7 @@ skip cleanup. Only its real return lets the mode cursor acknowledge that command
 ## Dispatch return and remaining work
 
 The cursor returns 0x0900000b after both commands. The tracked setter writes the
-requested generic and mapped modes, both 0x0900071e, before reading the new primary
+requested generic and mapped modes, both 0x0900071f, before reading the new primary
 head. Its identity changed from NULL to a captured control, whose comparison
 word is zero, so secondary history is cleared. The slot 1 coordinate helper
 then uses the actual reset input and FP dispatch returns.

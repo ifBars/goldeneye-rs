@@ -21,8 +21,8 @@ fn call_fixture(target: &str, requested: u32, tracks: bool, previous: u32) -> Va
 pub(in crate::menu::game_session) fn pending_component() -> Value {
     let initial = super::super::player_suffix::tests::returned_action();
     let mut calls = [
-        call_fixture("third_person", 0x0900_0767, false, 0x0900_071e),
-        call_fixture("third_person_secondary", 0x0900_0768, false, 0x0900_071e),
+        call_fixture("third_person", 0x0900_0767, false, 0x0900_071f),
+        call_fixture("third_person_secondary", 0x0900_0768, false, 0x0900_071f),
         call_fixture("first_person", 0x0900_0766, true, 0),
     ];
     calls[2]["fallback_writes"] = json!(6);

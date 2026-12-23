@@ -37,7 +37,7 @@ pub(super) fn validate(state: &Value) -> Result<()> {
     )?;
     ensure!(
         player_selector::dependency(&state["stage"]).is_some()
-            && state["generic_request"] == 0x0900_071eu32
+            && state["generic_request"] == 0x0900_071fu32
             && state["parameter_bits"] == 0
             && state["direction_raw"] == 255
             && count(state, "weapon_key")? <= u64::from(u32::MAX)
@@ -83,7 +83,7 @@ pub(super) mod tests {
     use super::*;
     use serde_json::json;
     pub(in super::super) fn fixture() -> Value {
-        json!({"stage":"tp_command_pending","generic_request":0x0900_071e,"parameter_bits":0,"direction_raw":255,
+        json!({"stage":"tp_command_pending","generic_request":0x0900_071f,"parameter_bits":0,"direction_raw":255,
             "weapon_key":0x0200_00ab,"variant":0,"remap_calls":3,"map_rows_read":20,"fp_mapped":0x0900_00ab,
             "tp_mapped":0x0900_00ac,"tp_secondary_mapped":0x0900_00ad,"source_tables_reused":true,
             "mode_controls_created":4,"mode_history_updated":false,"callback_returned":false,"action_invocation_returned":false,

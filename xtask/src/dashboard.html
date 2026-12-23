@@ -1454,7 +1454,7 @@
             return returned&&v.pending_dependency===null&&(v.repeat_generic===null ? v.repeat_parameter_bits===null : [0x09000765,0x090007a7].includes(v.repeat_generic)&&v.repeat_parameter_bits===0x7f7fffff);
           },
           actionValid=(state,skeleton,fpRefresh)=>closed(state,["stage","generic_request","parameter_bits","direction_raw","weapon_key","variant","remap_calls","map_rows_read","fp_mapped","tp_mapped","tp_secondary_mapped","source_tables_reused","mode_controls_created","mode_history_updated","callback_returned","action_invocation_returned","state_sha256","mapping_state_sha256","tp_capture","tp_selector","tp_command","tp_dispatch","fp_dispatch","suffix"])
-            && selectorDependency(state.stage)!==null && state.generic_request===0x0900071e && state.parameter_bits===0 && state.direction_raw===255
+            && selectorDependency(state.stage)!==null && state.generic_request===0x0900071f && state.parameter_bits===0 && state.direction_raw===255
             && count(state.weapon_key) && state.weapon_key<=0xffffffff && count(state.variant) && state.variant<=1
             && state.remap_calls===3 && count(state.map_rows_read) && state.map_rows_read<=12288
             && ["fp_mapped","tp_mapped","tp_secondary_mapped"].every(key=>count(state[key]) && state[key]>0 && state[key]<=0xffffffff)

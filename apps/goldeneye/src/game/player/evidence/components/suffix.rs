@@ -176,11 +176,11 @@ pub(super) fn build_for(
         state.generic() == 0x0900_0765 && player.reset.word(0x710) == Some(0x0900_0765);
     if s.stage() == SuffixStage::Returned
         && s.classification() == 1
-        && (state.generic() == 0x0900_071e || repeated_secondary)
+        && (state.generic() == 0x0900_071f || repeated_secondary)
         && [0x99c, 0x9a0, 0x9a4, 0xc8c]
             .into_iter()
             .all(|at| player.reset.word(at) == Some(0))
-        && player.reset.word(0x70c) == Some(0x0900_071e)
+        && player.reset.word(0x70c) == Some(0x0900_071f)
     {
         let fp = player
             .components

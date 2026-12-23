@@ -41,7 +41,7 @@ impl CallbackTail {
     pub fn begin(first: &Pending, second: &Pending, dispatch: &repeat::Dispatch) -> Result<Self> {
         ensure!(
             first.stage() == super::Stage::Returned
-                && first.generic() == 0x0900_071e
+                && first.generic() == 0x0900_071f
                 && first.parameter_bits() == 0
                 && first
                     .action_suffix()

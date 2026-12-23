@@ -251,7 +251,7 @@ fn inventory(value: &Value) -> Result<()> {
         ("weapon_registry_keys", 38),
         ("weapon_order_keys", 29),
         ("selected_order_index", 27),
-        ("primary_request", 0x0900_071e),
+        ("primary_request", 0x0900_071f),
         ("secondary_request", 0x0900_0b70),
     ] {
         ensure!(
