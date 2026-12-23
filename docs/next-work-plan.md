@@ -86,10 +86,12 @@ With a real profile name supplied, continue native New Game:
    the constructor and runs publication through both user `+38` stores.
 2. Done: the post-publication reset `80139d90` returns, including its action
    replays, `8010d4f0` and `801536c0`, and the caller sets the created byte.
-3. Partly done: the native path runs the phase-21 cursor through the completion
-   poll and the user's player and item binding. Next are the user snapshot
-   refresh helpers starting at `801c82f0`, then the camera creation, world-view
-   registration (`0x8032b450`) and view configuration (`0x802cbbf0`).
+3. Partly done: the native path runs the phase-21 cursor through the user
+   binding, the five snapshot refreshes, the StartPoint attach and its script,
+   and camera item creation. It stops in the view tail at `80009a40`, which
+   needs the game display viewport. Next are that owner, the render views
+   (`80170c90`), world-view registration (`0x8032b450`), view configuration
+   (`0x802cbbf0`) and the first camera update.
 4. Phases 22 to 26 are reconstructed as a cursor; supply its providers and reach
    the first in-mission frame (see
    [phase 22 and the first frame](phase22-first-frame.md)).

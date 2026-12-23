@@ -1,8 +1,9 @@
 //! The creation tail after the constructor returns: member slot, completion
 //! object, user link and user player stores, then the post-publication virtual.
 //! Once that virtual returns, the caller stores the created byte and loader
-//! phase 21 polls, binds the user's player and item, and waits at the first
-//! user snapshot refresh.
+//! phase 21 binds the user's player and item, refreshes the user snapshot, runs
+//! the StartPoint attach and its script, creates the camera item and waits in
+//! the view tail.
 use super::{closed, count};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 pub(super) const STAGE: &str = "player_creation_publication_pending";
 pub(super) const CREATED_STAGE: &str = "player_phase21_pending";
 /// The only phase-21 stop the supported Tutorial reaches.
-const PHASE21_STOP: &str = "phase21_user_snapshot_801c82f0";
+const PHASE21_STOP: &str = "phase21_game_viewport_80009a40";
 /// Level loadout code and every dirty bit, including the primary mode change.
 const TUTORIAL_CODE: u64 = 0x4540_0015;
 const DIRTY_MASK: u64 = 0x21e1;
@@ -92,10 +93,8 @@ pub(super) fn validate(c: &Value) -> Result<()> {
     );
     if published {
         ensure!(
-            c["phase21"]
-                == json!({"stage":"user","user_player_bound":true,"user_item_linked":true,
-                    "pending_dependency":PHASE21_STOP}),
-            "phase21 effects differ from its snapshot refresh stop"
+            c["phase21"] == phase21(),
+            "phase21 effects differ from its view tail stop"
         );
         validate_reset(&c["publication_reset"])
     } else {
@@ -105,6 +104,18 @@ pub(super) fn validate(c: &Value) -> Result<()> {
         );
         Ok(())
     }
+}
+
+/// The Tutorial's one user: six refresh calls with no change, the StartPoint
+/// script's single ENABLE delivery and a camera item in mode 0.
+pub(super) fn phase21() -> Value {
+    json!({"stage":"tail","user_player_bound":true,"user_item_linked":true,
+        "snapshot_refreshes":6,"snapshot_changes":0,"controller_classic":0,
+        "snapshot_tail_cleared":true,"input_channel_linked":true,
+        "startpoint_linked":true,"startpoint_attached":true,"script_deliveries":1,
+        "camera_item_created":true,"camera_registered":true,"camera_physics_bound":true,
+        "camera_mode_zero":true,"user_camera_linked":true,
+        "pending_dependency":PHASE21_STOP})
 }
 
 /// Inventory rebuild, both animator flushes, the three action replays and the
@@ -150,14 +161,15 @@ fn validate_reset(reset: &Value) -> Result<()> {
 }
 
 /// Measured Tutorial checkpoint: first member slot, linked type-4 completion
-/// object, both user stores, the returned reset and the phase-21 user binding.
+/// object, both user stores, the returned reset and phase 21 through camera
+/// creation.
 pub(super) fn validate_native(c: &Value) -> Result<()> {
     ensure!(
         c["stage"] == CREATED_STAGE
             && c["pending_dependency"] == PHASE21_STOP
             && c["publication_member_slot"] == 0
             && c["publication_user_player_stored"] == true,
-        "Tutorial creation does not stop at the phase-21 snapshot refresh"
+        "Tutorial creation does not stop in the phase-21 view tail"
     );
     Ok(())
 }

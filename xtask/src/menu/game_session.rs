@@ -2142,6 +2142,9 @@ fn validate_tutorial_world(probe: &Value) -> Result<()> {
         "Tutorial must capture the matching fresh metadata argument and reach real virtual owners"
     );
     let requested = count(&probe["window"]["game_session"], "requested")?;
+    // Phase 21 adds the camera item to the same world and numeric registry.
+    let cameras =
+        u64::from(player["component_initialization"]["phase21"]["camera_item_created"] == true);
     for value in [
         count(player, "world_items")?,
         count(player, "actor_registrations")?,
@@ -2149,16 +2152,16 @@ fn validate_tutorial_world(probe: &Value) -> Result<()> {
         count(virtual_init, "item_registry_counter")?,
     ] {
         ensure!(
-            (1..=requested).contains(&value),
+            (1..=requested + cameras).contains(&value),
             "Tutorial retained item/registry state exceeds actual attempts"
         );
     }
     if requested == 1 {
         ensure!(
-            player["world_items"] == 1
-                && player["actor_registrations"] == 1
-                && virtual_init["item_registry_records"] == 1
-                && virtual_init["item_registry_counter"] == 1
+            player["world_items"] == 1 + cameras
+                && player["actor_registrations"] == 1 + cameras
+                && virtual_init["item_registry_records"] == 1 + cameras
+                && virtual_init["item_registry_counter"] == 1 + cameras
                 && virtual_init["item_registry_capacity"] == 16,
             "Tutorial first factory/actor registration differs from fresh constructor state"
         );

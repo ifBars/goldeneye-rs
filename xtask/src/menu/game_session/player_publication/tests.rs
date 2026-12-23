@@ -11,8 +11,7 @@ pub(in super::super) fn reset() -> Value {
 fn published() -> Value {
     json!({"final_tail":{"stage":"returned"},"stage":CREATED_STAGE,
         "pending_dependency":PHASE21_STOP,
-        "phase21":{"stage":"user","user_player_bound":true,"user_item_linked":true,
-            "pending_dependency":PHASE21_STOP},
+        "phase21":phase21(),
         "publication_reset":reset(),
         "publication_member_slot":0,"publication_completion_kind":4,
         "publication_completion_registered":true,"publication_user_linked":true,

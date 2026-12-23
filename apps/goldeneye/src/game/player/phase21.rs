@@ -1,20 +1,71 @@
-//! Loader phase 21 on the published player. The gate, completion poll, user
-//! binding and item link read the retained owners. The user snapshot refresh
-//! (801c82f0 and its four siblings) has no provider, so the cursor stops at the
-//! first one; nothing after it runs.
+//! Loader phase 21 on the published player: completion poll, user binding, the
+//! five user snapshot refreshes, the StartPoint attach, the camera item and the
+//! start of the view tail. The cursor stops at the first effect without an
+//! owner.
+mod camera;
+mod script;
+
 use super::Owned;
 use anyhow::{Context, Result, bail, ensure};
 use ge_core::mission::{
-    player::identity::{CompletionId, ItemId, PlayerId},
+    player::world::World,
+    trigger_scripts::{Program, Vm},
+    triggers::runtime::{Event, post_creation_event},
+};
+use ge_core::mission::{
+    player::{
+        identity::{CompletionId, ItemId, PlayerId},
+        item_registry,
+    },
     session::{
         Session,
         local_users::State,
         player_load::{
-            phase21::{Advance, Phase21, SnapshotRefresh, Step, Target},
+            phase21::{
+                Advance, Phase21, SnapshotRefresh, Step, Target,
+                snapshot::{BOOT_PRESET, ControlRecord, ControllerDevices, UserSnapshotCache},
+                startpoint::{self, StartPointFields, StartPointTarget},
+            },
             publication::{CompletionObject, OwnedCompletion, UserCompletion},
         },
     },
+    triggers::{AnimatorState, Registry, TriggerId},
 };
+
+/// The host's keyboard and mouse stand for the first controller channel.
+const HOST_CHANNEL: u32 = 0;
+/// 0x805de780: the host presents a wide view. The user cache is seeded from the
+/// same byte, so the value does not change which refresh reports a change.
+const HOST_WIDESCREEN: u8 = 1;
+/// `gameplay_input` maps keyboard and mouse to a Wii Remote with Nunchuk:
+/// extension type 1, no GameCube pad.
+const HOST_DEVICES: ControllerDevices = ControllerDevices {
+    manager_present: true,
+    gamecube_connected: false,
+    gamecube_exclusion: None,
+    remote_extension: 1,
+};
+/// Game owner +0x37c. Only a death restart or a level link sets it, and a fresh
+/// New Game has run neither.
+const FRESH_GAME_BYTE_37C: u8 = 0;
+/// Game owner +0x646. Level setup (0x8000e000) stores zero before this phase and
+/// only 0x80009a40 sets it.
+const FRESH_GAME_BYTE_646: u8 = 0;
+
+/// The owners phase 21 reaches besides the player itself.
+pub(crate) struct Phase21World<'a> {
+    pub session: &'a Session,
+    pub world: &'a mut World,
+    pub items: &'a mut item_registry::Registry,
+    pub triggers: &'a mut Registry,
+    /// Trigger script programs by animator identity.
+    pub scripts: &'a [Option<Program>],
+}
+
+struct Snapshot {
+    record: ControlRecord,
+    cache: UserSnapshotCache,
+}
 
 #[derive(Default)]
 pub(super) struct Retained {
@@ -22,6 +73,32 @@ pub(super) struct Retained {
     /// The user+34 store: the player's own EXItem.
     pub user_item: Option<ItemId>,
     pub pending: Option<&'static str>,
+    snapshot: Option<Snapshot>,
+    /// Refresh calls answered and how many of them reported a change.
+    pub refreshes: u32,
+    pub refresh_changes: u32,
+    /// user+8c..+108 = 0.
+    pub tail_cleared: bool,
+    pub input_channel_linked: bool,
+    pub startpoint: Option<TriggerId>,
+    pub startpoint_attached: bool,
+    /// The StartPoint's script instance after its creation event, and the
+    /// messages that run delivered.
+    pub script: Option<Box<Vm>>,
+    pub script_deliveries: u32,
+    /// user+10c, set only around the camera factory call.
+    camera_creation: bool,
+    pub camera: Option<camera::Camera>,
+    /// user+3c holds the camera item.
+    pub user_camera: bool,
+}
+
+impl Retained {
+    pub fn controller_classic(&self) -> Option<u8> {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.cache.classic())
+    }
 }
 
 impl Owned {
@@ -34,57 +111,66 @@ impl Owned {
     }
 
     /// One poll of loader case 21 for the returned creation operation.
-    pub fn advance_phase21(&mut self, session: &Session) -> Result<()> {
+    pub fn advance_phase21(&mut self, context: Phase21World<'_>) -> Result<()> {
         if !self.created() {
             return Ok(());
         }
         ensure!(self.phase21.is_none(), "phase21 poll replays");
-        let mut owners = Owners {
-            session,
-            player: self.base.player(),
-            item: self.base.item(),
-            backlink: self.base.completion(),
-            completion: self.publication.as_ref().and_then(|p| p.completion()),
-            user_item: None,
-        };
+        let mut retained = Retained::default();
         let mut cursor = Phase21::new();
-        let pending = match cursor.advance(&mut owners)? {
-            Advance::Waiting { .. } => "phase21_completion_poll",
-            Advance::Pending(reason) => reason,
-            Advance::QueuePhase22 => "loader_phase22",
-        };
-        self.phase21 = Some(Retained {
-            cursor,
-            user_item: owners.user_item,
-            pending: Some(pending),
+        let result = cursor.advance(&mut Owners {
+            player: self,
+            context,
+            retained: &mut retained,
         });
-        Ok(())
+        retained.cursor = cursor;
+        let pending = match &result {
+            Ok(Advance::Waiting { .. }) => Some("phase21_completion_poll"),
+            Ok(Advance::Pending(reason)) => Some(*reason),
+            Ok(Advance::QueuePhase22) => Some("loader_phase22"),
+            Err(_) => None,
+        };
+        retained.pending = pending;
+        // The reached prefix stays retained when a provider fails.
+        self.phase21 = Some(retained);
+        result.map(|_| ())
     }
 }
 
-struct Owners<'a> {
-    session: &'a Session,
-    player: PlayerId,
-    item: Option<ItemId>,
-    backlink: Option<CompletionId>,
-    completion: Option<OwnedCompletion>,
-    user_item: Option<ItemId>,
+struct Owners<'a, 'b> {
+    player: &'a mut Owned,
+    context: Phase21World<'b>,
+    retained: &'a mut Retained,
 }
 
-impl Owners<'_> {
+impl Owners<'_, '_> {
+    fn identity(&self) -> PlayerId {
+        self.player.base.player()
+    }
+    fn completion(&self) -> Option<OwnedCompletion> {
+        self.player
+            .publication
+            .as_ref()
+            .and_then(|p| p.completion())
+    }
     fn user_completion(&self, user: usize) -> Result<UserCompletion> {
         ensure!(user == 0, "phase21 local user is absent");
-        let managers = self.session.managers().context("phase21 manager absent")?;
+        let managers = self
+            .context
+            .session
+            .managers()
+            .context("phase21 manager absent")?;
         let object = match managers.user_completion {
             None => None,
             Some(id) => {
                 let object = self
-                    .completion
+                    .completion()
                     .filter(|object| object.id() == id)
                     .context("phase21 linked completion has no owner")?;
+                let backlink: Option<CompletionId> = self.player.base.completion();
                 Some(CompletionObject {
                     kind: object.kind(),
-                    interface_linked: self.backlink == Some(id),
+                    interface_linked: backlink == Some(id),
                 })
             }
         };
@@ -93,37 +179,67 @@ impl Owners<'_> {
             object,
         })
     }
-}
-
-fn refresh_name(call: SnapshotRefresh) -> &'static str {
-    match call {
-        SnapshotRefresh::At801c82f0 => "phase21_user_snapshot_801c82f0",
-        SnapshotRefresh::At801cd900 => "phase21_user_snapshot_801cd900",
-        SnapshotRefresh::At801cdaa0 => "phase21_user_snapshot_801cdaa0",
-        SnapshotRefresh::At801cdc30 => "phase21_user_snapshot_801cdc30",
-        SnapshotRefresh::At801cde70 => "phase21_user_snapshot_801cde70",
+    fn user_item(&self) -> Result<ItemId> {
+        self.retained.user_item.context("phase21 user item absent")
+    }
+    /// The user record and cache as the user constructor left them, from the
+    /// boot config record. No saved profile is read.
+    fn snapshot(&mut self) -> Result<&mut Snapshot> {
+        if self.retained.snapshot.is_none() {
+            let preset = self
+                .player
+                .loadout
+                .supplied_data()
+                .control_preset(BOOT_PRESET)?;
+            let mut record = ControlRecord::boot_default(&preset);
+            let cache = UserSnapshotCache::construct(HOST_CHANNEL, &mut record, HOST_WIDESCREEN);
+            self.retained.snapshot = Some(Snapshot { record, cache });
+        }
+        self.retained
+            .snapshot
+            .as_mut()
+            .context("phase21 snapshot owner absent")
+    }
+    fn camera(&mut self) -> Result<(&mut camera::Camera, &mut World)> {
+        let camera = self
+            .retained
+            .camera
+            .as_mut()
+            .context("phase21 camera owner absent")?;
+        Ok((camera, &mut *self.context.world))
+    }
+    fn startpoint(&self, index: usize) -> Result<TriggerId> {
+        self.context
+            .triggers
+            .catalog()
+            .get(index)
+            .copied()
+            .context("phase21 StartPoint index is outside the catalog")
     }
 }
 
-/// Providers past the snapshot refresh are not reconstructed. The cursor cannot
-/// reach them while the refresh is pending.
+/// Providers the reached prefix cannot call.
 fn unreached<T>() -> Result<T> {
-    bail!("phase21 provider past the user snapshot refresh is not reconstructed")
+    bail!("phase21 provider past the pending view setup is not reconstructed")
 }
 
-impl Target for Owners<'_> {
+impl Target for Owners<'_, '_> {
     fn phase_resource_word(&mut self) -> Result<u32> {
         // 8000c10c copies the current level word into the gate at level load.
-        Ok(self.session.request().level_hash())
+        Ok(self.context.session.request().level_hash())
     }
     fn user_completions(&mut self) -> Result<Vec<UserCompletion>> {
         Ok(vec![self.user_completion(0)?])
     }
     fn binding_resource_word(&mut self) -> Result<u32> {
-        Ok(self.session.request().level_hash())
+        Ok(self.context.session.request().level_hash())
     }
     fn user_count(&mut self) -> Result<usize> {
-        let managers = self.session.managers().context("phase21 manager absent")?;
+        let managers = self
+            .context
+            .session
+            .managers()
+            .context("phase21 manager absent")?;
         Ok(usize::try_from(managers.local_user_count)?)
     }
     fn resolve_completion(&mut self, user: usize) -> Result<UserCompletion> {
@@ -131,76 +247,164 @@ impl Target for Owners<'_> {
     }
     fn store_user_player(&mut self, user: usize, bound: bool) -> Result<()> {
         // Publication already stored the same player through user+38.
-        let managers = self.session.managers().context("phase21 manager absent")?;
+        let identity = self.identity();
+        let managers = self
+            .context
+            .session
+            .managers()
+            .context("phase21 manager absent")?;
         ensure!(
             user == 0
                 && bound
-                && managers.user.player_association.state() == State::Bound(self.player),
+                && managers.user.player_association.state() == State::Bound(identity),
             "phase21 user player differs from publication"
         );
         Ok(())
     }
     fn link_user_item(&mut self, user: usize) -> Result<bool> {
         ensure!(user == 0, "phase21 local user is absent");
-        self.user_item = self.item;
-        Ok(self.user_item.is_some())
+        self.retained.user_item = self.player.base.item();
+        Ok(self.retained.user_item.is_some())
     }
-    fn refresh_snapshot(&mut self, _: usize, call: SnapshotRefresh) -> Result<Step<bool>> {
-        Ok(Step::Pending(refresh_name(call)))
+    fn refresh_snapshot(&mut self, user: usize, call: SnapshotRefresh) -> Result<Step<bool>> {
+        ensure!(user == 0, "phase21 local user is absent");
+        // 0x80108e80 looks the player up in the user list; a NULL player+98c
+        // makes the player itself the key, and user+38 already holds it.
+        ensure!(
+            self.player.base.word(0x98c) == Some(0),
+            "phase21 player association is not the constructor NULL"
+        );
+        let snapshot = self.snapshot()?;
+        let changed = match call {
+            SnapshotRefresh::At801c82f0 => snapshot.cache.refresh_controller(&HOST_DEVICES)?,
+            SnapshotRefresh::At801cd900 => snapshot
+                .cache
+                .refresh_flags(&snapshot.record, HOST_WIDESCREEN),
+            SnapshotRefresh::At801cdaa0 => snapshot.cache.refresh_class(&mut snapshot.record),
+            SnapshotRefresh::At801cdc30 => snapshot.cache.refresh_first_sticks(&snapshot.record),
+            SnapshotRefresh::At801cde70 => snapshot.cache.refresh_second_sticks(&snapshot.record),
+        };
+        self.retained.refreshes += 1;
+        self.retained.refresh_changes += u32::from(changed);
+        Ok(Step::Done(changed))
     }
     fn session_mode(&mut self) -> Result<u32> {
-        Ok(self.session.mode())
+        Ok(self.context.session.mode())
     }
     fn network_join_active(&mut self) -> Result<bool> {
-        unreached()
+        // Manager +0x10 and +0x14 are BSS and only a network session stores
+        // them. This host constructs none.
+        Ok(false)
     }
     fn clear_snapshot_tail(&mut self, _: usize) -> Result<()> {
-        unreached()
+        self.retained.tail_cleared = true;
+        Ok(())
     }
     fn link_player_tuning(&mut self, _: usize) -> Result<()> {
-        unreached()
+        let channel = self.snapshot()?.cache.index();
+        self.player.base.link_input_channel(channel)?;
+        self.retained.input_channel_linked = true;
+        Ok(())
     }
     fn user_item_position(&mut self, _: usize) -> Result<[f32; 4]> {
-        unreached()
+        let item = self.user_item()?;
+        Ok(self
+            .context
+            .world
+            .item(item)?
+            .position_bits()
+            .map(f32::from_bits))
     }
     fn startpoint_positions(&mut self) -> Result<Vec<[f32; 4]>> {
-        unreached()
+        let triggers = &self.context.triggers;
+        triggers
+            .catalog()
+            .iter()
+            .map(|&id| {
+                Ok(triggers
+                    .trigger(id)?
+                    .common()
+                    .position_bits
+                    .map(f32::from_bits))
+            })
+            .collect()
     }
-    fn attach_startpoint(&mut self, _: usize, _: usize) -> Result<()> {
-        unreached()
+    fn attach_startpoint(&mut self, _: usize, index: usize) -> Result<()> {
+        let trigger = self.startpoint(index)?;
+        let item = self.user_item()?;
+        self.context
+            .world
+            .item_mut(item)?
+            .attach_start_point(trigger);
+        self.context
+            .triggers
+            .attach_start_point_item(trigger, item)?;
+        self.retained.startpoint = Some(trigger);
+        Ok(())
     }
-    fn startpoint_attached(&mut self, _: usize, _: usize) -> Result<Step<()>> {
-        unreached()
+    fn startpoint_attached(&mut self, _: usize, index: usize) -> Result<Step<()>> {
+        let id = self.startpoint(index)?;
+        let object = self.context.triggers.trigger(id)?;
+        let numeric = object.runtime_numeric();
+        let fields = StartPointFields {
+            mask: object.common().property_mask_raw,
+            flags: object.runtime_header_flags_raw(),
+            numeric1: numeric[1],
+            numeric6: numeric[6],
+        };
+        let result = startpoint::attached(fields, &mut Attach { owners: self, id })?;
+        self.retained.startpoint_attached = result == Step::Done(());
+        Ok(result)
     }
-    fn set_camera_creation_flag(&mut self, _: usize, _: bool) -> Result<()> {
-        unreached()
+    fn set_camera_creation_flag(&mut self, _: usize, value: bool) -> Result<()> {
+        self.retained.camera_creation = value;
+        Ok(())
     }
     fn create_camera_item(&mut self, _: usize) -> Result<Step<bool>> {
-        unreached()
+        ensure!(
+            self.retained.camera_creation && self.retained.camera.is_none(),
+            "camera factory runs once, under the user's creation byte"
+        );
+        let target = self.user_item()?;
+        self.retained.camera = Some(camera::create(
+            self.context.world,
+            self.context.items,
+            target,
+        )?);
+        Ok(Step::Done(true))
     }
-    fn store_user_camera(&mut self, _: usize, _: bool) -> Result<()> {
-        unreached()
+    fn store_user_camera(&mut self, _: usize, present: bool) -> Result<()> {
+        self.retained.user_camera = present;
+        Ok(())
     }
     fn register_camera(&mut self, _: usize) -> Result<Step<()>> {
-        unreached()
+        let (camera, world) = self.camera()?;
+        camera.register(world)?;
+        Ok(Step::Done(()))
     }
     fn ensure_camera_physics(&mut self, _: usize) -> Result<Step<()>> {
-        unreached()
+        let (camera, world) = self.camera()?;
+        camera.ensure_physics(world)?;
+        Ok(Step::Done(()))
     }
     fn set_camera_mode_zero(&mut self, _: usize) -> Result<Step<()>> {
-        unreached()
+        self.camera()?.0.set_mode_zero()?;
+        Ok(Step::Done(()))
     }
     fn restore_byte_set(&mut self) -> Result<bool> {
-        unreached()
+        // 0x806eb9d9 is set only by a checkpoint restore; none ran.
+        Ok(false)
     }
     fn call_800caf40(&mut self) -> Result<Step<()>> {
         unreached()
     }
     fn game_byte_646(&mut self) -> Result<u8> {
-        unreached()
+        Ok(FRESH_GAME_BYTE_646)
     }
     fn call_80009a40(&mut self) -> Result<Step<()>> {
-        unreached()
+        // It copies the game display object's viewport (+0x34..+0x40, +0x64,
+        // +0x68) and runs that object's view virtual. The host owns neither.
+        Ok(Step::Pending("phase21_game_viewport_80009a40"))
     }
     fn lookup_801ad470(&mut self) -> Result<bool> {
         unreached()
@@ -246,5 +450,83 @@ impl Target for Owners<'_> {
     }
     fn set_owner_flag_200(&mut self) -> Result<Step<()>> {
         unreached()
+    }
+}
+
+/// The StartPoint virtual's view of the same owners.
+struct Attach<'a, 'b, 'c> {
+    owners: &'a mut Owners<'b, 'c>,
+    id: TriggerId,
+}
+
+impl StartPointTarget for Attach<'_, '_, '_> {
+    fn animator_event_100(&mut self) -> Result<Step<()>> {
+        let requested = self.owners.player.request.selection().requested_id_after;
+        let linked = self.handler_is_player()?;
+        let object = self.owners.context.triggers.trigger(self.id)?;
+        let identity = object.runtime_numeric()[0];
+        let program = match object.animator() {
+            // No script object: +0x84 is NULL.
+            AnimatorState::NotRequired | AnimatorState::StoppedAbsent => {
+                return Ok(Step::Done(()));
+            }
+            AnimatorState::Pending | AnimatorState::Failed => {
+                return Ok(Step::Pending("phase21_startpoint_animator_owner"));
+            }
+            AnimatorState::Initialized(id) => usize::try_from(id.get() - 1)
+                .ok()
+                .and_then(|at| self.owners.context.scripts.get(at))
+                .context("StartPoint script identity has no owner")?,
+        };
+        let Some(program) = program.clone() else {
+            return Ok(Step::Pending("phase21_startpoint_script_program"));
+        };
+        let mut host = script::Host {
+            linked,
+            identity,
+            requested,
+        };
+        let creation =
+            post_creation_event(self.owners.context.triggers, self.id, program, &mut host)?;
+        let delivered = creation
+            .report
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::Delivered { .. }))
+            .count();
+        self.owners.retained.script_deliveries = u32::try_from(delivered)?;
+        self.owners.retained.script = creation.script;
+        Ok(if creation.report.halted.is_some() {
+            Step::Pending("phase21_startpoint_script_803acee0")
+        } else if !creation.report.requests.is_empty() {
+            Step::Pending("phase21_startpoint_script_unperformed_work")
+        } else {
+            Step::Done(())
+        })
+    }
+    fn handler_is_player(&mut self) -> Result<bool> {
+        let item = self.owners.user_item()?;
+        Ok(self.owners.context.world.item(item)?.handler() == Some(self.owners.identity()))
+    }
+    fn call_8010ff60(&mut self) -> Result<Step<()>> {
+        Ok(Step::Pending("phase21_player_8010ff60"))
+    }
+    fn call_80157650(&mut self, _: u32) -> Result<Step<()>> {
+        Ok(Step::Pending("phase21_player_animation_80157650"))
+    }
+    fn game_byte_37c(&mut self) -> Result<u8> {
+        Ok(FRESH_GAME_BYTE_37C)
+    }
+    fn player_virtual_138(&mut self) -> Result<Step<()>> {
+        Ok(Step::Pending("phase21_player_virtual_138"))
+    }
+    fn store_player_byte_1030(&mut self, value: u8) -> Result<()> {
+        self.owners.player.base.store_start_point_byte(value)
+    }
+    fn store_numeric1(&mut self, value: u32) -> Result<()> {
+        self.owners
+            .context
+            .triggers
+            .store_start_point_numeric1(self.id, value)
     }
 }

@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use ge_assets::edb::Edb;
 use ge_core::mission::{
     animator,
+    trigger_scripts::{Instruction, Program, State},
     triggers::{self, AnimatorId, AnimatorRequest},
 };
 
@@ -225,6 +226,50 @@ impl triggers::Factory for Factory<'_> {
         )?;
         let id = AnimatorId::new(u64::try_from(self.owned.values.len())? + 1)?;
         self.owned.values.push(runtime);
+        self.owned.programs.push(program(&source).ok());
         Ok(id)
     }
+}
+
+/// The whole program of one map animator, as the script interpreter runs it.
+fn program(source: &ge_assets::map_animator::Animator<'_>) -> Result<Program> {
+    let header = source.header();
+    let mut event_states = [0; 32];
+    for (slot, state) in event_states.iter_mut().enumerate() {
+        *state = source.event_mapping(0xff + u16::try_from(slot)?)?;
+    }
+    let mut states = Vec::new();
+    states.try_reserve_exact(usize::from(header.states))?;
+    for index in 0..usize::from(header.states) {
+        let record = source.state(index)?;
+        let raw = record.raw();
+        states.push(State {
+            entry: record.program,
+            immediate: raw[15],
+            thread_flag: raw[16],
+            argument_vars: [raw[18], raw[19]],
+        });
+    }
+    let mut instructions = Vec::new();
+    instructions.try_reserve_exact(usize::from(header.statement_count_raw))?;
+    for index in 0..usize::from(header.statement_count_raw) {
+        let instruction = source.instruction(index)?;
+        let raw = instruction.raw();
+        instructions.push(Instruction::new(
+            raw[0],
+            raw[1],
+            raw[2],
+            raw[3],
+            u32::from_be_bytes(raw[4..8].try_into()?),
+            u32::from_be_bytes(raw[8..12].try_into()?),
+        ));
+    }
+    Ok(Program {
+        event_states,
+        variable_count: header.variables,
+        global_count: header.shared_variables,
+        version: header.format,
+        states,
+        instructions,
+    })
 }

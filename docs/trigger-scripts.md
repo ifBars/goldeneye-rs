@@ -5,8 +5,9 @@ bit 26 and a non-negative script index owns one interpreter instance. This
 page describes the reconstructed table format and interpreter rules. They come
 from static analysis of SJBE52 revision 0 only. The
 [trigger adapter](trigger-adapter.md) runs these VMs inside the trigger runtime.
-Nothing here is wired into the mission worker, and no runtime parity has been
-measured.
+The mission worker runs one of them, the Tutorial StartPoint's creation event in
+loader phase 21 (see [player creation](player-creation.md)). No runtime parity
+has been measured.
 
 ## Script table
 

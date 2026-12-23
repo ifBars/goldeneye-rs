@@ -1,9 +1,11 @@
 # Gameplay camera rules
 
 `ge_core::camera` holds pure rules for the in-mission camera item handler,
-reconstructed from static SJBE52 revision-zero evidence. They are not wired
-into the live mission. No player, pose, camera or gameplay readiness follows
-from them, and no reference parity has been measured.
+reconstructed from static SJBE52 revision-zero evidence. Handler
+initialization and the mode 0 change run in the native New Game path, which
+creates the camera item in loader phase 21. No camera update, view or
+projection runs there yet, so the session still reports the camera as not
+ready. No reference parity has been measured.
 
 ## Frame order
 
@@ -57,8 +59,8 @@ session camera readiness or replace any phase-21 camera producer.
 
 ## Producers and creation
 
-These pure rules exist with synthetic tests. None of them is wired into live
-gameplay yet.
+These pure rules exist with synthetic tests. Only `initialize_handler` and
+`set_mode` run in the native path.
 
 - `camera::produce_eye` builds the first-person eye from the camera bone's
   full matrix and the owner item's world matrix. Orientation comes from the
@@ -76,7 +78,8 @@ gameplay yet.
   refreshes the snapshot, links the StartPoint, creates the camera item and
   sets mode 0. The view tail registers the world view and runs each handler's
   update once. Completion returns `QueuePhase22`; the caller then calls
-  `PhaseState::apply_case21`. The phase-22 body is not reconstructed.
+  `PhaseState::apply_case21`. The native run stops in the view tail at
+  `80009a40` (see [player creation](player-creation.md)).
 
 The frame counter is the app owner's +0xac word. The in-mission update
 increments it after the camera pass.
@@ -93,7 +96,9 @@ reconstructed yet:
   sensitivity, smoothing, limits and aim assist
 - shake-slot eviction, and the remaining writers of the view override
   (+0x724) beyond the identified Tutorial paths
-- 0x8032b450 world-view registration and 0x802cbbf0 view configuration bodies
+- the 0x8032b450 world-view registration body, and the game display viewport
+  that 0x80009a40 copies before it. `camera::configure_view` is the 0x802cbbf0
+  rule, which has no caller yet
 - the network snapshot and join branches of phase 21
 
 Paired-single trigonometry, reciprocal square root estimates and GX depth

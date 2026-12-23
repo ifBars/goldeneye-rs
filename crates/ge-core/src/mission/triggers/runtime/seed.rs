@@ -132,7 +132,8 @@ impl NodeSeed {
             word78: common.word_78_raw,
             animator_index_raw: common.animator_index_raw,
             animator,
-            attached: None,
+            // +0x0c, already linked when phase 21 attached an item.
+            attached: trigger.attached_item().map(|item| ItemHandle(item.get())),
             mode_byte: mode[0],
             variant_byte: mode[1],
             links,

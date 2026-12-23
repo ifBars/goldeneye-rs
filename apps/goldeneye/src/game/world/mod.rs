@@ -365,7 +365,13 @@ impl OwnedWorld {
                         &actors.world,
                         hook,
                     )?;
-                    player.advance_phase21(session)?;
+                    player.advance_phase21(super::player::Phase21World {
+                        session,
+                        world: &mut actors.world,
+                        items: &mut actors.registry,
+                        triggers: &mut self.registry,
+                        scripts: &self.animators.programs,
+                    })?;
                     let evidence = player.evidence(
                         &actors.world,
                         &actors.registry,

@@ -138,4 +138,6 @@ later weapon swap (vtable +0x34, `800c8550`) also marks a pickup taken and has
 no runtime entry.
 
 Also not reconstructed: sequence playback and its command `0x16000110`, the
-script creation gate and system tick bodies, and the world countdown timer.
+script system tick body, and the world countdown timer. The creation gate
+`801755a0` is `creation_gate`; `post_creation_event` posts event 0x100 to one
+trigger's script outside the world pass.

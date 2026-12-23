@@ -520,11 +520,44 @@ byte. The session reports `awaiting_camera` with `player_created` true.
 The `Phase21` cursor runs once against the retained owners. The gate word is
 the current level word, which `8000c10c` copies at level load. The completion
 poll finds the registered, linked type-4 object, the user binding stores the
-published player, and `user+34` takes the player's own item. It stops at
-`phase21_user_snapshot_801c82f0`. The five user snapshot refresh helpers
-(`801c82f0`, `801cd900`, `801cdaa0`, `801cdc30`, `801cde70`) are not
-reconstructed, so the tuning link, StartPoint attach, camera creation and view
-tail do not run.
+published player, and `user+34` takes the player's own item.
+
+### User snapshot refreshes
+
+The five helpers `801c82f0`, `801cd900`, `801cdaa0`, `801cdc30` and `801cde70`
+compare fields the user caches at `+134..+1b4` with that user's `ConfigManager`
+record, store what differs and report a change. The record is the boot default:
+`ConfigManager::Init` (`8022c160`) and preset row 2, which the host reads from
+the supplied image's data section. The cache is seeded as the user
+constructor's `801cc130` seeds it. No saved profile is read, so a fresh New Game
+reports no change. `801c82f0` asks which controller layout channel 0 uses; the
+host answers with its keyboard and mouse mapping, a Wii Remote with Nunchuk.
+The refresh tail clears `user+8c..+108` and the player's `+574` takes the
+channel.
+
+### StartPoint and camera
+
+`80020510` finds the StartPoint at the item's position. The item and trigger
+link to each other and the StartPoint virtual `8003f1a0` runs. It posts event
+`100` to the trigger's script. The script system's gate `801755a0` asks for an
+immediate run, because the linked item is the player and the StartPoint's
+identity is the requested one. The Tutorial script reads the profile word
+(`game+338` while `app+12e` marks a level change) and sends ENABLE to its first
+link. The trigger runtime performs that delivery and the changed words are
+written back to the registry.
+
+`801c8240` then creates the camera item with the wrapperless item factory,
+initializes the camera handler on the user's item, registers the item in the
+world with mask 1, gives it physics (`8025d470`) and sets mode 0. No camera
+update has run.
+
+### View tail
+
+The restore byte is zero and `game+646` is zero, so the tail calls `80009a40`.
+It stops there at `phase21_game_viewport_80009a40`: that routine copies the game
+display object's viewport and runs its view virtual, and the host owns neither.
+The render views (`80170c90`), world view registration (`8032b450`), view
+configuration (`802cbbf0`) and each camera's first update do not run.
 
 A hidden, muted New Game run on the supported image reached this boundary, and
 the local xtask Tutorial gate accepted a capture of it.
