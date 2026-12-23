@@ -56,7 +56,7 @@ not the highest mask bit. The ordinary refresh and backing return precede list
 insertion. A second command initializes one slot1 script with one inline clip,
 range76 and FPS30; active count grows to two. Both bodies return before FP
 selection returns 0x0900000b. The setter stores the requested generic/mapped
-0x0900071e pair, compares the real new primary head and clears secondary history.
+0x0900071f pair, compares the real new primary head and clears secondary history.
 Its slot1 coordinate helper returns before FP dispatch returns. The enclosing
 initial-action suffix now resolves both ordered animation masks, writes physical
 slot masks/flags and applies the fresh FP/TP parameters before returning the first
