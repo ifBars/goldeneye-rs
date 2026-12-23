@@ -482,9 +482,25 @@ reconstructed.
 The next call, `8010d450`, replays action `09000765` (`090007a7` when `+d00`
 is set) through `80132e00`. It is the same secondary invocation as the
 constructor's second one and runs through the same dispatcher, now over the
-flushed slots; New Game reaches its return. It then stops at player virtual
-`+134` (`player_reset_mode_virtual_8010d4f0`). After that comes the script
-selection `8015df90` / `801536c0`.
+flushed slots; New Game reaches its return.
+
+Player virtual `+134` (`8010d4f0`) then runs on the default `+e59 == 0` branch:
+
+1. `8010d2a0` picks the standing action from the heading blend at `+9a4`, the
+   aim byte and the paired flags, and stores a nonzero direction at `+c7c`. The
+   fresh Tutorial player gets `0900071f`.
+2. `80132e00` dispatches it with scalar 1. This is a primary invocation without
+   the constructor's control capture: the fallback comes from TP slot two's
+   weight. The tracked setter ORs `2000` into the linked completion's dirty
+   word.
+3. Unless the secondary history at `+710` is one the four predicates
+   `8014bd80`, `8014bdc0`, `8014be60` or `8014be30` accept, the reset action
+   replays once more.
+4. The closing stores match the constructor callback's: `+e60`, `+704`, the
+   physics motion clear, `+708` and `+220 |= 1`.
+
+New Game reaches that return and stops at
+`player_reset_script_selection_801536c0` (`8015df90` / `801536c0`).
 
 The caller sets the user's created byte only when the virtual returns. That
 store is implemented and tested with a synthetic virtual; New Game does not

@@ -63,6 +63,7 @@ fn only_a_returned_body_can_acknowledge_the_pending_invocation_and_finish_select
         dispatch: None,
         first_person: None,
         suffix: None,
+        interface_dirty: 0,
     };
     assert!(p.acknowledge_third_person_command().is_err());
     assert_eq!(p.selector().unwrap().completed_commands(), 0);

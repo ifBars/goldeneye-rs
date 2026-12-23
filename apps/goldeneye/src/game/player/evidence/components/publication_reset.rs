@@ -59,11 +59,26 @@ pub(super) fn build(player: &Owned) -> Option<PublicationReset> {
         third_person_scripts: retained.third_person.scripts(),
         third_person_controls: retained.third_person.controls(),
         completion_dirty_mask: completion.map_or(0, |completion| completion.dirty_mask()),
-        replayed_actions: retained
-            .replay
-            .iter()
-            .filter(|owned| owned.state.stage() == actions::Stage::Returned)
-            .map(|owned| owned.state.generic())
-            .collect(),
+        replayed_actions: {
+            let returned = |state: &actions::Pending| {
+                (state.stage() == actions::Stage::Returned).then(|| state.generic())
+            };
+            [
+                retained.replay.as_ref().and_then(|o| returned(&o.state)),
+                retained
+                    .mode
+                    .standing
+                    .as_ref()
+                    .and_then(|o| returned(&o.state)),
+                retained
+                    .mode
+                    .again
+                    .as_ref()
+                    .and_then(|o| returned(&o.state)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        },
     })
 }

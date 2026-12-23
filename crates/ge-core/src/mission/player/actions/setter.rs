@@ -22,40 +22,49 @@ impl Source for Owners<'_> {
         self.reset.store_action_history(self.player, offset, word)
     }
     fn primary(&mut self) -> Result<(Option<NodeId>, u32)> {
-        let owner = self.preparation.mode_animator(self.receiver)?;
-        ensure!(
-            owner.player() == self.player,
-            "TP setter head player differs"
-        );
-        let head = owner.layers().context("TP setter layers absent")?.slots()[0]
-            .nodes_head()
-            .first()
-            .copied();
-        let word = if let Some(id) = head {
-            match owner
-                .node_ids()
-                .kind(id)
-                .context("TP setter head type absent")?
-            {
-                Kind::Control => {
-                    ensure!(
-                        owner.controls().get(id).is_some(),
-                        "TP setter head control absent"
-                    );
-                    0
-                }
-                Kind::Script => owner
-                    .script_children()
-                    .get(id)
-                    .context("TP setter head script absent")?
-                    .word(0x10)
-                    .context("TP setter head reference unknown")?,
-            }
-        } else {
-            0
-        };
-        Ok((head, word))
+        primary_head(self.preparation, self.receiver, self.player)
     }
+}
+/// The slot-zero head and the word 80101640 compares: a script's reference, or
+/// zero for a control or an empty slot.
+pub(super) fn primary_head(
+    preparation: &Preparation,
+    receiver: Identity,
+    player: PlayerId,
+) -> Result<(Option<NodeId>, u32)> {
+    let owner = preparation.mode_animator(receiver)?;
+    ensure!(owner.player() == player, "primary head player differs");
+    let head = owner
+        .layers()
+        .context("primary head layers absent")?
+        .slots()[0]
+        .nodes_head()
+        .first()
+        .copied();
+    let word = if let Some(id) = head {
+        match owner
+            .node_ids()
+            .kind(id)
+            .context("primary head type absent")?
+        {
+            Kind::Control => {
+                ensure!(
+                    owner.controls().get(id).is_some(),
+                    "primary head control absent"
+                );
+                0
+            }
+            Kind::Script => owner
+                .script_children()
+                .get(id)
+                .context("primary head script absent")?
+                .word(0x10)
+                .context("primary head reference unknown")?,
+        }
+    } else {
+        0
+    };
+    Ok((head, word))
 }
 fn finish(
     source: &mut impl Source,

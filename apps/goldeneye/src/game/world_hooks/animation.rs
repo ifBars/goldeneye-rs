@@ -94,6 +94,24 @@ impl Attempt {
         self.ensure_current()?;
         Ok(state.animation_slot_override)
     }
+    pub fn enter_reset_mode(
+        &self,
+        action: &mut ge_core::mission::player::actions::Pending,
+        preparation: &Preparation,
+        reset: &ge_core::mission::player::constructor::PendingReset,
+    ) -> Result<()> {
+        self.ensure_current()?;
+        let mut state = self
+            .shared
+            .0
+            .state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("standing action fallback owner lock is poisoned"))?;
+        self.ensure_current()?;
+        action.enter_reset_mode(preparation, reset, &mut state.animation_fallback)?;
+        self.ensure_current()?;
+        Ok(())
+    }
     pub fn capture_initial_tp(
         &self,
         action: &mut ge_core::mission::player::actions::Pending,

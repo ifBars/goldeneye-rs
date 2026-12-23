@@ -88,7 +88,9 @@ impl Pending {
         });
         self.stage = Stage::FirstPersonDispatch;
         let fp = self.first_person.as_mut().expect("retained FP dispatch");
-        let result = fp.begin(base, reset, preparation, fallback);
+        let result = fp
+            .begin(base, reset, preparation, fallback)
+            .map(|mask| self.interface_dirty |= mask);
         if result.is_err() {
             fp.stage = FirstPersonStage::Failed;
         }
@@ -114,11 +116,11 @@ impl FirstPersonDispatch {
         reset: &PendingReset,
         preparation: &mut Preparation,
         fallback: &mut Fallback,
-    ) -> Result<()> {
+    ) -> Result<u32> {
         fallback.store(0x0900_000b)?;
         ensure!(
-            self.generic == 0x0900_071e,
-            "unsupported initial FP dispatch case"
+            matches!(self.generic, 0x0900_071e..=0x0900_0721),
+            "unsupported FP dispatch case"
         );
         fallback.store(0x0900_065e)?;
         self.fallback = Some((fallback.value()?, fallback.writes()));
@@ -130,16 +132,16 @@ impl FirstPersonDispatch {
         );
         // This receiver's resource qualifies directly. No separate availability
         // query or control capture precedes the tracked primary setter.
-        base.begin_primary_mode_update()?;
+        let dirty = base.begin_primary_mode_update()?.unwrap_or(0);
         preparation.bind_empty_mode_layers(self.receiver)?;
         let owner = preparation.mode_animator(self.receiver)?;
         let layers = owner.layers().context("FP actual layers absent")?;
-        ensure!(
-            layers.slots().iter().all(|s| s.nodes_head().is_empty()),
-            "fresh initial FP heads are not empty"
-        );
-        self.initial_heads_empty = true;
-        self.primary_head = Some((None, 0));
+        self.initial_heads_empty = layers.slots().iter().all(|s| s.nodes_head().is_empty());
+        self.primary_head = Some(super::setter::primary_head(
+            preparation,
+            self.receiver,
+            self.player,
+        )?);
         let previous = reset
             .word(0x714)
             .context("FP previous tracked mode unknown")?;
@@ -159,7 +161,7 @@ impl FirstPersonDispatch {
             },
         ));
         self.stage = FirstPersonStage::Selecting;
-        Ok(())
+        Ok(dirty)
     }
     pub fn identity(&self) -> Identity {
         self.receiver

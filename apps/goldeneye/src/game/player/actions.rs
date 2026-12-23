@@ -157,6 +157,27 @@ pub(super) fn initialize(
     Ok(())
 }
 
+/// 8010d4f0's standing action: the same primary dispatch, entered with scalar
+/// one. The receivers already hold the constructor's history.
+pub(super) fn standing(slot: &mut Option<Owned>, receivers: &mut Receivers) -> Result<()> {
+    ensure!(slot.is_none(), "standing action entry replays");
+    let state = actions::Pending::begin_reset_mode(receivers.base, receivers.reset)?;
+    let owner = slot.insert(Owned {
+        completed_evidence: None,
+        state,
+        mappings: Vec::new(),
+        tp_command: None,
+        tp_command_stream: None,
+        fp_command: None,
+        fp_command_stream: None,
+    });
+    receivers.bind_and_map(&mut owner.state, &mut owner.mappings)?;
+    receivers
+        .hook
+        .enter_reset_mode(&mut owner.state, receivers.preparation, receivers.reset)?;
+    primary(owner, receivers)
+}
+
 /// TP then FP dispatch and the invocation's own mask/parameter suffix.
 fn primary(owner: &mut Owned, receivers: &mut Receivers) -> Result<()> {
     selector::run(owner, receivers)?;

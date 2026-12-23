@@ -29,6 +29,7 @@ fn remapping_preserves_fp_tp_secondary_order_and_rejects_wrong_receivers_or_repl
         dispatch: None,
         first_person: None,
         suffix: None,
+        interface_dirty: 0,
     };
     for (ordinal, target, component) in [
         (0, Target::FirstPerson, fp),

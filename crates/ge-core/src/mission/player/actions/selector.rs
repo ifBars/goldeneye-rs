@@ -22,7 +22,7 @@ impl Pending {
         let tracks = !fp_available;
         self.tracks_player_modes = Some(tracks);
         if tracks {
-            base.begin_primary_mode_update()?;
+            self.interface_dirty |= base.begin_primary_mode_update()?.unwrap_or(0);
             let tp = preparation
                 .animator()
                 .context("TP primary-head owner is absent")?;
@@ -37,24 +37,11 @@ impl Pending {
                             .component,
                 "TP primary-head identity differs"
             );
-            let head = tp.layers().context("TP primary layers are absent")?.slots()[0]
-                .nodes_head()
-                .first()
-                .copied();
-            self.primary_head = Some((head, 0));
-            if let Some(head) = head {
-                // The reached snapshot-control type is outside the mode-child
-                // subtype chain; its comparison word stays zero. Later child
-                // types require their real type/word provider here.
-                let control = tp
-                    .controls()
-                    .get(head)
-                    .context("TP primary head type provider is absent")?;
-                ensure!(
-                    control.component().get() == tp.identity().id().get(),
-                    "TP primary head owner differs"
-                );
-            }
+            self.primary_head = Some(super::setter::primary_head(
+                preparation,
+                tp.identity(),
+                self.player,
+            )?);
         }
         let previous = reset
             .word(if tracks { 0x714 } else { 0x70c })

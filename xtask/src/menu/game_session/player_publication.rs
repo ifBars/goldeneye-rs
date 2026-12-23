@@ -8,10 +8,10 @@ use serde_json::Value;
 
 pub(super) const STAGE: &str = "player_creation_publication_pending";
 /// The only reset stop the supported Tutorial reaches.
-const RESET_STOP: &str = "player_reset_mode_virtual_8010d4f0";
-/// Level loadout code and every dirty bit stored up to the action replay.
+const RESET_STOP: &str = "player_reset_script_selection_801536c0";
+/// Level loadout code and every dirty bit, including the primary mode change.
 const TUTORIAL_CODE: u64 = 0x4540_0015;
-const DIRTY_MASK: u64 = 0x1e1;
+const DIRTY_MASK: u64 = 0x21e1;
 
 pub(super) const FIELDS: [&str; 6] = [
     "publication_member_slot",
@@ -88,7 +88,7 @@ pub(super) fn validate(c: &Value) -> Result<()> {
     }
 }
 
-/// Inventory rebuild, both animator flushes and the first action replay.
+/// Inventory rebuild, both animator flushes and the three action replays.
 fn validate_reset(reset: &Value) -> Result<()> {
     closed(
         reset,
@@ -107,8 +107,9 @@ fn validate_reset(reset: &Value) -> Result<()> {
         ],
     )?;
     ensure!(
-        reset["stage"] == "mode_virtual"
-            && reset["replayed_actions"] == serde_json::json!([0x0900_0765])
+        reset["stage"] == "select_script"
+            && reset["replayed_actions"]
+                == serde_json::json!([0x0900_0765, 0x0900_071f, 0x0900_0765])
             && reset["level_code"] == TUTORIAL_CODE
             && count(reset, "inventory_records")? == 2
             && reset["current_slot"] == 0
@@ -129,14 +130,14 @@ fn validate_reset(reset: &Value) -> Result<()> {
 }
 
 /// Measured Tutorial checkpoint: first member slot, linked type-4 completion
-/// object, both user stores and the reset through its first action replay.
+/// object, both user stores and the reset through its mode virtual.
 pub(super) fn validate_native(c: &Value) -> Result<()> {
     ensure!(
         c["stage"] == STAGE
             && c["pending_dependency"] == RESET_STOP
             && c["publication_member_slot"] == 0
             && c["publication_user_player_stored"] == true,
-        "Tutorial creation does not stop at the reset mode virtual"
+        "Tutorial creation does not stop at the reset script selection"
     );
     Ok(())
 }

@@ -52,7 +52,7 @@ fn fixture() -> Value {
     }
     c["preload"] = super::super::player_preload::tests::native_returned_preload(&c);
     c["stage"] = json!("player_creation_publication_pending");
-    c["pending_dependency"] = json!("player_reset_mode_virtual_8010d4f0");
+    c["pending_dependency"] = json!("player_reset_script_selection_801536c0");
     c["publication_member_slot"] = json!(0);
     c["publication_completion_kind"] = json!(4);
     for k in [
@@ -73,7 +73,7 @@ fn fixture() -> Value {
     }
     c["attachment"] = super::super::player_attachment::tests::fixture();
     c["attachment"]["registry_identities"] = json!(36);
-    json!({"pending_dependency":"player_reset_mode_virtual_8010d4f0","component_initialization":c})
+    json!({"pending_dependency":"player_reset_script_selection_801536c0","component_initialization":c})
 }
 #[test]
 fn observed_tutorial_exhausts_registry_samples_resident_temporaries_and_clears_flag() {

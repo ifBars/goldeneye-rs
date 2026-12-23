@@ -5,6 +5,7 @@ use super::{Owned as Player, actions, loadout, world_hooks};
 use crate::game::world::post_trigger_resources::FileBinding;
 use crate::mission::MissionContext;
 use anyhow::{Context, Result, ensure};
+mod mode_virtual;
 use ge_core::mission::{
     player::{
         actions::Pending as Action,
@@ -13,6 +14,7 @@ use ge_core::mission::{
         constructor::PendingReset,
         inventory::{Inventory, PoseInputs},
         item::Item,
+        physics,
         publication_reset::{Component, Pending, Step, Target},
         world::World,
     },
@@ -33,6 +35,7 @@ pub(super) struct Retained {
     pub third_person: SlotFlush,
     /// The 8010d450 invocation, retained with its reached prefix.
     pub replay: Option<actions::repeat::Owned>,
+    pub mode: mode_virtual::Retained,
 }
 
 pub(super) struct Virtual<'a> {
@@ -44,6 +47,7 @@ pub(super) struct Virtual<'a> {
     pub item: &'a Item,
     pub first_person_source: &'a FileBinding,
     pub third_person_source: &'a FileBinding,
+    pub physics: Option<&'a mut physics::Owner>,
     pub context: &'a MissionContext,
     pub hook: &'a world_hooks::Attempt,
 }
@@ -75,6 +79,7 @@ pub(super) fn virtual_13c<'a>(
                 .component_source
                 .as_ref()
                 .context("reset TP wrapper is absent")?,
+            physics: player.virtual_init.physics_mut(),
             context,
             hook,
         },
@@ -95,6 +100,7 @@ impl PlayerVirtual for Virtual<'_> {
             first_person,
             third_person,
             replay,
+            mode,
         } = self.retained;
         let result = cursor.advance(&mut Owners {
             first_person,
@@ -105,6 +111,8 @@ impl PlayerVirtual for Virtual<'_> {
             loadout: self.loadout,
             item: self.item,
             replay,
+            mode,
+            physics: self.physics.as_deref_mut(),
             first_person_source: self.first_person_source,
             third_person_source: self.third_person_source,
             context: self.context,
@@ -128,6 +136,8 @@ struct Owners<'a> {
     replay: &'a mut Option<actions::repeat::Owned>,
     first_person_source: &'a FileBinding,
     third_person_source: &'a FileBinding,
+    mode: &'a mut mode_virtual::Retained,
+    physics: Option<&'a mut physics::Owner>,
     context: &'a MissionContext,
     hook: &'a world_hooks::Attempt,
     base: &'a mut base_handler::Owner,
@@ -163,6 +173,16 @@ impl Owners<'_> {
     }
     fn byte(&self, at: u16, name: &'static str) -> Result<u8> {
         self.base.byte(at).context(name)
+    }
+    fn mark_interface(&mut self, mask: u32) -> Result<()> {
+        match self.completion.as_deref_mut() {
+            Some(completion) => completion.mark_dirty(mask),
+            None => ensure!(
+                self.base.completion().is_none(),
+                "linked completion owner is absent"
+            ),
+        }
+        Ok(())
     }
     /// The action receivers, borrowed from the same retained owners.
     fn receivers(&mut self) -> actions::Receivers<'_> {
@@ -210,14 +230,7 @@ impl Target for Owners<'_> {
         Ok(())
     }
     fn mark_dirty(&mut self, mask: u32) -> Result<()> {
-        match self.completion.as_deref_mut() {
-            Some(completion) => completion.mark_dirty(mask),
-            None => ensure!(
-                self.base.completion().is_none(),
-                "linked completion owner is absent"
-            ),
-        }
-        Ok(())
+        self.mark_interface(mask)
     }
     fn reselect(&mut self) -> Result<()> {
         ensure!(
@@ -269,7 +282,7 @@ impl Target for Owners<'_> {
         })
     }
     fn mode_virtual(&mut self) -> Result<Step<()>> {
-        Ok(Step::Pending("player_reset_mode_virtual_8010d4f0"))
+        mode_virtual::run(self)
     }
     fn select_script(&mut self) -> Result<Step<()>> {
         Ok(Step::Pending("player_reset_script_selection_801536c0"))

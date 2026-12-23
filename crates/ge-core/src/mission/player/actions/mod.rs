@@ -17,6 +17,7 @@ mod factory;
 mod first_person;
 pub mod mode_call;
 pub mod repeat;
+mod reset_mode;
 pub mod secondary_parameters;
 mod secondary_setter;
 mod selector;
@@ -24,6 +25,7 @@ mod setter;
 pub mod suffix;
 mod third_person_tail;
 pub use first_person::{FirstPersonDispatch, FirstPersonStage};
+pub use reset_mode::keeps_reset_action;
 pub use setter::SetterReturn;
 pub use third_person_tail::{DispatchStage, ThirdPersonDispatch};
 
@@ -97,6 +99,7 @@ pub struct Pending {
     dispatch: Option<ThirdPersonDispatch>,
     first_person: Option<FirstPersonDispatch>,
     suffix: Option<suffix::Suffix>,
+    interface_dirty: u32,
 }
 impl Pending {
     pub fn begin(base: &base_handler::Owner, reset: &mut PendingReset) -> Result<Self> {
@@ -123,6 +126,7 @@ impl Pending {
             dispatch: None,
             first_person: None,
             suffix: None,
+            interface_dirty: 0,
         }
     }
     pub fn begin_repeated(&self, base: &base_handler::Owner, reset: &PendingReset) -> Result<Self> {
@@ -164,6 +168,10 @@ impl Pending {
     }
     pub fn parameter_bits(&self) -> u32 {
         self.parameter_bits
+    }
+    /// Dirty bits this invocation's primary setters owe the linked interface.
+    pub fn interface_dirty(&self) -> u32 {
+        self.interface_dirty
     }
     pub fn begin_repeat_dispatch(&mut self) -> Result<()> {
         ensure!(
@@ -399,6 +407,9 @@ impl Pending {
         emit(u32::from(self.suffix.is_some()));
         if let Some(suffix) = &self.suffix {
             suffix.visit_state_words(&mut emit);
+        }
+        if self.interface_dirty != 0 {
+            emit(self.interface_dirty);
         }
     }
 }

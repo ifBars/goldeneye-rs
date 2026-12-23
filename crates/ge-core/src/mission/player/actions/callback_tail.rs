@@ -68,6 +68,16 @@ impl CallbackTail {
         Ok(Self::new(first.player()))
     }
 
+    /// 8010d4f0 ends with the same stores, after its returned invocations.
+    pub fn after_reset_mode(standing: &Pending) -> Result<Self> {
+        ensure!(
+            standing.stage() == super::Stage::Returned
+                && matches!(standing.generic(), 0x0900_071e..=0x0900_0721),
+            "mode tail precedes the standing action return"
+        );
+        Ok(Self::new(standing.player()))
+    }
+
     fn new(player: PlayerId) -> Self {
         Self {
             player,
