@@ -233,7 +233,7 @@
       "state": "in_progress",
       "weight": 6,
       "progress": 50,
-      "basis": "Construction and publication run live; the weapon reset, camera binding and first frame remain."
+      "basis": "Player creation returns in the native game; camera creation and the first frame remain."
     },
     {
       "id": "sim.vehicles",

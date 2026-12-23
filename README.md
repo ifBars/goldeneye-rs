@@ -33,8 +33,8 @@ of the N64 game.
 
 > [!IMPORTANT]
 > **Not playable yet.** The current build runs the startup sequence, menus,
-> settings and Extras. **New Game** loads the Tutorial world and stops at
-> *Preparing player*, with the player constructed and linked to the local user.
+> settings and Extras. **New Game** loads the Tutorial world and creates the
+> player, then stops before the gameplay camera exists.
 > Movement and combat are not available.
 
 ## Status
@@ -74,11 +74,11 @@ These are checkpoints, not equal shares of the remaining effort. The
 [next work plan](docs/next-work-plan.md) sets out the route, including profiles
 and the gamepad backend.
 
-**Latest checkpoint:** New Game now gets past the profile name. The player
-constructor returns, and the creation step takes a member slot, registers the
-player's completion object, links it to the local user and stores the player on
-that user. It waits at the player's next call, a weapon and inventory reset
-that is not reconstructed. The gameplay camera and controls are unfinished.
+**Latest checkpoint:** New Game now finishes creating the player on the real
+game image and starts binding the camera. It waits at the first of five user
+snapshot updates that run before camera creation. Collision, walk speed,
+triggers and the later loading stages are reconstructed and tested, but
+nothing in the game drives them yet.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 
