@@ -74,11 +74,11 @@ These are checkpoints, not equal shares of the remaining effort. The
 [next work plan](docs/next-work-plan.md) sets out the route, including profiles
 and the gamepad backend.
 
-**Latest checkpoint:** New Game now finishes creating the player on the real
-game image and starts binding the camera. It waits at the first of five user
-snapshot updates that run before camera creation. Collision, walk speed,
-triggers and the later loading stages are reconstructed and tested, but
-nothing in the game drives them yet.
+**Latest checkpoint:** New Game now creates the player and the gameplay camera
+item, then waits for the display viewport. The camera has not produced a view
+yet. The game window can already draw the Tutorial world from a developer test
+camera. Collision, walk speed, triggers and the later loading stages are
+reconstructed and tested, but nothing in the game drives them yet.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 

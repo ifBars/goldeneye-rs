@@ -83,7 +83,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 10,
-      "basis": "A separate viewer draws static maps; the game draws no world."
+      "basis": "The viewer and a developer probe in the game window draw static maps; normal play draws no world."
     },
     {
       "id": "render.materials",
@@ -193,7 +193,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "Camera handler, eye, shake and bob rules are tested but unwired."
+      "basis": "The camera item is created in the native game; no camera update or view runs."
     },
     {
       "id": "sim.interactions",

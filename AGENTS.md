@@ -115,8 +115,9 @@ name and returns. Publication takes a member slot, registers the completion
 object, links it at user+10 and stores user+38. The player virtual
 80139d90 resets the inventory and animation slots, replays its actions and
 returns, and the created byte is set. Loader phase 21 binds the user to the
-player and item, then waits at the user snapshot helper 801c82f0; the camera
-is not created. Destroyed temporaries' sampled locals do
+player and item, refreshes the user snapshots, attaches the StartPoint and
+creates the camera item, then waits at the display viewport call 80009a40; no
+camera update or view exists. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after
