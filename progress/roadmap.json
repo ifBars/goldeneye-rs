@@ -82,8 +82,8 @@
       "acceptance": "Reference captures match camera, culling, transforms, and draw ordering.",
       "state": "in_progress",
       "weight": 5,
-      "progress": 10,
-      "basis": "The viewer and a developer probe in the game window draw static maps; normal play draws no world."
+      "progress": 25,
+      "basis": "New Game draws the static Tutorial world from the game camera, with preview shading."
     },
     {
       "id": "render.materials",
@@ -162,8 +162,8 @@
       "acceptance": "Match original tick/timing semantics and display-independent behavior.",
       "state": "in_progress",
       "weight": 2,
-      "progress": 10,
-      "basis": "Frame pacing and slot order rules are tested but drive nothing."
+      "progress": 25,
+      "basis": "In-mission frames run natively and drive loader phases and the camera pass; most slots are unbound."
     },
     {
       "id": "sim.movement",
@@ -192,8 +192,8 @@
       "acceptance": "Match FOV, recoil, aim assist, view bob, and input response.",
       "state": "in_progress",
       "weight": 3,
-      "progress": 10,
-      "basis": "The camera item is created in the native game; no camera update or view runs."
+      "progress": 25,
+      "basis": "The first camera update drives a live view; the eye stays at floor height until the skeleton is posed."
     },
     {
       "id": "sim.interactions",
@@ -233,7 +233,7 @@
       "state": "in_progress",
       "weight": 6,
       "progress": 50,
-      "basis": "Player creation returns in the native game; camera creation and the first frame remain."
+      "basis": "New Game reaches in-mission frames and a first camera view; the per-frame player update remains."
     },
     {
       "id": "sim.vehicles",

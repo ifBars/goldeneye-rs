@@ -33,8 +33,8 @@ of the N64 game.
 
 > [!IMPORTANT]
 > **Not playable yet.** The current build runs the startup sequence, menus,
-> settings and Extras. **New Game** loads the Tutorial world and creates the
-> player, then stops before the gameplay camera exists.
+> settings and Extras. **New Game** loads the Tutorial and shows it from the
+> game's camera, still at floor height.
 > Movement and combat are not available.
 
 ## Status
@@ -74,11 +74,10 @@ These are checkpoints, not equal shares of the remaining effort. The
 [next work plan](docs/next-work-plan.md) sets out the route, including profiles
 and the gamepad backend.
 
-**Latest checkpoint:** New Game now creates the player and the gameplay camera
-item, then waits for the display viewport. The camera has not produced a view
-yet. The game window can already draw the Tutorial world from a developer test
-camera. Collision, walk speed, triggers and the later loading stages are
-reconstructed and tested, but nothing in the game drives them yet.
+**Latest checkpoint:** New Game now draws the Tutorial world from the
+reconstructed gameplay camera. The player's skeleton is not posed yet, so the
+view sits at floor level and does not move. Collision, walk speed and triggers
+are reconstructed and tested, but nothing in the game drives them yet.
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
 

@@ -116,8 +116,10 @@ object, links it at user+10 and stores user+38. The player virtual
 80139d90 resets the inventory and animation slots, replays its actions and
 returns, and the created byte is set. Loader phase 21 binds the user to the
 player and item, refreshes the user snapshots, attaches the StartPoint and
-creates the camera item, then waits at the display viewport call 80009a40; no
-camera update or view exists. Destroyed temporaries' sampled locals do
+creates the camera item, runs the view tail and first camera update, and
+in-mission frames drive phases 22 to 25. The window draws the world from that
+camera, with the eye at floor height because the per-frame player update
+801312c0 does not pose the skeleton yet. No input or movement is bound. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after
