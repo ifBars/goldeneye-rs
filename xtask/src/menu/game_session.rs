@@ -1594,7 +1594,7 @@ fn validate_tutorial_fp(player: &Value) -> Result<()> {
             && selector["target_index"] == 14
             && selector["attempts"] == 1
             && selector["lookups"] == 2
-            && selector["transition_rows"] == 5
+            && selector["transition_rows"] == 7
             && selector["commands_issued"] == 2
             && selector["commands_executed"] == 2
             && selector["return_word"] == 0x0900_000bu32

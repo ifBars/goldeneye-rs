@@ -3252,7 +3252,7 @@ function withNativeFp(report) {
   withReturnedFp(report);
   for(const probe of [...report.menu.details.game_session.difficulty_probes,report.menu.details.game_session.cancel_reentry]) {
     const a=probe.window.game_session.active.world_initialization.player_initialization.component_initialization.initial_action,fp=a.fp_dispatch;
-    a.fp_mapped=0x0900071f;Object.assign(fp.selector,{requested:a.fp_mapped,target_index:14,transition_rows:5,commands_issued:2,commands_executed:2,return_word:0x0900000b});
+    a.fp_mapped=0x0900071f;Object.assign(fp.selector,{requested:a.fp_mapped,target_index:14,transition_rows:7,commands_issued:2,commands_executed:2,return_word:0x0900000b});
     Object.assign(fp,{setter_return_word:0x0900000b,primary_changed:true,mask_commands_returned:1,mask_capture:maskEffectsPlayerFixture()});
     Object.assign(fp.command,{set_reference:9,set_index:9,effective_flags_or:39});
     const h=fp.command.last_completed_child;h.descriptor_index=187;h.phase_zero.frame_range=76;h.phase_zero.position.descriptor_index=11;
