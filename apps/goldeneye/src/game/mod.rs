@@ -4,6 +4,7 @@
 mod actors;
 mod evidence;
 mod frame;
+mod live_movement;
 mod loading;
 mod player;
 pub(crate) mod presentation;
@@ -303,7 +304,12 @@ impl Controller {
 
     /// Queue at most one frame request without blocking the native window.
     /// The worker retains the session used as the scheduler context.
-    pub fn request_frame(&mut self, requested_at: Instant) -> Result<bool> {
+    pub fn request_frame(
+        &mut self,
+        requested_at: Instant,
+        input: ge_core::input::RemoteStatus,
+        movement_probe: Option<[f32; 2]>,
+    ) -> Result<bool> {
         if self.frame.in_flight
             || !self.snapshot.as_ref().is_some_and(|snapshot| {
                 matches!(
@@ -317,7 +323,11 @@ impl Controller {
         let Some(worker) = self.current.as_ref() else {
             return Ok(false);
         };
-        match worker.frames.try_send(frame::Request { requested_at }) {
+        match worker.frames.try_send(frame::Request {
+            requested_at,
+            input,
+            movement_probe,
+        }) {
             Ok(()) => {
                 self.frame.requested();
                 Ok(true)

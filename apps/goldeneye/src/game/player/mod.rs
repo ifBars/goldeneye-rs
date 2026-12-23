@@ -17,7 +17,7 @@ mod providers;
 mod publication_reset;
 mod virtual_init;
 use super::{actors::Definitions, resource_states, world_hooks};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 pub use evidence::Evidence;
 use ge_core::mission::{
     player::{
@@ -32,6 +32,21 @@ use ge_core::mission::{
     },
 };
 use providers::Provider;
+
+pub(in crate::game) struct MovementFacts {
+    pub root_motion_enabled: bool,
+    pub crouched: bool,
+    pub aiming: bool,
+    pub crouch_aim_variant: bool,
+    pub first_person_lateral_scale: f32,
+    pub secondary_mode: u32,
+}
+
+pub(in crate::game) struct MovementOwners<'a> {
+    pub item: &'a mut ge_core::mission::player::item::Item,
+    pub physics: &'a ge_core::mission::player::physics::Owner,
+    pub facts: MovementFacts,
+}
 
 pub(super) struct Bindings<'a> {
     pub session: &'a Session,
@@ -75,6 +90,55 @@ pub(super) struct Owned {
     resource_resets: usize,
 }
 impl Owned {
+    pub(in crate::game) fn movement_owners<'a>(
+        &'a mut self,
+        world: &'a mut World,
+    ) -> Result<Option<MovementOwners<'a>>> {
+        let Some(item_id) = self.virtual_init.item() else {
+            return Ok(None);
+        };
+        let facts = MovementFacts {
+            root_motion_enabled: self
+                .base
+                .byte(0x57c)
+                .ok_or_else(|| anyhow::anyhow!("player root-motion byte is unknown"))?
+                != 0,
+            crouched: self
+                .reset
+                .byte(0xc54)
+                .context("player crouch byte is unknown")?
+                != 0,
+            aiming: self
+                .reset
+                .byte(0xd00)
+                .context("player aim byte is unknown")?
+                != 0,
+            crouch_aim_variant: self
+                .reset
+                .byte(0xd01)
+                .context("player crouch-aim byte is unknown")?
+                != 0,
+            first_person_lateral_scale: f32::from_bits(
+                self.reset
+                    .word(0xec4)
+                    .context("player first-person lateral scale is unknown")?,
+            ),
+            secondary_mode: self
+                .reset
+                .word(0x710)
+                .context("player secondary animation mode is unknown")?,
+        };
+        let physics = self
+            .virtual_init
+            .physics()
+            .context("player movement physics owner is absent")?;
+        Ok(Some(MovementOwners {
+            item: world.item_mut(item_id)?,
+            physics,
+            facts,
+        }))
+    }
+
     pub fn build(
         request: PlayerRequest,
         operations: usize,

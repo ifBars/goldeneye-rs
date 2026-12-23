@@ -10,6 +10,12 @@ fn worker_seam_runs_source_order_without_promoting_missing_slots() {
         &mut (),
         crate::game::frame::Request {
             requested_at: epoch + Duration::from_millis(20),
+            input: ge_core::input::RemoteStatus::from_hold(
+                0,
+                0,
+                ge_core::input::DeviceType::Nunchuk,
+            ),
+            movement_probe: None,
         },
     );
     let Iteration::Ran { trace, .. } = receipt.iteration else {
@@ -24,4 +30,5 @@ fn worker_seam_runs_source_order_without_promoting_missing_slots() {
     assert!(pending.contains(&Slot::Present));
     assert!(!pending.contains(&Slot::PhysicsScaled));
     assert!(receipt.camera.is_none());
+    assert!(receipt.movement.is_none());
 }

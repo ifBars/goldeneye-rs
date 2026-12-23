@@ -135,7 +135,7 @@ pub fn run(disc: &Path) -> Result<()> {
             "scope":"Hidden native main-menu presentation/resize and shared-handler inputs navigate Options/Sound Settings, change Music/Sound sliders, return to Options and reopen persisted host preferences. Extras/Credits opens the local source-text roll and returns through the same handler. Four exact source resident-cue bindings decode and finish independent voices while music continues; source-selected host bus gains apply. All probe captures are local. No OS input automation, original listening/visual comparison, Wii saves, controller mapping or complete menu/gameplay parity."
         });
         println!(
-            "Native menu: presentation, settings/SFX and seven New Game/session probes passed. {}",
+            "Native menu: presentation, settings/SFX and eight New Game/session probes passed. {}",
             capture.display()
         );
         Ok(details)
@@ -164,6 +164,18 @@ fn probe(
     inputs: &str,
     muted: bool,
 ) -> Result<Value> {
+    probe_extra(disc, preferences, folder, label, inputs, muted, &[])
+}
+
+fn probe_extra(
+    disc: &str,
+    preferences: &str,
+    folder: &Path,
+    label: &str,
+    inputs: &str,
+    muted: bool,
+    extra: &[&str],
+) -> Result<Value> {
     let capture = folder.join(format!("{label}.png"));
     let mut args = vec![
         "play",
@@ -184,6 +196,7 @@ fn probe(
     if muted {
         args.push("--mute");
     }
+    args.extend_from_slice(extra);
     let window: Value = serde_json::from_slice(&output(&executable("release"), &args)?)
         .context("native settings probe did not emit JSON")?;
     write_json(&folder.join(format!("{label}.json")), &window)?;

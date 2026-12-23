@@ -8,11 +8,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
 use ge_core::frame::{
     driver::Iteration,
-    schedule::{Outcome, Slot, Visit},
+    schedule::{FrameInput, Outcome, Slot, Visit},
 };
 use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
@@ -49,8 +49,12 @@ pub(super) trait Retained {
         Ok(false)
     }
     /// The reconstructed part of the world's item handler passes.
-    fn item_handler_passes(&mut self) -> Result<()> {
+    fn begin_frame(&mut self, _request: frame::Request) {}
+    fn item_handler_passes(&mut self, _input: &FrameInput) -> Result<()> {
         Ok(())
+    }
+    fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
+        None
     }
     /// A dispatched frame completed its in-mission update.
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
@@ -63,6 +67,8 @@ struct LoadedMission {
     context: MissionContext,
     world: OwnedWorld,
     render_world: Option<presentation::World>,
+    movement: super::live_movement::LiveMovement,
+    frame_input: Option<(ge_core::input::RemoteStatus, Option<[f32; 2]>)>,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -89,8 +95,24 @@ impl Retained for LoadedMission {
     fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.world.camera_snapshot()
     }
-    fn item_handler_passes(&mut self) -> Result<()> {
+    fn begin_frame(&mut self, request: frame::Request) {
+        self.frame_input = Some((request.input, request.movement_probe));
+    }
+    fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
+        let (sample, probe) = self
+            .frame_input
+            .context("mission frame input was not captured")?;
+        self.world.movement_pass(
+            &self.context,
+            &mut self.movement,
+            sample,
+            probe,
+            Duration::from_secs_f32(input.step.seconds_step),
+        )?;
         self.world.camera_pass()
+    }
+    fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
+        Some(self.movement.evidence().clone())
     }
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         self.world.in_mission_update_completed()
@@ -180,11 +202,14 @@ pub(super) fn spawn(
             work,
         )?;
         let render_world = presentation::World::prepare(&context)?;
+        let movement = super::live_movement::LiveMovement::build(&context)?;
         Ok(LoadedMission {
             _assets: assets,
             context,
             world,
             render_world: Some(render_world),
+            movement,
+            frame_input: None,
         })
     })
 }
@@ -294,8 +319,8 @@ where
                     match frame::WorkerLoop::<R>::new(Instant::now()).and_then(|mut frame_loop| {
                         frame_loop.bind_partial(
                             Slot::ItemHandlerPasses,
-                            Box::new(|retained: &mut R, _| retained.item_handler_passes()),
-                            "player and other item handler updates",
+                            Box::new(|retained: &mut R, input| retained.item_handler_passes(input)),
+                            "other item handler updates and posed player root motion",
                         )?;
                         Ok(frame_loop)
                     }) {
@@ -312,6 +337,7 @@ where
                     }
                     match frame_requests.recv_timeout(Duration::from_millis(16)) {
                         Ok(request) => {
+                            retained.begin_frame(request);
                             let mut receipt = frame_loop.iterate(&mut retained, request);
                             if let Err(error) = after_frame(&mut retained, &mut receipt) {
                                 eprintln!("mission frame failed: {error:#}");
@@ -363,6 +389,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
         }
     }
     receipt.camera = retained.camera_snapshot();
+    receipt.movement = retained.movement_evidence();
     Ok(())
 }
 

@@ -40,6 +40,30 @@ pub(super) struct OwnedWorld {
 }
 
 impl OwnedWorld {
+    pub fn movement_pass(
+        &mut self,
+        context: &crate::mission::MissionContext,
+        movement: &mut super::live_movement::LiveMovement,
+        input: ge_core::input::RemoteStatus,
+        probe: Option<[f32; 2]>,
+        elapsed: std::time::Duration,
+    ) -> Result<()> {
+        let Some(id) = self.player else {
+            return Ok(());
+        };
+        self._world_hooks.with_player_actors(|actors| {
+            let player = actors
+                .players
+                .get_mut(&id)
+                .context("movement player owner is absent")?;
+            let Some(owners) = player.movement_owners(&mut actors.world)? else {
+                return Ok(());
+            };
+            movement.step(context, owners, input, probe, elapsed)
+        })?;
+        Ok(())
+    }
+
     pub fn build(
         context: &MissionContext,
         data: SuppliedData,

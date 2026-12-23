@@ -211,6 +211,96 @@ pub fn query_map(
     Ok(result)
 }
 
+/// Static-map half of the live player contact environment. It preserves the
+/// request's BSP/portal order and fixed record capacity. Actor collection is a
+/// separate native pass and is intentionally not implied here.
+pub(crate) fn live_static_contacts(
+    edb: &Edb,
+    map: u32,
+    request: &ge_core::movement::contact::request::ContactRequest,
+) -> Result<Vec<ge_core::movement::contact::record::ContactRecord>> {
+    let spatial = edb.map_spatial(map)?;
+    ensure!(spatial.bsp_present, "live contact map BSP is absent");
+    let bsp = MapBsp {
+        zone_count: spatial.zones.len(),
+        nodes: spatial
+            .nodes
+            .iter()
+            .map(|(&index, node)| {
+                (
+                    index,
+                    BspNode {
+                        plane: node.plane,
+                        children: node.children,
+                    },
+                )
+            })
+            .collect(),
+    };
+    let origin: [f32; 3] = request.origin[..3]
+        .try_into()
+        .expect("three contact origin lanes");
+    let hit = bsp.zone_at(origin, 65_536)?;
+    let zones = if request.collector_flags
+        & ge_core::movement::contact::request::COLLECT_EXPAND_PORTALS
+        != 0
+    {
+        let data = edb.map_portal_query(map)?;
+        ensure!(
+            data.zone_count == spatial.zones.len(),
+            "live contact portal/BSP zone counts differ"
+        );
+        let groups = data
+            .groups(hit.zone)?
+            .iter()
+            .map(|group| PortalGroup {
+                target_zone: group.target_zone,
+                portal_indices: group.rows.iter().map(|row| row.portal_index_raw).collect(),
+            })
+            .collect::<Vec<_>>();
+        let mut shapes = std::collections::BTreeMap::new();
+        portal::expand(
+            hit.zone,
+            spatial.zones.len(),
+            &groups,
+            request.radius,
+            1_000_000,
+            65_536,
+            |index| {
+                if let std::collections::btree_map::Entry::Vacant(entry) = shapes.entry(index) {
+                    entry.insert(data.shape(index)?);
+                }
+                let shape = shapes
+                    .get(&index)
+                    .context("live contact portal shape missing")?;
+                Ok(portal::distance(shape.vertices(), origin, 65_536)?.distance)
+            },
+        )?
+        .zones
+    } else {
+        vec![hit.zone]
+    };
+    let mut records =
+        ge_core::collision::collector::RecordBuffer::new(request.record_capacity as usize)?;
+    for zone in zones {
+        crate::static_collect::append_zone(
+            edb,
+            map,
+            zone,
+            ge_core::collision::dispatch::QuerySphere {
+                origin,
+                radius: request.radius,
+            },
+            ge_core::collision::collector::GeometryFilter {
+                current_slot: 0,
+                flags_raw: 0,
+            },
+            &mut records,
+        )?;
+    }
+    crate::mesh_query::query_physics_contacts(edb, records.records(), request)
+}
+
 #[cfg(test)]
 #[path = "tests/world_query.rs"]
 mod tests;

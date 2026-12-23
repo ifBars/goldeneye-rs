@@ -295,6 +295,83 @@ pub fn query_collection(
     )
 }
 
+/// Live movement adapter for the same initialized static records. Dynamic
+/// position contexts and actor contacts remain outside this helper.
+pub(crate) fn query_physics_contacts(
+    edb: &Edb,
+    records: &[CollectedRecord],
+    request: &ge_core::movement::contact::request::ContactRequest,
+) -> Result<Vec<ge_core::movement::contact::record::ContactRecord>> {
+    let mesh_request = MeshRequest::for_physics_shapes(
+        request.origin[..3]
+            .try_into()
+            .expect("three contact origin lanes"),
+        request.radius,
+        &request.query_frame,
+        &request.shapes,
+    )?;
+    let mut contacts = ContactBuffer::new(request.contact_capacity as usize)?;
+    let mut frames = FrameCache::new(None);
+    let mut residents = BTreeMap::new();
+    for (index, record) in records.iter().enumerate() {
+        ensure!(
+            record.optional_context_key == 0,
+            "live static contact cannot infer dynamic position context"
+        );
+        let frame = frames.resolve(record.frame_key(), || Ok((record.matrix, record.flags_raw)))?;
+        if let std::collections::btree_map::Entry::Vacant(entry) =
+            residents.entry(record.geometry_key)
+        {
+            entry.insert(Resident::new(
+                edb.collision_mesh_at_address(record.geometry_key as usize)?,
+            ));
+        }
+        let resident = residents
+            .get_mut(&record.geometry_key)
+            .context("live static resident mesh missing")?;
+        resident.prepare()?;
+        mesh::query_record(
+            &Source(&resident.mesh),
+            &resident.batches,
+            resident.cache.as_ref(),
+            RecordQuery {
+                record,
+                cached_frame: frame,
+                collected_record_key: u32::try_from(index + 1)?,
+            },
+            &mesh_request,
+            &mut contacts,
+            |origin, radius| {
+                let Some(view) = edb.collision_coarse_at_address(record.geometry_key as usize)?
+                else {
+                    return Ok(None);
+                };
+                let root = view.root;
+                let mut source = CoarseAdapter(view);
+                Ok(Some(
+                    coarse::query(
+                        &mut source,
+                        root,
+                        origin,
+                        radius,
+                        CoarseLimits {
+                            node_reads: 1_000_000,
+                            sphere_tests: 1_000_000,
+                            fanout: 16,
+                        },
+                    )?
+                    .overlaps,
+                ))
+            },
+        )?;
+    }
+    Ok(contacts
+        .contacts()
+        .iter()
+        .map(ge_core::movement::contact::record::ContactRecord::from_bound)
+        .collect())
+}
+
 #[cfg(test)]
 #[path = "tests/mesh_query.rs"]
 mod tests;

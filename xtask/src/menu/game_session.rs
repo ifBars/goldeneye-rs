@@ -2289,11 +2289,43 @@ pub(super) fn run(disc: &str, preferences: &str, folder: &Path) -> Result<Value>
         true,
     )?;
     validate(&returned_menu, Check::ReturnedMenu)?;
+    let movement = super::probe_extra(
+        disc,
+        preferences,
+        folder,
+        "new-game-movement",
+        "confirm,down,confirm,confirm",
+        true,
+        &["--dev-movement-stick", "0", "1"],
+    )?;
+    validate(
+        &movement,
+        Check::Loaded {
+            difficulty: 1,
+            reentry: false,
+        },
+    )?;
+    validate_tutorial_world(&movement)?;
+    let movement_evidence = &movement["window"]["game_session"]["frame"]["movement"];
+    ensure!(
+        movement_evidence["probe_commits"]
+            .as_u64()
+            .is_some_and(|count| count > 0)
+            && movement_evidence["movement_commits"] == movement_evidence["probe_commits"]
+            && movement_evidence["static_contact_queries"]
+                .as_u64()
+                .is_some_and(|count| count > 0)
+            && movement_evidence["before"].is_array()
+            && movement_evidence["after"].is_array()
+            && movement_evidence["before"] != movement_evidence["after"],
+        "hidden authored stick did not move the retained player owner"
+    );
     Ok(json!({
         "difficulty_page": difficulty_page, "difficulty_probes": difficulties,
         "cancel_reentry": cancel_reentry, "returned_menu": returned_menu,
+        "movement_probe": movement,
         "reference_compared": false,
-        "scope": "Seven hidden native shared-handler probes present the tutorial difficulty page before allocating a session, load each source difficulty into one retained CPU session, suppress repeat confirmation, cancel/reenter Agent and return to the menu. One unmuted case verifies suspended primary menu music and zero reported device errors. Captures and counters do not establish OS controls, speaker output, native provider timing, registered gameplay world, created player, camera or original visual/runtime parity."
+        "scope": "Eight hidden native shared-handler probes present the tutorial difficulty page before allocating a session, load each source difficulty into one retained CPU session, suppress repeat confirmation, cancel/reenter Agent, return to the menu and inject one authored movement stick. One unmuted case verifies suspended primary menu music and zero reported device errors. The movement probe reports a retained item position change and static contact candidates; unresolved actor contacts and posed root motion remain pending. Captures and counters do not establish OS controls, speaker output, native provider timing or original visual/runtime parity."
     }))
 }
 

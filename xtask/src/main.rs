@@ -334,7 +334,9 @@ fn coverage() -> Result<()> {
 }
 
 fn executable(profile: &str) -> PathBuf {
-    Path::new("target")
+    env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("target"))
         .join(profile)
         .join(format!("goldeneye{}", env::consts::EXE_SUFFIX))
 }

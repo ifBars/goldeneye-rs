@@ -22,7 +22,7 @@ use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    keyboard::{Key, NamedKey},
+    keyboard::{Key, NamedKey, PhysicalKey},
     window::{Window, WindowId},
 };
 
@@ -65,6 +65,7 @@ pub struct Viewed {
 pub struct GameSession {
     pub developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     pub developer_startpoint_camera: bool,
+    pub movement_probe: Option<[f32; 2]>,
     pub menu: Session,
     pub game: crate::game::Controller,
 }
@@ -98,6 +99,10 @@ pub fn run(
         title_confirmation_accepted: false,
         developer_camera: session.developer_camera,
         developer_startpoint_camera: session.developer_startpoint_camera,
+        movement_probe: session.movement_probe,
+        keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse::new(
+            crate::gameplay_input::bindings::Bindings::default().keyboard,
+        ),
         last_tick: Instant::now(),
         size,
         options,
@@ -471,6 +476,8 @@ struct App<'a> {
     title_confirmation_accepted: bool,
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     developer_startpoint_camera: bool,
+    movement_probe: Option<[f32; 2]>,
+    keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse,
     last_tick: Instant,
     size: [u32; 2],
     options: &'a Options,
@@ -550,7 +557,8 @@ impl App<'_> {
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
-        self.game.request_frame(now)?;
+        let input = self.keyboard_mouse.sample();
+        self.game.request_frame(now, input, self.movement_probe)?;
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted
@@ -650,6 +658,7 @@ impl App<'_> {
                 .expect("checked native window")
                 .resize(size)?,
             WindowEvent::Focused(focused) => {
+                self.keyboard_mouse.focus(focused);
                 if !self.options.hidden {
                     self.active = focused;
                     self.playback.set_paused(!focused)?;
@@ -658,52 +667,57 @@ impl App<'_> {
                 self.last_cursor = None;
             }
             WindowEvent::CursorLeft { .. } => {
+                self.keyboard_mouse.cursor_left();
                 self.last_cursor = None;
                 redraw = false;
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => {
-                if self.playback.stage() == Stage::Title {
-                    title_confirmation = true;
-                } else if self.playback.stage() != Stage::MainMenu {
-                    self.playback.confirm()?;
-                } else if self.game.is_active() {
-                    if self.last_cursor.is_some_and(|position| {
-                        crate::game::view::hit_back([position.x, position.y], size)
-                    }) {
-                        self.input(Input::Back)?;
-                    }
-                } else if let Some(position) = self.last_cursor {
-                    let target = hit([position.x, position.y], size, &self.menu.state);
-                    match target {
-                        Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) => {
-                            if self.menu.select(index, &mut self.playback)? {
-                                let input = match target {
-                                    Some(Hit::Decrease(_)) => Input::Left,
-                                    Some(Hit::Increase(_)) => Input::Right,
-                                    _ => Input::Confirm,
-                                };
-                                self.input(input)?;
-                            }
-                        }
-                        Some(Hit::Back) => {
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.keyboard_mouse
+                    .mouse_button(button, state == ElementState::Pressed);
+                if state != ElementState::Pressed || button != MouseButton::Left {
+                    redraw = false;
+                } else {
+                    if self.playback.stage() == Stage::Title {
+                        title_confirmation = true;
+                    } else if self.playback.stage() != Stage::MainMenu {
+                        self.playback.confirm()?;
+                    } else if self.game.is_active() {
+                        if self.last_cursor.is_some_and(|position| {
+                            crate::game::view::hit_back([position.x, position.y], size)
+                        }) {
                             self.input(Input::Back)?;
                         }
-                        Some(Hit::Reset) => {
-                            self.input(Input::Reset)?;
+                    } else if let Some(position) = self.last_cursor {
+                        let target = hit([position.x, position.y], size, &self.menu.state);
+                        match target {
+                            Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) => {
+                                if self.menu.select(index, &mut self.playback)? {
+                                    let input = match target {
+                                        Some(Hit::Decrease(_)) => Input::Left,
+                                        Some(Hit::Increase(_)) => Input::Right,
+                                        _ => Input::Confirm,
+                                    };
+                                    self.input(input)?;
+                                }
+                            }
+                            Some(Hit::Back) => {
+                                self.input(Input::Back)?;
+                            }
+                            Some(Hit::Reset) => {
+                                self.input(Input::Reset)?;
+                            }
+                            Some(Hit::Confirm) => {
+                                self.input(Input::Confirm)?;
+                            }
+                            None => {}
                         }
-                        Some(Hit::Confirm) => {
-                            self.input(Input::Confirm)?;
-                        }
-                        None => {}
                     }
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.last_cursor = Some(position);
+                self.keyboard_mouse
+                    .cursor_moved([position.x, position.y], size);
                 if self.playback.stage() == Stage::MainMenu
                     && !self.game.is_active()
                     && let Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) =
@@ -712,19 +726,27 @@ impl App<'_> {
                     self.menu.select(index, &mut self.playback)?;
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                if self.playback.stage() == Stage::Title {
-                    title_confirmation = true;
-                } else if self.playback.stage() != Stage::MainMenu {
-                    self.playback.confirm()?;
-                } else if let Some(input) = key_input(&event.logical_key) {
-                    if !event.repeat
-                        || matches!(input, Input::Up | Input::Down | Input::Left | Input::Right)
-                    {
-                        self.input(input)?;
-                    }
-                } else {
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    self.keyboard_mouse
+                        .key(code, event.state == ElementState::Pressed);
+                }
+                if event.state != ElementState::Pressed {
                     redraw = false;
+                } else {
+                    if self.playback.stage() == Stage::Title {
+                        title_confirmation = true;
+                    } else if self.playback.stage() != Stage::MainMenu {
+                        self.playback.confirm()?;
+                    } else if let Some(input) = key_input(&event.logical_key) {
+                        if !event.repeat
+                            || matches!(input, Input::Up | Input::Down | Input::Left | Input::Right)
+                        {
+                            self.input(input)?;
+                        }
+                    } else {
+                        redraw = false;
+                    }
                 }
             }
             WindowEvent::RedrawRequested => return self.redraw(event_loop),
@@ -789,6 +811,7 @@ impl ApplicationHandler for App<'_> {
             self.fail(event_loop, error);
         }
         self.active = false;
+        self.keyboard_mouse.focus(false);
         self.last_cursor = None;
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {

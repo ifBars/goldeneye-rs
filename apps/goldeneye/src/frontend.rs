@@ -58,6 +58,15 @@ pub struct PlayOptions {
         conflicts_with = "dev_gameplay_camera"
     )]
     pub dev_gameplay_startpoint_camera: bool,
+    /// Developer-only bounded movement probe. Injects one authored Nunchuk stick pair.
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["STICK_X", "STICK_Y"],
+        allow_hyphen_values = true,
+        requires_all = ["frames", "mute", "hidden"]
+    )]
+    pub dev_movement_stick: Vec<f32>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -306,6 +315,18 @@ pub fn run(options: PlayOptions) -> Result<()> {
                     .is_some_and(|n| u64::from(n) > options.menu_inputs.len() as u64 * 6)),
         "--frames must exceed six times the menu input count (maximum 256 inputs)"
     );
+    ensure!(
+        options.dev_movement_stick.is_empty()
+            || (options.dev_movement_stick.len() == 2
+                && options
+                    .dev_movement_stick
+                    .iter()
+                    .all(|value| value.is_finite())
+                && options.dev_movement_stick[0].hypot(options.dev_movement_stick[1]) <= 1.0),
+        "--dev-movement-stick needs two finite values inside the unit circle"
+    );
+    let movement_probe = (!options.dev_movement_stick.is_empty())
+        .then(|| [options.dev_movement_stick[0], options.dev_movement_stick[1]]);
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let session = crate::menu::session::Session::open(options.settings_file, options.menu_inputs)?;
@@ -342,6 +363,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
         super::frontend_window::GameSession {
             developer_camera,
             developer_startpoint_camera: options.dev_gameplay_startpoint_camera,
+            movement_probe,
             menu: session,
             game: crate::game::Controller::new(path, profile),
         },

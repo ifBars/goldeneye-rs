@@ -11,6 +11,7 @@ use ge_core::frame::{
     schedule::{FrameInput, Gate, Hook, PendingPolicy, Scheduler, Slot, UpdateGate},
     step::StepGlobals,
 };
+use ge_core::input::RemoteStatus;
 use serde::Serialize;
 
 use super::{presentation::CameraSnapshot, world_hooks::loader::LateStatus};
@@ -20,6 +21,8 @@ const TICKS_PER_SECOND: u64 = 1_000_000_000;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Request {
     pub requested_at: Instant,
+    pub input: RemoteStatus,
+    pub movement_probe: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +32,7 @@ pub(super) struct Receipt {
     pub camera: Option<CameraSnapshot>,
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
+    pub movement: Option<super::live_movement::Evidence>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -93,6 +97,7 @@ impl<C> WorkerLoop<C> {
             iteration,
             camera: None,
             loader: None,
+            movement: None,
         }
     }
 }
@@ -114,6 +119,7 @@ pub struct Evidence {
     pub last_pending_slots: Vec<String>,
     /// Late loader phases the frames advanced, once phase 21 returned.
     pub loader: Option<LateStatus>,
+    pub movement: Option<super::live_movement::Evidence>,
     pub scope: &'static str,
 }
 
@@ -135,6 +141,9 @@ impl Evidence {
         self.in_flight = false;
         if receipt.loader.is_some() {
             self.loader = receipt.loader;
+        }
+        if receipt.movement.is_some() {
+            self.movement = receipt.movement.clone();
         }
         match &receipt.iteration {
             Iteration::NotDue { resynced } => {
