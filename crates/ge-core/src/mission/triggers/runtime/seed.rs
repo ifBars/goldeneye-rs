@@ -46,12 +46,16 @@ pub struct NodeSeed {
     pub links: [Link; 7],
     pub parent: Option<TriggerId>,
     pub kind_seed: KindSeed,
+    /// State word bits the constructor set besides active.
+    pub runtime_flags: u32,
+    /// A shape with a live payload is bound.
+    pub shape_attached: bool,
 }
 
 impl NodeSeed {
     /// Builds a seed from a registered, reference-fixed trigger. Status 2 rows
     /// start active; their registration-time animator start is already part of
-    /// the registry's animator state. Generic resource providers that were not
+    /// the registry's animator state. Resource providers that were not
     /// resolved leave the mode bytes unknown and are rejected here.
     pub fn from_trigger(trigger: &Trigger) -> Result<Self> {
         if !trigger.is_registered() {
@@ -92,9 +96,17 @@ impl NodeSeed {
                     *trigger.runtime_numeric(),
                 )
             }
-            // The common record's radius² stays unset until a kind lane proves
-            // which constructors override it.
-            _ => (None, KindSeed::Common, [0, 0], *trigger.runtime_numeric()),
+            // Kinds without a derived radius² or provider byte keep the
+            // common record's values unset.
+            _ => {
+                let (radius_squared_bits, mode) = derived(trigger)?;
+                (
+                    radius_squared_bits,
+                    KindSeed::Common,
+                    mode,
+                    *trigger.runtime_numeric(),
+                )
+            }
         };
         let status = trigger
             .registration_status()
@@ -121,6 +133,8 @@ impl NodeSeed {
             links,
             parent: trigger.parent(),
             kind_seed,
+            runtime_flags: trigger.runtime_flags_raw() & !flags::state::ACTIVE,
+            shape_attached: trigger.common_shape().is_some(),
         })
     }
 
@@ -138,7 +152,7 @@ impl NodeSeed {
             room: self.zone,
             header: self.header,
             property_mask: self.property_mask,
-            state,
+            state: state | self.runtime_flags,
             position_bits: self.position_bits,
             radius_squared_bits: self.radius_squared_bits,
             numeric: self.numeric,
@@ -153,6 +167,84 @@ impl NodeSeed {
             parent: self.parent,
             children: Vec::new(),
             kind_seed: self.kind_seed,
+            shape_attached: self.shape_attached,
+            script: None,
         }
     }
+}
+
+/// radius² and the `+0x8e`/`+0x8f` bytes each non-Generic constructor derived.
+fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
+    fn built<T: Copy>(state: Option<&T>) -> Result<T> {
+        state
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("trigger lacks derived state"))
+    }
+    fn resolved(low: Option<u8>) -> Result<u8> {
+        low.ok_or_else(|| anyhow::anyhow!("trigger provider byte is unresolved"))
+    }
+    let none = [0, 0];
+    Ok(match trigger.kind() {
+        TriggerKind::A3 => (Some(built(trigger.a3())?.radius_squared_bits()), none),
+        TriggerKind::Actor12 => (
+            trigger
+                .actor12()
+                .and_then(|state| state.radius_squared_bits()),
+            none,
+        ),
+        TriggerKind::Ad => (Some(built(trigger.ad())?.radius_squared_bits()), none),
+        TriggerKind::AuxAc => (
+            trigger.aux_ac().map(|state| state.radius_squared_bits()),
+            none,
+        ),
+        TriggerKind::Radius03 => {
+            let state = built(trigger.radius03())?;
+            (
+                Some(state.radius_squared_bits()),
+                [state.mode_high_byte(), resolved(state.mode_low_byte())?],
+            )
+        }
+        TriggerKind::Radius06 => (Some(built(trigger.radius06())?.radius_squared_bits()), none),
+        TriggerKind::Radius1b => (Some(built(trigger.radius1b())?.radius_squared_bits()), none),
+        TriggerKind::Radius74 => (Some(built(trigger.radius74())?.radius_squared_bits()), none),
+        TriggerKind::Radius88 => (Some(built(trigger.radius88())?.radius_squared_bits()), none),
+        TriggerKind::Shape71 => (
+            trigger.shape71().map(|state| state.radius_squared_bits()),
+            none,
+        ),
+        TriggerKind::Range0c => {
+            let state = built(trigger.range0c())?;
+            (
+                Some(state.radius_squared_bits()),
+                [state.mode_high_byte(), resolved(state.mode_low_byte())?],
+            )
+        }
+        TriggerKind::Range27 => {
+            let state = built(trigger.range27())?;
+            (
+                Some(state.radius_squared_bits()),
+                [state.mode_high_byte(), resolved(state.mode_low_byte())?],
+            )
+        }
+        TriggerKind::Range82 => {
+            let state = built(trigger.range82())?;
+            (
+                Some(state.radius_squared_bits()),
+                [state.mode_high_byte(), resolved(state.mode_low_byte())?],
+            )
+        }
+        TriggerKind::Resource08 => {
+            let state = built(trigger.resource08())?;
+            (
+                None,
+                [state.mode_high_byte(), resolved(state.mode_low_byte())?],
+            )
+        }
+        TriggerKind::Generic
+        | TriggerKind::StartPoint
+        | TriggerKind::CommonBe
+        | TriggerKind::Active91
+        | TriggerKind::Common09
+        | TriggerKind::Common8A => (None, none),
+    })
 }

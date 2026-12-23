@@ -97,7 +97,8 @@ impl Vm {
                 let [number, ..] = self.operands(c, ins)?;
                 let index = number.wrapping_sub(1);
                 if self.link_ready(index) {
-                    host.deliver(Target::Link(index as usize), Message(LINK_ENABLE_MESSAGE));
+                    let target = Target::Link(index as usize);
+                    self.send_to(c, target, Message(LINK_ENABLE_MESSAGE), host)?;
                 }
             }
             0x43 => return self.send(c, ins, host),
@@ -132,6 +133,27 @@ impl Vm {
         Ok(op)
     }
 
+    /// Delivers through the host. A nested delivery that frees the running
+    /// thread would leave the native executing freed memory.
+    fn send_to<H: ScriptHost + ?Sized>(
+        &mut self,
+        c: Current,
+        target: Target,
+        message: Message,
+        host: &mut H,
+    ) -> Result<(), Pending> {
+        let state = self.ctx(c).state;
+        host.deliver(self, target, message).ok_or(Pending {
+            missing: Missing::Delivery,
+        })?;
+        if let Current::Thread(slot) = c
+            && self.thread(slot).is_none_or(|thread| thread.state != state)
+        {
+            return pending(Missing::RunningThreadKilled);
+        }
+        Ok(())
+    }
+
     /// Op 0x43 (`80171fc0`): send `a0`. A selector of 0x20 or more is a link
     /// mask shifted left by five; 1..=7 names one link; 0 is the trigger
     /// itself. Any other selector, or a named link that is not ready,
@@ -148,18 +170,18 @@ impl Vm {
             let mask = (selector as i32) >> 5;
             for index in 0..8u32 {
                 if mask & (1 << index) != 0 && self.link_ready(index) {
-                    host.deliver(Target::Link(index as usize), message);
+                    self.send_to(c, Target::Link(index as usize), message, host)?;
                 }
             }
             return Ok(ins.op);
         }
         let index = selector.wrapping_sub(1);
         if self.link_ready(index) {
-            host.deliver(Target::Link(index as usize), message);
+            self.send_to(c, Target::Link(index as usize), message, host)?;
             return Ok(ins.op);
         }
         if selector == 0 {
-            host.deliver(Target::SelfTrigger, message);
+            self.send_to(c, Target::SelfTrigger, message, host)?;
             return Ok(ins.op);
         }
         Ok(raw::INVALID)

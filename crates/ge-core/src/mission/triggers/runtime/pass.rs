@@ -1,6 +1,11 @@
 //! The world trigger tree pass and the external message entry points.
 
-use super::{Cx, Graph, Halt, Host, Kinds, Message, Response, flags};
+use super::{
+    Cx, DEFAULT_SCRIPT_LIMITS, Graph, Halt, Host, ItemHandle, Kinds, Message, Pending,
+    PendingRequest, Response, flags,
+};
+use crate::mission::trigger_handlers::LevelChange;
+use crate::mission::trigger_scripts::{Limits, ScriptDiagnostic};
 use crate::mission::triggers::TriggerId;
 
 /// Bound on events retained per operation; later events are counted only.
@@ -23,6 +28,17 @@ pub enum Event {
     Activated(TriggerId),
     Deactivated(TriggerId),
     Killed(TriggerId),
+    /// A script program failed the constructor's version test.
+    ScriptRejected {
+        trigger: TriggerId,
+        version: u8,
+    },
+    ScriptDiagnostic {
+        trigger: TriggerId,
+        diagnostic: ScriptDiagnostic,
+    },
+    /// A sequence command named no bound recipient.
+    SequenceIgnored(TriggerId),
 }
 
 /// Result of one operation. A halted operation keeps every state change made
@@ -31,6 +47,9 @@ pub enum Event {
 pub struct PassReport {
     pub events: Vec<Event>,
     pub events_dropped: usize,
+    /// Work the host did not perform through `Services::perform`, in issue
+    /// order, including what was issued before a halt. None of it has happened.
+    pub requests: Vec<PendingRequest>,
     pub halted: Option<Halt>,
 }
 
@@ -40,15 +59,37 @@ impl PassReport {
     }
 }
 
-/// Owns the trigger graph and its registered kind handlers.
+/// Owns the trigger graph, its registered kind handlers and the pending level.
 pub struct Runtime {
     graph: Graph,
     kinds: Kinds,
+    script_limits: Limits,
+    level_change: Option<LevelChange>,
 }
 
 impl Runtime {
     pub fn new(graph: Graph, kinds: Kinds) -> Self {
-        Self { graph, kinds }
+        Self {
+            graph,
+            kinds,
+            script_limits: DEFAULT_SCRIPT_LIMITS,
+            level_change: None,
+        }
+    }
+
+    pub fn set_script_limits(&mut self, limits: Limits) {
+        self.script_limits = limits;
+    }
+
+    /// The level a trigger asked for and the application has not taken yet.
+    pub fn pending_level_change(&self) -> Option<LevelChange> {
+        self.level_change
+    }
+
+    /// The application update's consumption of the pending level
+    /// (`800092f0`).
+    pub fn take_level_change(&mut self) -> Option<LevelChange> {
+        self.level_change.take()
     }
 
     pub fn graph(&self) -> &Graph {
@@ -66,6 +107,7 @@ impl Runtime {
     ) -> PassReport {
         let mut events = Vec::new();
         let mut dropped = 0usize;
+        let mut requests = Vec::new();
         let halted = {
             let mut cx = Cx {
                 graph: &mut self.graph,
@@ -74,27 +116,127 @@ impl Runtime {
                 events: &mut events,
                 event_limit: EVENT_LIMIT,
                 events_dropped: &mut dropped,
+                requests: &mut requests,
+                level_change: &mut self.level_change,
+                script_limits: self.script_limits,
+                depth: 0,
             };
             body(&mut cx).err()
         };
         PassReport {
             events,
             events_dropped: dropped,
+            requests,
             halted,
         }
     }
 
     /// The trigger part of the world tree pass: visit every unparented trigger
-    /// in registration order. The pass's world countdown timer and trailing
-    /// service call are not trigger rules and are not performed here.
+    /// in registration order, then tick the script VM of every active trigger
+    /// with a live thread (the trailing `801714b0` call). A halted visit skips
+    /// the ticks. The pass's world countdown timer is not a trigger rule and
+    /// is not performed here.
     pub fn tree_pass(&mut self, host: &mut dyn Host) -> PassReport {
         let roots = self.graph.roots();
+        let all: Vec<TriggerId> = self.graph.nodes().iter().map(|node| node.id).collect();
         self.run(host, |cx| {
             for root in roots {
                 visit(cx, root)?;
             }
+            for id in all {
+                let node = cx.graph.node(id);
+                if node.state & flags::state::ACTIVE != 0
+                    && node.script.as_ref().is_some_and(|vm| vm.has_threads())
+                {
+                    cx.run_script(id, |vm, host| vm.tick(host).map(drop))?;
+                }
+            }
             Ok(())
         })
+    }
+
+    /// Runs the registration-time activation hook, in registration order, for
+    /// triggers that start active and whose script the runtime does not hold.
+    pub fn start_registered_scripts(&mut self, host: &mut dyn Host) -> PassReport {
+        let ids: Vec<TriggerId> = self.graph.nodes().iter().map(|node| node.id).collect();
+        self.run(host, |cx| {
+            for id in ids {
+                let node = cx.graph.node(id);
+                if node.state & flags::state::ACTIVE != 0
+                    && node.property_mask & flags::property::ANIMATOR != 0
+                    && node.script.is_none()
+                {
+                    cx.activation_hook(id)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// A command reached by a sequence the trigger owns
+    /// (`sequence::MESSAGE_COMMAND`): its message and selector words.
+    pub fn sequence_message(
+        &mut self,
+        host: &mut dyn Host,
+        owner: TriggerId,
+        message: Message,
+        selector: u32,
+    ) -> PassReport {
+        self.with_trigger(host, owner, |cx| {
+            cx.sequence_message(owner, message, selector)
+        })
+    }
+
+    /// The owned sequence ended or was destroyed (`80019760`).
+    pub fn sequence_finished(&mut self, host: &mut dyn Host, owner: TriggerId) -> PassReport {
+        self.with_trigger(host, owner, |cx| cx.sequence_finished(owner))
+    }
+
+    fn with_trigger(
+        &mut self,
+        host: &mut dyn Host,
+        id: TriggerId,
+        body: impl FnOnce(&mut Cx<'_>) -> Result<(), Halt>,
+    ) -> PassReport {
+        let known = self.graph.get(id).is_some();
+        self.run(host, |cx| {
+            if !known {
+                return Err(Halt {
+                    trigger: id,
+                    reason: Pending::NotDerived("trigger is not in the graph"),
+                });
+            }
+            body(cx)
+        })
+    }
+
+    /// Records an item the host created for a trigger (+0x0c), for example
+    /// after a range spawn request. False when the trigger is unknown or
+    /// already owns one.
+    pub fn attach_item(&mut self, id: TriggerId, item: ItemHandle) -> bool {
+        if self
+            .graph
+            .get(id)
+            .is_none_or(|node| node.attached.is_some())
+        {
+            return false;
+        }
+        self.graph.node_mut(id).attached = Some(item);
+        true
+    }
+
+    /// The host destroyed an item a trigger owns. False when it was not
+    /// that trigger's current item.
+    pub fn item_gone(&mut self, id: TriggerId, item: ItemHandle) -> bool {
+        if self
+            .graph
+            .get(id)
+            .is_none_or(|node| node.attached != Some(item))
+        {
+            return false;
+        }
+        self.graph.node_mut(id).attached = None;
+        true
     }
 
     /// Posts one message to one trigger (the original world post routine).

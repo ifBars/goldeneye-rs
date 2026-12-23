@@ -1,5 +1,4 @@
-//! Receive slots of kinds whose update and poll are not modeled here:
-//! Common8a (`80228d50`, constant update/poll) and Radius1b (`80041fc0`).
+//! Receive slot of Common8a (`80228d50`), whose update and poll are constant.
 use super::contract::*;
 
 /// Common8a receive slot. 0xaa fires the primary action once (numeric0 bit31
@@ -21,22 +20,4 @@ pub fn common8a_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: M
         _ => {}
     }
     Ok(Status::Unchanged)
-}
-
-/// Radius1b receive slot: 0 activates, 0x10 returns `800420d0`'s raw status.
-pub fn radius1b_receive<H: Host + ?Sized>(
-    _rt: &mut Runtime,
-    host: &mut H,
-    msg: Message,
-) -> Outcome {
-    let slot = Slot::ReceiveMessage;
-    base_message(host, msg)?;
-    match msg.low() {
-        0 => Ok(Status::Activate),
-        0x10 => match effect(host, slot, KindEffect::Radius1bFire)? {
-            KindReply::Status(raw) => Status::from_raw(raw).ok_or(pending(slot, Missing::KindStep)),
-            _ => Err(pending(slot, Missing::KindStep)),
-        },
-        _ => Ok(Status::Unchanged),
-    }
 }

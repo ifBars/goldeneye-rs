@@ -1,4 +1,5 @@
 //! Synthetic fixtures only: authored identities, positions and tokens.
+mod adapter;
 mod base;
 mod common_be;
 mod dispatch;
@@ -75,6 +76,8 @@ impl Default for FakeHost {
     }
 }
 
+impl Services for FakeHost {}
+
 impl Environment for FakeHost {
     fn reference_point(&mut self) -> Option<[f32; 3]> {
         self.point
@@ -120,7 +123,7 @@ impl Effects for FakeHost {
             trigger: request.trigger.get(),
             index: request.index,
         });
-        self.animator
+        self.animator.clone()
     }
     fn animator_signal(&mut self, animator: AnimatorId, code: u32) -> Applied {
         self.calls.push(Call::Signal {
@@ -198,6 +201,8 @@ pub(super) fn seed(value: u64, kind: TriggerKind) -> NodeSeed {
         links: [Link::Null; 7],
         parent: None,
         kind_seed,
+        runtime_flags: 0,
+        shape_attached: false,
     }
 }
 

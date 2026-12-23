@@ -44,7 +44,7 @@ pub fn spawn<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, slot: Slot) -> Re
 
 /// Receive slot `8002e370`.
 pub fn receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
-    if base_message(host, msg)? != 0 {
+    if base_message(host, rt, msg)? != 0 {
         spawn(rt, host, Slot::ReceiveMessage)?;
     }
     Ok(if msg.low() == 0 {

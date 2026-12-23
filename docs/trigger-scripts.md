@@ -3,8 +3,10 @@
 Some mission triggers run a small bytecode program. A trigger whose mask has
 bit 26 and a non-negative script index owns one interpreter instance. This
 page describes the reconstructed table format and interpreter rules. They come
-from static analysis of SJBE52 revision 0 only. Nothing here is wired into the
-mission worker, and no runtime parity has been measured.
+from static analysis of SJBE52 revision 0 only. The
+[trigger adapter](trigger-adapter.md) runs these VMs inside the trigger runtime.
+Nothing here is wired into the mission worker, and no runtime parity has been
+measured.
 
 ## Script table
 
@@ -44,7 +46,8 @@ mission worker, and no runtime parity has been measured.
   LOOP, SWITCH/CASE, arithmetic, CALL/END with arguments and return values,
   in-script posts, waits and state unblocking.
 - Trigger opcodes go through `ScriptHost`, which sits beside
-  `trigger_handlers::contract::Host`. Implemented: link messages and link
+  `trigger_handlers::contract::Host`. A delivery lends the running VM to the
+  host, because it can reach the sending trigger again. Implemented: link messages and link
   enable (0x43, 0x40); resource query and notify (0x34, 0x35); objective
   commands through `ObjectiveRegistry` (0xb7 with notices, 0xba silent, 0xb8
   state reads); three player queries and a profile query (0x71, 0x72, 0x7f,
@@ -72,5 +75,6 @@ triggers. A level-exit trigger then fires. Because its level differs from the
 current one, it stores a pending level and entrance on the application owner.
 The next application update passes that level to the level-change routine.
 This path does not use the mission-flow end request and carries no reason
-code. One hop, from the intermediate prompt trigger to the level-exit trigger,
-is not yet decoded.
+code. The hop from the intermediate Radius03 to the level-exit trigger is a
+message command in the Radius03's world sequence; see the
+[adapter](trigger-adapter.md).

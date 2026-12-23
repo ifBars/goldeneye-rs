@@ -93,3 +93,38 @@ fn unfixed_references_are_not_seeded_as_null() {
         .unwrap();
     assert!(NodeSeed::from_trigger(&registry.objects()[0]).is_err());
 }
+
+#[test]
+fn handler_kinds_seed_the_radius_their_constructor_derived() {
+    let mut registry = Registry::new(budget());
+    registry.begin_map(map(1), 2, None).unwrap();
+    let mut factory = FactoryProbe::default();
+    let mut exit = row(0);
+    exit.descriptor.class = 0x1e00_0004;
+    exit.descriptor.subtype = 0x1f00_001b;
+    let mut source = common(30);
+    source.header_flags_raw = 1;
+    registry.visit(exit, || Ok(source), &mut factory).unwrap();
+    let mut marker = row(1);
+    marker.descriptor.class = 0x1e00_0004;
+    marker.descriptor.subtype = 0x1f00_00a3;
+    registry
+        .visit(marker, || Ok(common(0)), &mut factory)
+        .unwrap();
+    finish(&mut registry);
+
+    let seeds: Vec<_> = registry
+        .objects()
+        .iter()
+        .map(|object| NodeSeed::from_trigger(object).unwrap())
+        .collect();
+    assert_eq!(seeds[0].kind, TriggerKind::Radius1b);
+    let radius = 30.0f32 * f32::from_bits(0x3dcc_cccd);
+    assert_eq!(
+        seeds[0].radius_squared_bits,
+        Some((radius * radius).to_bits())
+    );
+    assert_eq!(seeds[1].kind, TriggerKind::A3);
+    assert_eq!(seeds[1].radius_squared_bits, Some(f32::MAX.to_bits()));
+    assert!(!seeds[0].shape_attached);
+}

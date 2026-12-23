@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, bail, ensure};
 
 use super::{ItemHandle, KindSeed, NodeSeed};
+use crate::mission::trigger_scripts::Vm;
 use crate::mission::triggers::{AnimatorId, MapContext, TriggerId, TriggerKind};
 
 /// A resolved reference slot (slots 0..=6; slot 7 is the parent).
@@ -45,6 +46,9 @@ pub struct Node {
     pub(super) parent: Option<TriggerId>,
     pub(super) children: Vec<TriggerId>,
     pub(super) kind_seed: KindSeed,
+    pub(super) shape_attached: bool,
+    /// The owned script VM (+0x84), when the runtime runs it.
+    pub(super) script: Option<Box<Vm>>,
 }
 
 impl Node {
@@ -77,6 +81,9 @@ impl Node {
     }
     pub fn animator(&self) -> Option<AnimatorId> {
         self.animator
+    }
+    pub fn script(&self) -> Option<&Vm> {
+        self.script.as_deref()
     }
     pub fn attached(&self) -> Option<ItemHandle> {
         self.attached

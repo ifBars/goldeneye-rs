@@ -51,8 +51,8 @@ unresolved:
   quit action opens a dedicated menu page. Static analysis now traces a
   success path that does not use the end request: a final Tutorial script
   messages a level-exit trigger, which stores a pending level that the app
-  update hands to the level change. See docs/trigger-scripts.md. One hop in
-  that chain and its runtime behavior remain unverified.
+  update hands to the level change. See docs/trigger-scripts.md and
+  docs/trigger-adapter.md. The chain's runtime behavior remains unverified.
 
 Notice tokens are identifiers only. The hint table and the notice list are
 described in [tutorial-hud.md](tutorial-hud.md). None of this establishes original-runtime parity.

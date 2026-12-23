@@ -189,6 +189,14 @@ pub enum Missing {
     KindStep,
     ActorWindow,
     VariantSelector,
+    /// Room visibility of the owned item.
+    RoomVisibility,
+    /// Local player state.
+    Player,
+    PromptFade,
+    /// Level identity or application-owner level state.
+    Level,
+    FrameTime,
     /// The native path continues into code this lane has not decoded.
     UndecodedPath(u32),
 }
@@ -197,6 +205,63 @@ pub enum Missing {
 pub struct Pending {
     pub slot: Slot,
     pub missing: Missing,
+}
+
+/// A level change written to the application owner (`80009a20`). The next
+/// application update (`800092f0`) consumes it; no mission-end reason code is
+/// involved on this path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LevelChange {
+    /// Typed `01xxxxxx` level resource hash, zero when numeric1 is untyped.
+    pub level: u32,
+    /// Entrance number (numeric2).
+    pub entrance: u32,
+    /// Numeric3 bit 0x10 also copies level and entrance into the owner's
+    /// stored pair and passes numeric4 as `extra`.
+    pub stored: bool,
+    /// Last `80009a20` argument: numeric4 on the stored path, otherwise zero.
+    pub extra: u32,
+}
+
+/// The `80188f10` fade begun by a Radius03 prompt, and its `80188f80` reset.
+/// Argument meanings are unverified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptFade {
+    Begin { seconds_bits: u32, mode: u8 },
+    Reset,
+}
+
+/// A native write or call with no result that the handler cannot perform
+/// itself. The host must apply these in the order they are issued.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Local player +0x1004 becomes at least this f32.
+    HoldPlayer {
+        at_least_bits: u32,
+    },
+    /// Byte `806eb6c8`, written while a Radius03 sequence is up.
+    SequenceBusy(bool),
+    PromptFade(PromptFade),
+    /// Radius03 message 0x21: set the item's deferred-delete flag 0x10.
+    ItemDelete(ItemHandle),
+    /// Radius03 message 0x9c: set the item's component skip bytes.
+    ItemSkip(ItemHandle),
+    /// Application owner +0x364 receives the trigger map's level hash.
+    RecordCurrentLevel(u32),
+    /// `805c94a8+0x150` receives the typed level token (numeric3 bit 0x10).
+    RecordLevelToken(u32),
+    /// `805c94a8+0x12c` and `+0x12d` are set for an unusual entrance number.
+    EntranceFlags,
+    /// Byte `805e0590+0x19` (numeric3 bit 0x100).
+    FlowFlag19,
+    /// `800c0850(805d1804)` (numeric3 bit 0x8), undecoded.
+    Radius1bService,
+    LevelChange(LevelChange),
+    /// Same-level exit: find the start point for this entrance (`8003f0a0`)
+    /// and, if present, move the player there (`801061f0`).
+    Teleport {
+        entrance: u32,
+    },
 }
 
 pub type Outcome = Result<Status, Pending>;
@@ -208,17 +273,20 @@ pub type Outcome = Result<Status, Pending>;
 /// fire-and-forget and must be applied in call order.
 pub trait Host {
     /// Base message handler `80023ee0(trigger, msg)`. Returns its raw byte
-    /// result; AD and Range kinds spawn when it is nonzero.
-    fn base_message(&mut self, msg: Message) -> Option<u8>;
+    /// result; AD and Range kinds spawn when it is nonzero. The handler's
+    /// working copy is passed so the host can write it back and reload it
+    /// around this call, which changes the trigger.
+    fn base_message(&mut self, rt: &mut Runtime, msg: Message) -> Option<u8>;
     /// Synchronous delivery `8027ddd0(manager, target, msg)`: the target's
-    /// receive slot runs immediately and status 2/1 transitions apply.
-    fn deliver(&mut self, target: Target, msg: Message);
+    /// receive slot runs immediately and status 2/1 transitions apply. A
+    /// delivery can reach this trigger again, so the working copy is passed.
+    fn deliver(&mut self, rt: &mut Runtime, target: Target, msg: Message);
     /// Inside test `80024250`.
     fn inside(&mut self, query: InsideQuery) -> Option<bool>;
     /// Shape refresh `800273f0`, called only when a shape payload exists.
     fn refresh_shape(&mut self);
-    /// Base deactivation tail `80025900`.
-    fn deactivate_tail(&mut self);
+    /// Base deactivation tail `80025900`. It releases the owned item.
+    fn deactivate_tail(&mut self, rt: &mut Runtime);
     /// Base active update tail `80025aa0`.
     fn update_tail(&mut self);
     /// Resource/sound provider query `800c6d10(805d1958, token, 0)`.
@@ -236,11 +304,35 @@ pub trait Host {
     fn objective_state(&mut self, key: u32) -> Option<u16>;
     /// Kind-specific effect or query that this lane names but does not model.
     fn kind_effect(&mut self, effect: KindEffect) -> Option<KindReply>;
+    /// Ordered write or call with no result.
+    fn request(&mut self, request: Request);
+    /// Whether a local player exists (`8027bf00` and `8027c020`).
+    fn player_exists(&mut self) -> Option<bool>;
+    /// Radius03's player gate: the local player passes the `80541b30` class
+    /// test with +0x3a8 equal to zero and byte +0x5e4 zero. False without a
+    /// player.
+    fn sequence_blocked_by_player(&mut self) -> Option<bool>;
+    /// Room visibility of the owned item or the trigger (`80024d70` without
+    /// its header bit 0x200 shortcut).
+    fn item_room_visible(&mut self) -> Option<bool>;
+    /// Remaining prompt fade (`80188f90`), as f32 bits.
+    fn prompt_fade_bits(&mut self) -> Option<u32>;
+    /// Level hash of the map that owns the trigger; `Some(None)` when the map
+    /// record is absent.
+    fn trigger_level(&mut self) -> Option<Option<u32>>;
+    /// `802ec760(token)`.
+    fn level_resident(&mut self, token: u32) -> Option<bool>;
+    /// Whether the application owner already holds a level (+0x35c != 0).
+    fn level_change_pending(&mut self) -> Option<bool>;
+    /// Frame step `r13-0x7130`, as f32 bits.
+    fn frame_seconds_bits(&mut self) -> Option<u32>;
+    /// Time scale `r13-0x711c`, as f32 bits.
+    fn time_scale_bits(&mut self) -> Option<u32>;
 }
 
 /// Kind-specific operations with opaque native bodies. Each names its native
 /// entry so an implementation can be audited against it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KindEffect {
     /// A3 HUD marker refresh `801a02a0` then `801a03a0` with the marker token
     /// (numeric2) and 0.1 * numeric0.
@@ -290,16 +382,17 @@ pub enum KindEffect {
     Common8aPrimary,
     /// Common8a vt+0x2c `802295b0`.
     Common8aSecondary,
-    /// Radius1b `800420d0(trigger)`. Reply: [`KindReply::Status`].
-    Radius1bFire,
+    /// Radius03 enter slot `8003c3f0`: create the owned item from a
+    /// `04xxxxxx` definition (w78) and start its sequence. `token` is w74.
+    /// Reply: [`KindReply::Spawned`], with `None` when nothing was kept.
+    Radius03Spawn { token: u32, definition: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KindReply {
     Done,
     Flag(bool),
-    Status(u32),
-    /// AD spawn: the new item when creation succeeded.
+    /// AD and Radius03 spawns: the new item when creation succeeded.
     Spawned(Option<ItemHandle>),
 }
 
@@ -335,8 +428,12 @@ pub(super) fn inside<H: Host + ?Sized>(
     host.inside(query).ok_or(pending(slot, Missing::InsideTest))
 }
 
-pub(super) fn base_message<H: Host + ?Sized>(host: &mut H, msg: Message) -> Result<u8, Pending> {
-    host.base_message(msg).ok_or(pending(
+pub(super) fn base_message<H: Host + ?Sized>(
+    host: &mut H,
+    rt: &mut Runtime,
+    msg: Message,
+) -> Result<u8, Pending> {
+    host.base_message(rt, msg).ok_or(pending(
         Slot::ReceiveMessage,
         Missing::UndecodedPath(0x8002_3ee0),
     ))

@@ -35,7 +35,7 @@ pub fn next_count(count: u8, low: u16) -> u8 {
 
 /// Receive slot `80040900`.
 pub fn receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
-    base_message(host, msg)?;
+    base_message(host, rt, msg)?;
     let low = msg.low();
     let next = next_count(rt.counter, low);
     let token = resource(rt);

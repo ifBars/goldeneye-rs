@@ -16,15 +16,15 @@ fn resource(rt: &Runtime) -> u32 {
     rt.numeric[13]
 }
 
-/// Tail `80031620`: notify the resource with the variation byte, unless the
-/// app suppresses it, then the base deactivation tail. The suppression byte
+/// Exit slot `80031620`: notify the resource with the variation byte, unless
+/// the app suppresses it, then the base deactivation tail. The suppression byte
 /// (app +0x191) is a host input folded into `resource_notify`.
-fn stop<H: Host + ?Sized>(rt: &Runtime, host: &mut H) {
+pub fn exit<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) {
     let token = resource(rt);
     if token != 0 {
         host.resource_notify(token, u32::from(rt.counter), true);
     }
-    host.deactivate_tail();
+    host.deactivate_tail(rt);
 }
 
 /// Inactive poll `80031de0`.
@@ -58,7 +58,7 @@ pub fn active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcom
         return Ok(Status::Unchanged);
     }
     if rt.disabled() || !inside(host, slot, InsideQuery::WithDepth)? {
-        stop(rt, host);
+        exit(rt, host);
         return Ok(Status::Deactivate);
     }
     host.update_tail();
@@ -67,7 +67,7 @@ pub fn active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcom
 
 /// Range0c/Range27 receive slot `80031690` (also the tail of Range82's).
 pub fn receive_tail<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
-    if base_message(host, msg)? != 0 {
+    if base_message(host, rt, msg)? != 0 {
         effect(host, Slot::ReceiveMessage, KindEffect::RangeSpawn)?;
     }
     Ok(match msg.low() {

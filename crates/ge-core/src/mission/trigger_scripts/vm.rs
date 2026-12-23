@@ -187,6 +187,27 @@ impl Vm {
         })
     }
 
+    /// An empty instance that stands in while this one is moved out for a
+    /// reentrant delivery. It is never run, but it carries the nesting count
+    /// the unwinding run still releases if the instance does not come back.
+    pub(crate) fn vacant(&self) -> Self {
+        let program = Program {
+            event_states: [0xff; super::program::EVENT_SLOTS],
+            variable_count: 0,
+            global_count: 0,
+            version: PROGRAM_VERSION,
+            states: Vec::new(),
+            instructions: Vec::new(),
+        };
+        let limits = Limits {
+            immediate_steps: 0,
+            nesting: 0,
+        };
+        let mut vacant = Self::new(program, [Link::ABSENT; 8], limits).expect("supported version");
+        vacant.nesting = self.nesting;
+        vacant
+    }
+
     /// Activation hook `80023cb0` after the script lookup: construct, post
     /// 0x100 from the constructor, then post 0xff. A version failure
     /// returns the error; the native prints and destroys the VM. A pending

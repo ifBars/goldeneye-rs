@@ -3,8 +3,9 @@
 `ge-core::mission::trigger_handlers` holds the runtime slot rules for the
 Tutorial trigger kinds other than Generic and CommonBe. The shared trigger
 runtime owns those two kinds, the scheduler, the default receive slot, the
-base message handler and the inside test. Nothing here runs in the mission
-worker yet.
+base message handler and the inside test. The
+[trigger adapter](trigger-adapter.md) connects the two. Nothing here runs in the
+mission worker yet.
 
 ## Scheduler contract
 
@@ -31,6 +32,8 @@ The shared runtime implements `trigger_handlers::Host`:
   back afterwards: mask, header, flags, W74, W78, radius squared bits, the
   byte counter, numeric slots, links and the owned item.
 - Call `dispatch(kind, slot, &mut runtime, &mut host, msg)`.
+- `base_message`, `deliver` and `deactivate_tail` change the trigger, so they
+  receive the working copy to write back and reload.
 - Apply the returned `Status` with the scheduler rules above.
 - Effects run in call order. `deliver` must run the target's receive slot
   synchronously.
@@ -47,9 +50,7 @@ Some slots are not handled here. `dispatch` returns `Pending` with an
 - Default receive slot `80023c70`: shared runtime.
 - Generic and CommonBe: shared runtime.
 - Range27 update and poll.
-- Radius1b update and poll.
-- All Radius03 slots.
-- StartPoint update and receive.
+- StartPoint message 0xa3 without numeric1 bit 0x20000000.
 - The Range82 item-control messages 0x10, 0x11, 0xa5, 0xa6 and 0xa9.
 - The Actor12 distance/despawn tail.
 
@@ -73,6 +74,13 @@ SourceNull rows create no runtime object.
 - Actor12 releases its hold on messages 0 or 0x22, issues AI orders on 0x9d
   and 0xb0, and gates spawning on variant, resource and window queries. A lost
   actor deactivates it, or finishes it when flag 0x400 is set.
+- Radius03 creates a world sequence once it is active and deactivates or
+  finishes after that sequence ends.
+- Radius1b fires when occupied, on message 0x10 or when an active countdown
+  ends. It writes a pending level, or teleports within the level.
+- StartPoint turns a numeric1 request into a link send two updates later.
+- The sequence rules deliver a sequence's message command to a link or to the
+  owner, and mark the owner when the sequence ends.
 - Range0c/82, Radius74, Shape71, AuxAc and Common8a follow the slot rules in
   the module sources.
 

@@ -2,7 +2,12 @@
 //! return `None` when the host cannot answer; effects return `Unavailable`.
 //! Either stops the trigger operation with a pending reason.
 
-use super::Message;
+use std::sync::Arc;
+
+use super::{Message, Work};
+use crate::mission::objectives::ObjectiveRegistry;
+use crate::mission::trigger_handlers::{KindEffect, KindReply, Occupant, OccupantQuery};
+use crate::mission::trigger_scripts::{CreateGate, Program, ScriptQuery};
 use crate::mission::triggers::{AnimatorId, AnimatorRequest, TriggerId};
 
 /// Identity of an item attached to a trigger (the original's +0xc pointer).
@@ -25,12 +30,20 @@ pub enum HintOutcome {
     Unavailable,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The instance a trigger owns at +0x84 is its script VM.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnimatorStart {
     /// The map data lookup failed. The original returns and keeps any old
     /// animator.
     MapDataMissing,
+    /// An instance the host runs itself; signals and messages go back to it.
     Created(AnimatorId),
+    /// The script program for the requested index. The runtime builds and
+    /// runs the VM. `id` must be unique per instance.
+    Script {
+        id: AnimatorId,
+        program: Arc<Program>,
+    },
     /// Allocation or construction failed after the old animator was released.
     CreateFailed,
     Unavailable,
@@ -66,14 +79,6 @@ pub enum AttachedOutcome {
     Spawned(ItemHandle),
     NotSpawned,
     Unavailable,
-}
-
-/// Objective command family (ops 0..=3 set state, 0x7f resets all). No
-/// reconstructed handler in the trigger core issues it yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ObjectiveCommand {
-    pub op: u8,
-    pub key_raw: u32,
 }
 
 /// Inputs read by trigger rules.
@@ -116,14 +121,81 @@ pub trait Effects {
         item: Option<ItemHandle>,
         op: AttachedOp,
     ) -> AttachedOutcome;
-    fn objective_command(&mut self, _trigger: TriggerId, _command: ObjectiveCommand) -> Applied {
+}
+
+/// Inputs the per-kind handlers and trigger scripts need beyond the trigger
+/// core's own. Every method defaults to unavailable, which stops the operation
+/// that needed it, so a host supplies only what it can really answer.
+pub trait Services {
+    /// Native work with no result, offered at the point the original does it.
+    /// `Done` means the host has performed it. `Unavailable` returns it in the
+    /// report as a pending request. A host that answers `resource_query` should
+    /// perform `ResourceNotify` here, so a later query in the same pass sees
+    /// the write. Level changes are retained by the runtime and never offered.
+    fn perform(&mut self, _: TriggerId, _: Work) -> Applied {
         Applied::Unavailable
     }
-    /// The level-change request (next level hash and flag).
-    fn level_change(&mut self, _trigger: TriggerId, _next_level: u32, _flag: u32) -> Applied {
-        Applied::Unavailable
+    /// Resource-state provider `800c6d10(805d1958, token, 0)`.
+    fn resource_query(&mut self, _token: u32) -> Option<u32> {
+        None
+    }
+    /// The retained objective owner (`805d1930`).
+    fn objectives(&mut self) -> Option<&mut ObjectiveRegistry> {
+        None
+    }
+    /// Volume occupant queries `80024e80` and `800250a0`.
+    fn occupant(&mut self, _: TriggerId, _: OccupantQuery) -> Option<Option<Occupant>> {
+        None
+    }
+    /// Line of sight `800256e0(trigger, occupant, 1)`.
+    fn line_of_sight(&mut self, _: TriggerId, _: Occupant) -> Option<bool> {
+        None
+    }
+    /// The kind operations whose result steers the handler: the AD, Actor12
+    /// and Radius03 spawns, the three Actor12 gates and the Radius74 step.
+    fn kind_query(&mut self, _: TriggerId, _: KindEffect) -> Option<KindReply> {
+        None
+    }
+    fn player_exists(&mut self) -> Option<bool> {
+        None
+    }
+    /// See `trigger_handlers::Host::sequence_blocked_by_player`.
+    fn sequence_blocked_by_player(&mut self) -> Option<bool> {
+        None
+    }
+    fn prompt_fade_bits(&mut self) -> Option<u32> {
+        None
+    }
+    /// Level hash of the map owning the trigger.
+    fn trigger_level(&mut self, _: TriggerId) -> Option<Option<u32>> {
+        None
+    }
+    fn level_resident(&mut self, _token: u32) -> Option<bool> {
+        None
+    }
+    fn frame_seconds_bits(&mut self) -> Option<u32> {
+        None
+    }
+    fn time_scale_bits(&mut self) -> Option<u32> {
+        None
+    }
+    fn active_difficulty(&mut self) -> Option<u8> {
+        None
+    }
+    fn script_query(&mut self, _: TriggerId, _: ScriptQuery) -> Option<u32> {
+        None
+    }
+    fn create_gate(&mut self, _: TriggerId) -> Option<CreateGate> {
+        None
+    }
+    fn context_locked(&mut self) -> Option<bool> {
+        None
+    }
+    /// The script system's per-VM tick hook.
+    fn script_system_tick(&mut self, _: TriggerId) -> Option<()> {
+        None
     }
 }
 
-pub trait Host: Environment + Effects {}
-impl<T: Environment + Effects> Host for T {}
+pub trait Host: Environment + Effects + Services {}
+impl<T: Environment + Effects + Services> Host for T {}

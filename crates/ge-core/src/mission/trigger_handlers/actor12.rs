@@ -17,7 +17,7 @@ fn gate(rt: &Runtime) -> u32 {
 /// Receive slot `80035e30`.
 pub fn receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
     let slot = Slot::ReceiveMessage;
-    base_message(host, msg)?;
+    base_message(host, rt, msg)?;
     match msg.low() {
         0 => {
             rt.header &= !HEADER_DISABLED;

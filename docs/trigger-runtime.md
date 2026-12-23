@@ -3,7 +3,8 @@
 `ge-core/src/mission/triggers/runtime` reconstructs how constructed triggers
 behave after map registration. It holds pure rules only and is not registered
 as live gameplay. The static evidence is private and local; this page records
-the contract.
+the contract. The [trigger adapter](trigger-adapter.md) joins it to the other
+kinds and to trigger scripts.
 
 ## Graph
 
@@ -40,8 +41,9 @@ rules. A message result cannot kill. Activation starts the trigger's animator,
 and deactivation stops it. `post_message`, `send_links`, `force_activate` and
 `force_deactivate` match the original world entry points.
 
-The world tree pass also has a countdown timer and a trailing service call.
-Neither is a trigger rule, so neither is performed here.
+The trailing service call ticks the script VM of each active trigger that has a
+live thread. The world tree pass also has a countdown timer, which is not a
+trigger rule and is not performed here.
 
 ## Base message rules
 
@@ -97,8 +99,9 @@ has no links. Other triggers send it the enable message.
 
 `Environment` answers queries: the reference point, the room and shape gates,
 the mute byte and the sound variant. `Effects` performs actions: sounds,
-tutorial hints, animators and attached items. It also has objective-command
-and level-change requests that other kinds will use. When a query returns
+tutorial hints, script instances and attached items. `Services` holds what the
+other kinds and scripts need; see the [adapter](trigger-adapter.md). When a query
+returns
 `None` or an effect reports `Unavailable`, the operation halts with a `Halt`
 that names the trigger. State changes made before the halt are kept. A kind
 without a registered `KindRuntime` halts with `UnsupportedKind`. Other lanes add
@@ -111,6 +114,6 @@ kinds through `Kinds::register`.
 - How the room and shape gates are computed.
 - The internals of animators and attached items.
 - The tutorial-hint follow-up call.
-- Which Tutorial trigger ends the mission.
+- Where a trigger's item pointer is cleared after its sequence ends.
 
 None of this establishes runtime parity with the original game.

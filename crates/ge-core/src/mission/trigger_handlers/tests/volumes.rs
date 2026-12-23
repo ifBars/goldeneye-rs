@@ -104,19 +104,3 @@ fn common8a_latches_primary_only_when_bit1_requests_it() {
     );
     assert_eq!(host.calls.len(), 3);
 }
-
-#[test]
-fn radius1b_receive() {
-    let mut rt = runtime(&[]);
-    assert_eq!(
-        messages::radius1b_receive(&mut rt, &mut FakeHost::new(), Message(0)),
-        Ok(Status::Activate)
-    );
-    let mut host = FakeHost::new().replies(&[Some(KindReply::Status(1))]);
-    assert_eq!(
-        messages::radius1b_receive(&mut rt, &mut host, Message(0x10)),
-        Ok(Status::Deactivate)
-    );
-    let mut host = FakeHost::new().replies(&[Some(KindReply::Status(9))]);
-    assert!(messages::radius1b_receive(&mut rt, &mut host, Message(0x10)).is_err());
-}

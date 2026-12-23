@@ -2,6 +2,10 @@
 //! delivery along resolved references, the shared inside-volume test, the base
 //! message handler and the reconstructed Generic and CommonBe handlers.
 //!
+//! The adapter joins it to the per-kind handlers in
+//! `mission::trigger_handlers` and runs each trigger's script VM from
+//! `mission::trigger_scripts`.
+//!
 //! These are pure rules. Every external input (the reference point, room and
 //! shape gates, sound and hint services, animators and attached items) comes
 //! through [`Host`]. An unavailable input stops the operation with a [`Halt`]
@@ -9,6 +13,7 @@
 //! registered [`KindRuntime`] halt rather than being skipped.
 //!
 //! Nothing here is registered as live gameplay. See `docs/trigger-runtime.md`.
+mod adapter;
 mod base;
 mod common_be;
 mod flags;
@@ -21,15 +26,16 @@ mod pass;
 mod seed;
 mod volume;
 
+pub use adapter::{DEFAULT_SCRIPT_LIMITS, PendingRequest, Work};
 pub use common_be::CommonBeRuntime;
 pub use flags::{header, property, state};
 pub use generic::{GenericRuntime, fade_alpha};
 pub use graph::{Graph, Link, Node};
 pub use host::{
     AnimatorStart, Applied, AttachedOp, AttachedOutcome, Effects, Environment, HintOutcome, Host,
-    ItemHandle, ObjectiveCommand,
+    ItemHandle, Services,
 };
-pub use kinds::{Cx, KindRuntime, Kinds};
+pub use kinds::{Cx, KindRuntime, Kinds, MAX_DELIVERY_DEPTH};
 pub use message::{Message, Response, code};
 pub use pass::{Event, PassReport, Runtime};
 pub use seed::{KindSeed, NodeSeed};
@@ -54,6 +60,15 @@ pub enum Pending {
     Unavailable(&'static str),
     /// A kind-specific value the seed did not derive (for example radius²).
     NotDerived(&'static str),
+    /// A per-kind handler lacks an input or reaches an undecoded path.
+    Handler(crate::mission::trigger_handlers::Pending),
+    /// A trigger script lacks an input or reaches an undecoded path.
+    Script(crate::mission::trigger_scripts::Missing),
+    /// Nested deliveries exceeded [`MAX_DELIVERY_DEPTH`].
+    DeliveryDepth,
+    /// A running script was destroyed by its own delivery; the original would
+    /// keep executing the freed instance.
+    ScriptReplaced,
 }
 
 impl Halt {

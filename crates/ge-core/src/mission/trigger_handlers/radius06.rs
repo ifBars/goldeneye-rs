@@ -73,7 +73,7 @@ pub fn inactive_poll<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcom
 pub fn active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcome {
     let slot = Slot::ActiveUpdate;
     if rt.disabled() {
-        host.deactivate_tail();
+        host.deactivate_tail(rt);
         return Ok(Status::Deactivate);
     }
     refresh_shape(rt, host);
@@ -92,7 +92,7 @@ pub fn active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcom
     }
     match status {
         Status::Unchanged if flags & REPEAT_SEND != 0 => rt.flags |= FLAG_SEND_PENDING,
-        Status::Deactivate => host.deactivate_tail(),
+        Status::Deactivate => host.deactivate_tail(rt),
         _ => {}
     }
     Ok(status)

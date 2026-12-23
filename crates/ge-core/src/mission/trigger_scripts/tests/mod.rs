@@ -72,8 +72,9 @@ impl Mock {
 }
 
 impl ScriptHost for Mock {
-    fn deliver(&mut self, target: Target, msg: Message) {
+    fn deliver(&mut self, _: &mut Vm, target: Target, msg: Message) -> Option<()> {
         self.delivered.push((target, msg.0));
+        Some(())
     }
     fn resource_query(&mut self, _token: u32) -> Option<u32> {
         self.resource

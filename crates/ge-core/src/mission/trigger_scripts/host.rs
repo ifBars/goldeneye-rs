@@ -5,6 +5,7 @@
 //! implement both traits. Every query may return `None`; the interpreter then
 //! stops with [`Pending`] and keeps the writes it already made.
 
+use super::vm::Vm;
 use crate::mission::objectives::ObjectiveRegistry;
 use crate::mission::trigger_handlers::{Message, Target};
 
@@ -56,8 +57,11 @@ pub enum ScriptDiagnostic {
 }
 
 pub trait ScriptHost {
-    /// Synchronous delivery `8027ddd0(805e4ccc, target, msg)`.
-    fn deliver(&mut self, target: Target, msg: Message);
+    /// Synchronous delivery `8027ddd0(805e4ccc, target, msg)`. A delivery can
+    /// reach the sending trigger again, so the running VM is lent to the
+    /// host, which must leave the same instance in `vm`. `None` stops the
+    /// sending script.
+    fn deliver(&mut self, vm: &mut Vm, target: Target, msg: Message) -> Option<()>;
     /// Op 0x34: `800c6d10(805d1958, token, 0)`.
     fn resource_query(&mut self, token: u32) -> Option<u32>;
     /// Op 0x35: `800c6f00(805d1958, token, value, trigger)`.
@@ -89,6 +93,8 @@ pub trait ScriptHost {
 /// model. Writes made before the stop are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
+    /// A delivery could not complete.
+    Delivery,
     Objectives,
     ActiveDifficulty,
     ResourceProvider(u32),

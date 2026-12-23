@@ -1,0 +1,138 @@
+# Trigger adapter
+
+`ge-core/src/mission/triggers/runtime/adapter` joins the
+[trigger runtime](trigger-runtime.md), the [per-kind handlers](trigger-handlers.md)
+and the [script VM](trigger-scripts.md) into one graph. It is pure and is **not
+wired into the app**: there is no controllable player yet. The rules come from
+static analysis of SJBE52 revision 0, and the tests use authored fixtures.
+Nothing here establishes runtime parity.
+
+## What it does
+
+- `Kinds::tutorial()` registers Generic, CommonBe and every per-kind handler.
+- A handler works on a copy of the trigger's fields. The copy is written back and
+  reloaded around each call that can change the trigger, so a delivery that
+  returns to the sender sees one object.
+- The instance a trigger owns at +0x84 is its script VM. When the host returns
+  `AnimatorStart::Script`, the runtime builds the VM, posts the creation and main
+  events, feeds it messages, suspends it on deactivation and ticks it after the
+  tree pass.
+- A script or handler delivery runs the target synchronously. A script can reach
+  its own VM this way. Nesting is bounded by `MAX_DELIVERY_DEPTH` and the script
+  limits, which are host choices.
+- The first missing input halts the operation. Earlier writes are kept and
+  nothing later runs.
+
+## The Tutorial exit path
+
+1. The final objective script completes its objective and sends 0x22 to a
+   disabled Radius03.
+2. The Radius03 is enabled and activates. Its active update creates a world
+   sequence from definition `0x84000007`.
+3. At frame 108 of that sequence, command `0x16000060` posts `0x41080022` with
+   selector `0x49010000` (`8017c510`). That enables the linked Radius1b.
+4. When the player occupies the Radius1b, it fires (`800420d0`): it latches, and
+   writes a pending level and entrance on the application owner.
+5. The application's next update consumes the pending level (`800092f0`).
+
+The sequence itself is not reconstructed. The host must play it, call
+`Runtime::sequence_message` when it reaches the command, then
+`sequence_finished` and `item_gone` when it ends.
+
+The walkthrough test
+`walkthrough_from_entry_through_objectives_to_the_level_change` drives steps 1
+to 5 with authored identities, positions, keys and programs.
+
+## What the app must do
+
+### Calls into the runtime
+
+| When | Call |
+| --- | --- |
+| Once, after map registration | Build `Graph` from `NodeSeed::from_trigger`, then `start_registered_scripts` |
+| Each `WorldTreePass` | `tree_pass` |
+| A sequence reaches command `0x16000060` | `sequence_message(owner, message, selector)` |
+| A sequence ends or is destroyed | `sequence_finished(owner)`, then `item_gone` |
+| The host creates an item for a `RangeSpawn` request | `attach_item` |
+| Each application update | `take_level_change`, then run the level change |
+
+Sequence commands are not issued once the owning item is marked for deletion.
+The host applies that test. Where the original clears a trigger's item pointer
+after a sequence ends has not been located.
+
+`PassReport::requests` lists work the host did not perform, in order, including
+work issued before a halt. None of it has happened.
+
+### `Environment`
+
+`reference_point`, `room_visible`, `shape_contains`, `sound_muted` and
+`sound_variant`.
+
+### `Effects`
+
+`play_sound`, `show_tutorial_hint`, `after_tutorial_hint`,
+`hide_tutorial_hint` and `attached`.
+
+`start_animator` must look up the script program for the request and return
+`Script` with a fresh instance id, or `MapDataMissing`. The app has to convert
+`ge-assets::mission::trigger_scripts` programs into
+`ge-core::mission::trigger_scripts::Program`; no conversion exists yet.
+`destroy_animator` is also used to release the placeholder that registration
+created. `animator_signal` and `animator_message` apply only to instances the
+host runs itself.
+
+### `Services`
+
+Every method defaults to unavailable.
+
+| Method | Needed for |
+| --- | --- |
+| `perform` | Optional. Performs work in place, at the point the original does |
+| `objectives` | Script objective commands and A3 |
+| `active_difficulty` | Script objective state writes |
+| `create_gate` | Every script's creation event |
+| `script_system_tick`, `frame_seconds_bits` | Ticking script threads |
+| `context_locked` | Script event 0x105 |
+| `script_query` | Script player and profile opcodes |
+| `resource_query` | Resource-gated kinds and script op 0x34 |
+| `occupant`, `line_of_sight` | Radius06 and Radius1b |
+| `player_exists` | Radius1b |
+| `trigger_level`, `level_resident` | Radius1b firing |
+| `time_scale_bits` | An active Radius1b countdown |
+| `sequence_blocked_by_player` | Radius03 creating its sequence |
+| `prompt_fade_bits` | Radius03 with numeric1 bit 0x2 |
+| `kind_query` | AD, Actor12 and Radius03 spawns; Actor12 gates; Radius74 step |
+
+A host that answers `resource_query` should perform `ResourceNotify` in
+`perform`. Otherwise a later query in the same pass does not see the write.
+
+### Work
+
+`Work` is what `perform` receives:
+
+| Variant | Meaning |
+| --- | --- |
+| `Trigger(Request)` | Player hold, sequence busy byte, prompt fade, item delete and skip, level bookkeeping, teleport, level change |
+| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, shape set, aux and Common8a actions |
+| `RefreshShape` | Shape payload refresh |
+| `ResourceNotify` | Resource-state write |
+| `MarkOccupant` | Occupant flag 0x10 |
+| `Notice` | Objective text token |
+| `Script(ScriptEffect)` | Strip to the default weapon |
+| `ClearContextLock` | Script context lock |
+
+The runtime keeps a level change itself and always reports it. It is never
+offered to `perform`.
+
+## Still pending
+
+A halt stops the whole tree pass. These slots are not decoded, so a full
+Tutorial graph cannot complete a pass yet:
+
+- Range27 update, poll and exit (`800c8090`, `800c81c0`, `800c7fb0`). The
+  Tutorial has five rows, the first being its second trigger.
+- The Actor12 active tail (`80036744`).
+- StartPoint message 0xa3 without numeric1 bit 0x20000000 (`8003f58c`).
+
+Also not reconstructed: sequence playback and its command `0x16000110`, the
+script creation gate and system tick bodies, and the world countdown timer.

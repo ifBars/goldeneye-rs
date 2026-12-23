@@ -47,7 +47,7 @@ pub fn active91_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: M
     if relay {
         let links: Vec<usize> = rt.relay_links().collect();
         for index in links {
-            host.deliver(Target::Link(index), msg);
+            host.deliver(rt, Target::Link(index), msg);
         }
     }
     Ok(status)
@@ -55,12 +55,12 @@ pub fn active91_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: M
 
 /// Common09 receive slot (`80040a60`).
 pub fn common09_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
-    base_message(host, msg)?;
+    base_message(host, rt, msg)?;
     if msg.low() == 0x10 {
         let out = Message(rt.numeric[0]);
         let links: Vec<usize> = rt.relay_links().collect();
         for index in links {
-            host.deliver(Target::Link(index), out);
+            host.deliver(rt, Target::Link(index), out);
         }
     }
     Ok(Status::Unchanged)

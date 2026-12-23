@@ -3,9 +3,14 @@
 
 use super::{
     AnimatorStart, Applied, AttachedOp, AttachedOutcome, Event, Graph, Halt, Host, Link, Message,
-    Pending, Response, flags,
+    Pending, PendingRequest, Response, Work, flags,
 };
-use crate::mission::triggers::{AnimatorRequest, TriggerId, TriggerKind};
+use crate::mission::trigger_handlers::{LevelChange, Request};
+use crate::mission::trigger_scripts::{CreateError, Limits, Program, Vm, program::events};
+use crate::mission::triggers::{AnimatorId, AnimatorRequest, TriggerId, TriggerKind};
+
+/// Host-chosen bound on nested deliveries; the original has none.
+pub const MAX_DELIVERY_DEPTH: usize = 32;
 
 /// Implement this to give a trigger kind runtime behavior. Methods run with the
 /// trigger's identity; the shared context offers the base handler, the inside
@@ -77,6 +82,10 @@ pub struct Cx<'a> {
     pub(super) events: &'a mut Vec<Event>,
     pub(super) event_limit: usize,
     pub(super) events_dropped: &'a mut usize,
+    pub(super) requests: &'a mut Vec<PendingRequest>,
+    pub(super) level_change: &'a mut Option<LevelChange>,
+    pub(super) script_limits: Limits,
+    pub(super) depth: usize,
 }
 
 impl<'a> Cx<'a> {
@@ -93,6 +102,15 @@ impl<'a> Cx<'a> {
             self.events.push(event);
         } else {
             *self.events_dropped += 1;
+        }
+    }
+
+    /// Has the host perform `work`, or reports it as pending.
+    pub(super) fn issue(&mut self, trigger: TriggerId, work: Work) {
+        if matches!(work, Work::Trigger(Request::LevelChange(_)))
+            || self.host.perform(trigger, work) == Applied::Unavailable
+        {
+            self.requests.push(PendingRequest { trigger, work });
         }
     }
 
@@ -181,7 +199,16 @@ impl<'a> Cx<'a> {
         if self.state(target) & flags::state::DEAD != 0 {
             return Ok(());
         }
-        let response = self.handle_message(target, message)?;
+        if self.depth >= MAX_DELIVERY_DEPTH {
+            return Err(Halt {
+                trigger: target,
+                reason: Pending::DeliveryDepth,
+            });
+        }
+        self.depth += 1;
+        let response = self.handle_message(target, message);
+        self.depth -= 1;
+        let response = response?;
         self.record(Event::Delivered {
             from,
             to: target,
@@ -211,16 +238,13 @@ impl<'a> Cx<'a> {
             index: node.animator_index_raw,
             position_bits: node.position_bits,
         };
-        let old = node.animator;
         // The map lookup precedes the release; a lookup miss keeps the old one.
         let start = self.host.start_animator(request);
         match start {
             AnimatorStart::Unavailable => Err(Halt::unavailable(id, "trigger animator start")),
             AnimatorStart::MapDataMissing => Ok(()),
             AnimatorStart::Created(animator) => {
-                if let Some(old) = old {
-                    self.applied(id, |host| host.destroy_animator(old), "animator destroy")?;
-                }
+                self.release_instance(id)?;
                 self.graph.node_mut(id).animator = Some(animator);
                 self.applied(
                     id,
@@ -228,18 +252,70 @@ impl<'a> Cx<'a> {
                     "animator signal",
                 )
             }
-            AnimatorStart::CreateFailed => {
-                if let Some(old) = old {
-                    self.applied(id, |host| host.destroy_animator(old), "animator destroy")?;
-                }
-                self.graph.node_mut(id).animator = None;
+            AnimatorStart::CreateFailed => self.release_instance(id),
+            AnimatorStart::Script {
+                id: instance,
+                program,
+            } => {
+                self.release_instance(id)?;
+                self.start_script(id, instance, Program::clone(&program))
+            }
+        }
+    }
+
+    /// Releases the owned instance without posting anything to it.
+    fn release_instance(&mut self, id: TriggerId) -> Result<(), Halt> {
+        let node = self.graph.node_mut(id);
+        if node.script.take().is_none()
+            && let Some(old) = node.animator
+        {
+            self.applied(id, |host| host.destroy_animator(old), "animator destroy")?;
+        }
+        self.graph.node_mut(id).animator = None;
+        Ok(())
+    }
+
+    /// Constructs the VM with its creation post, then posts the main event
+    /// (`80171230` followed by `80023cb0`).
+    fn start_script(
+        &mut self,
+        id: TriggerId,
+        instance: AnimatorId,
+        program: Program,
+    ) -> Result<(), Halt> {
+        let links = self.script_links(id);
+        match Vm::new(program, links, self.script_limits) {
+            Err(CreateError::Version(version)) => {
+                self.record(Event::ScriptRejected {
+                    trigger: id,
+                    version,
+                });
                 Ok(())
+            }
+            Ok(vm) => {
+                let node = self.graph.node_mut(id);
+                node.animator = Some(instance);
+                node.script = Some(Box::new(vm));
+                self.run_script(id, |vm, host| vm.post(events::CREATE, host).map(drop))?;
+                // The creation run can deactivate its own trigger.
+                if self.graph.node(id).animator != Some(instance) {
+                    return Ok(());
+                }
+                self.run_script(id, |vm, host| vm.post(events::MAIN, host).map(drop))
             }
         }
     }
 
     pub(super) fn deactivation_hook(&mut self, id: TriggerId) -> Result<(), Halt> {
-        if let Some(animator) = self.graph.node(id).animator {
+        if self.graph.node(id).script.is_some() {
+            let instance = self.graph.node(id).animator;
+            self.run_script(id, |vm, host| vm.suspend(host).map(drop))?;
+            if self.graph.node(id).animator == instance {
+                let node = self.graph.node_mut(id);
+                node.script = None;
+                node.animator = None;
+            }
+        } else if let Some(animator) = self.graph.node(id).animator {
             self.applied(
                 id,
                 |host| host.animator_signal(animator, 0x101),
@@ -279,9 +355,8 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Common exit: detach the attached item, exit every active child (without
-    /// a deactivation hook) in list order, then release the item.
-    pub fn common_exit(&mut self, id: TriggerId) -> Result<(), Halt> {
+    /// The first half of the common exit (`80025950`).
+    pub(super) fn exit_children(&mut self, id: TriggerId) -> Result<(), Halt> {
         if self.graph.node(id).attached.is_some() {
             self.attached_op(id, AttachedOp::Detach)?;
         }
@@ -293,6 +368,13 @@ impl<'a> Cx<'a> {
                 self.set_state(child, state & !flags::state::ACTIVE);
             }
         }
+        Ok(())
+    }
+
+    /// Common exit: detach the attached item, exit every active child (without
+    /// a deactivation hook) in list order, then release the item.
+    pub fn common_exit(&mut self, id: TriggerId) -> Result<(), Halt> {
+        self.exit_children(id)?;
         if self.graph.node(id).attached.is_some() {
             self.attached_op(id, AttachedOp::Release)?;
             self.graph.node_mut(id).attached = None;

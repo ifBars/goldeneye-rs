@@ -8,7 +8,9 @@ impl Cx<'_> {
     /// zero; kinds that test that value therefore never take their follow-up.
     pub fn base_message(&mut self, id: TriggerId, message: Message) -> Result<(), Halt> {
         let node = self.graph.node(id);
-        if let Some(animator) = node.animator
+        if node.script.is_some() && node.property_mask & flags::property::ANIMATOR != 0 {
+            self.run_script(id, |vm, host| vm.message(message.raw(), host).map(drop))?;
+        } else if let Some(animator) = node.animator
             && node.property_mask & flags::property::ANIMATOR != 0
         {
             self.applied(

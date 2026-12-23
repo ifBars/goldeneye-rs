@@ -58,7 +58,7 @@ pub fn active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcom
         )?;
         if scaled != 0.0 && inside(host, slot, InsideQuery::Plain)? {
             for msg in OCCUPIED_MESSAGES {
-                host.deliver(Target::SelfTrigger, msg);
+                host.deliver(rt, Target::SelfTrigger, msg);
             }
         }
     } else {

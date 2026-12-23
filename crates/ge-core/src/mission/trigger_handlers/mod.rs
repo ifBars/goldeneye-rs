@@ -16,16 +16,20 @@ pub mod a3;
 pub mod actor12;
 pub mod ad;
 pub mod messages;
+pub mod radius03;
 pub mod radius06;
+pub mod radius1b;
 pub mod range;
 pub mod relay;
 pub mod resource08;
+pub mod sequence;
+pub mod start_point;
 pub mod volumes;
 
 pub use contract::{
     FLAG_ACTIVE, FLAG_FINISHED, FLAG_SEND_PENDING, HEADER_DISABLED, Host, InsideQuery, ItemHandle,
-    KindEffect, KindReply, Link, Message, Missing, Occupant, OccupantQuery, Outcome, Pending,
-    Runtime, Slot, Status, Target,
+    KindEffect, KindReply, LevelChange, Link, Message, Missing, Occupant, OccupantQuery, Outcome,
+    Pending, PromptFade, Request, Runtime, Slot, Status, Target,
 };
 
 use crate::mission::triggers::TriggerKind;
@@ -64,13 +68,9 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
         | TriggerKind::Range0c
         | TriggerKind::Range82 => [Here, Here, Here],
         TriggerKind::Range27 => [Undecoded(0x800c_8090), Undecoded(0x800c_81c0), Here],
-        TriggerKind::Radius1b => [Undecoded(0x8004_2030), Undecoded(0x8004_2440), Here],
-        TriggerKind::Radius03 => [
-            Undecoded(0x8003_c130),
-            Undecoded(0x8003_c3a0),
-            Undecoded(0x8003_c5b0),
-        ],
-        TriggerKind::StartPoint => [Undecoded(0x8003_f4d0), Here, Undecoded(0x8003_f530)],
+        TriggerKind::Radius1b | TriggerKind::Radius03 | TriggerKind::StartPoint => {
+            [Here, Here, Here]
+        }
         TriggerKind::Radius88 => [NotSurveyed; 3],
     }
 }
@@ -116,11 +116,18 @@ pub fn dispatch<H: Host + ?Sized>(
         }
         (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::InactivePoll)
         | (K::StartPoint, Slot::InactivePoll) => Ok(relay::constant_inactive_poll()),
+        (K::StartPoint, Slot::ActiveUpdate) => Ok(start_point::active_update(rt)),
+        (K::StartPoint, Slot::ReceiveMessage) => start_point::receive(rt, host, message()?),
+        (K::Radius03, Slot::ActiveUpdate) => radius03::active_update(rt, host),
+        (K::Radius03, Slot::InactivePoll) => radius03::inactive_poll(rt, host),
+        (K::Radius03, Slot::ReceiveMessage) => radius03::receive(rt, host, message()?),
+        (K::Radius1b, Slot::ActiveUpdate) => radius1b::active_update(rt, host),
+        (K::Radius1b, Slot::InactivePoll) => radius1b::inactive_poll(rt, host),
         (K::Active91, Slot::ReceiveMessage) => relay::active91_receive(rt, host, message()?),
         (K::Common09, Slot::ReceiveMessage) => relay::common09_receive(rt, host, message()?),
         (K::Resource08, Slot::ReceiveMessage) => resource08::receive(rt, host, message()?),
         (K::Common8A, Slot::ReceiveMessage) => messages::common8a_receive(rt, host, message()?),
-        (K::Radius1b, Slot::ReceiveMessage) => messages::radius1b_receive(rt, host, message()?),
+        (K::Radius1b, Slot::ReceiveMessage) => radius1b::receive(rt, host, message()?),
         (K::Ad, Slot::ActiveUpdate) => ad::active_update(rt, host),
         (K::Ad, Slot::InactivePoll) => ad::inactive_poll(rt, host),
         (K::Ad, Slot::ReceiveMessage) => ad::receive(rt, host, message()?),
