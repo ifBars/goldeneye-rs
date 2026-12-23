@@ -263,6 +263,27 @@ impl<'a> Cx<'a> {
         }
     }
 
+    pub(super) fn run_creation_event(
+        &mut self,
+        id: TriggerId,
+        program: Program,
+    ) -> Result<(), Halt> {
+        let links = self.script_links(id);
+        match Vm::new(program, links, self.script_limits) {
+            Err(CreateError::Version(version)) => {
+                self.record(Event::ScriptRejected {
+                    trigger: id,
+                    version,
+                });
+                Ok(())
+            }
+            Ok(vm) => {
+                self.graph.node_mut(id).script = Some(Box::new(vm));
+                self.run_script(id, |vm, host| vm.post(events::CREATE, host).map(drop))
+            }
+        }
+    }
+
     /// Releases the owned instance without posting anything to it.
     fn release_instance(&mut self, id: TriggerId) -> Result<(), Halt> {
         let node = self.graph.node_mut(id);

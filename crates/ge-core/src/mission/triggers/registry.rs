@@ -570,6 +570,27 @@ impl Registry {
         Ok(())
     }
 
+    /// Writes a runtime graph node's words back to its trigger. `mode` is the
+    /// pair at +0x8e/+0x8f; only Generic state can take a changed pair here.
+    pub(crate) fn store_runtime_words(
+        &mut self,
+        id: TriggerId,
+        header: u32,
+        flags: u32,
+        mode: [u8; 2],
+    ) -> Result<()> {
+        let object = self
+            .objects
+            .get_mut(usize::try_from(id.get() - 1)?)
+            .context("trigger identity is not owned by this registry")?;
+        object.runtime_header_flags_raw = header;
+        object.runtime_flags_raw = flags;
+        if let Some(generic) = &mut object.generic {
+            generic.store_mode_bytes(mode);
+        }
+        Ok(())
+    }
+
     pub fn trigger(&self, id: TriggerId) -> Result<&Trigger> {
         self.objects
             .get(usize::try_from(id.get() - 1)?)

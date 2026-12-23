@@ -16,6 +16,7 @@
 mod adapter;
 mod base;
 mod common_be;
+mod creation;
 mod flags;
 mod generic;
 mod graph;
@@ -28,6 +29,7 @@ mod volume;
 
 pub use adapter::{DEFAULT_SCRIPT_LIMITS, PendingRequest, Work};
 pub use common_be::CommonBeRuntime;
+pub use creation::{Creation, creation_gate, post_creation_event};
 pub use flags::{header, property, state};
 pub use generic::{GenericRuntime, fade_alpha};
 pub use graph::{Graph, Link, Node};

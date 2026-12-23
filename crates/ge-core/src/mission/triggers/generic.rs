@@ -43,6 +43,9 @@ impl State {
     pub fn mode_bytes(self) -> Option<[u8; 2]> {
         self.mode_bytes
     }
+    pub(crate) fn store_mode_bytes(&mut self, mode: [u8; 2]) {
+        self.mode_bytes = Some(mode);
+    }
     pub fn requires_resource_provider(self) -> bool {
         self.mode_bytes.is_none()
     }

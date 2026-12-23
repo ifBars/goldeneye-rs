@@ -53,6 +53,11 @@ pub struct NodeSeed {
 }
 
 impl NodeSeed {
+    /// The node's activation bit comes from the constructor status.
+    pub fn starts_active(&self) -> bool {
+        matches!(self.factory_status, FactoryStatus::Status2)
+    }
+
     /// Builds a seed from a registered, reference-fixed trigger. Status 2 rows
     /// start active; their registration-time animator start is already part of
     /// the registry's animator state. Resource providers that were not

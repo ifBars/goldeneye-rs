@@ -258,6 +258,17 @@ impl Runtime {
         self.run(host, |cx| send_own_message(cx, id))
     }
 
+    /// 0x803acee0(script, 0x100) on a fresh script built from `program` for
+    /// trigger `id`, which keeps it.
+    pub fn post_creation_event(
+        &mut self,
+        host: &mut dyn Host,
+        id: TriggerId,
+        program: crate::mission::trigger_scripts::Program,
+    ) -> PassReport {
+        self.with_trigger(host, id, |cx| cx.run_creation_event(id, program))
+    }
+
     /// Forces activation if neither active nor dead.
     pub fn force_activate(&mut self, host: &mut dyn Host, id: TriggerId) -> PassReport {
         self.run(host, |cx| {
