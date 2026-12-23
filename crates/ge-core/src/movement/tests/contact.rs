@@ -1,6 +1,12 @@
 //! Synthetic geometry only. Capsule and sphere contacts use the reconstructed
 //! source kernels; none of these fixtures are extracted game geometry.
 use super::{body, identity, item};
+use crate::collision::batch::{BatchDescriptor, TriangleDescriptor};
+use crate::collision::collector::CollectedRecord;
+use crate::collision::frame::CollisionFrame;
+use crate::collision::mesh::{
+    self, ContactBuffer, MeshRequest, MeshTriangle, RecordQuery, StaticMeshSource,
+};
 use crate::collision::world::{BspNode, MapBsp, StoredBounds};
 use crate::mission::player::physics::Owner;
 use crate::movement::body::{
@@ -262,6 +268,159 @@ fn run_pass(b: &mut PathBody, pose: &mut ItemPose, w: &mut World) -> Result<pass
     pass::run(b, pose, 0, player_shape(), w, &mut tris)
 }
 
+#[derive(Clone)]
+struct StaticMeshFixture {
+    vertices: Vec<[f32; 3]>,
+    triangles: Vec<MeshTriangle>,
+}
+
+impl StaticMeshSource for StaticMeshFixture {
+    fn triangle(&self, index: usize) -> Result<MeshTriangle> {
+        self.triangles
+            .get(index)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("unknown static fixture triangle"))
+    }
+
+    fn coordinate(&self, position: u16, axis: usize) -> Result<f32> {
+        self.vertices
+            .get(usize::from(position))
+            .and_then(|position| position.get(axis))
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("unknown static fixture coordinate"))
+    }
+}
+
+struct StaticWorldEnvironment {
+    mesh: StaticMeshFixture,
+    batch: BatchDescriptor,
+    record: CollectedRecord,
+    frame: CollisionFrame,
+    calls: Vec<&'static str>,
+}
+
+impl PassEnvironment for StaticWorldEnvironment {
+    fn rotation_frame(&mut self, _: u8, _: Vec4) -> Result<[f32; 16]> {
+        self.calls.push("frame");
+        Ok(identity())
+    }
+
+    fn item_listed(&mut self) -> Result<bool> {
+        self.calls.push("listed");
+        Ok(false)
+    }
+
+    fn collect(&mut self, request: &ContactRequest) -> Result<Vec<ContactRecord>> {
+        self.calls.push("collect");
+        let mesh_request = MeshRequest::for_physics_shapes(
+            request.origin[..3].try_into().unwrap(),
+            request.radius,
+            &request.query_frame,
+            &request.shapes,
+        )?;
+        let mut contacts = ContactBuffer::new(request.contact_capacity as usize)?;
+        mesh::query_record(
+            &self.mesh,
+            std::slice::from_ref(&self.batch),
+            None,
+            RecordQuery {
+                record: &self.record,
+                cached_frame: &self.frame,
+                collected_record_key: 0,
+            },
+            &mesh_request,
+            &mut contacts,
+            |_, _| Ok(None),
+        )?;
+        Ok(contacts
+            .contacts()
+            .iter()
+            .map(ContactRecord::from_bound)
+            .collect())
+    }
+
+    fn item_component(&mut self) -> Result<ItemComponent> {
+        self.calls.push("component");
+        Ok(ItemComponent::Absent)
+    }
+
+    fn contact_callback(&mut self, _: &ContactRecord) -> Result<()> {
+        self.calls.push("callback");
+        Ok(())
+    }
+}
+
+struct StaticWorldTriangles {
+    vertices: Vec<[f32; 3]>,
+}
+
+impl TriangleSource for StaticWorldTriangles {
+    fn triangle(&mut self, record: &ContactRecord) -> Result<RecordTriangle> {
+        let mut corners = [[0.; 3]; 3];
+        for (corner, index) in corners.iter_mut().zip(record.position_indices) {
+            *corner = *self
+                .vertices
+                .get(index as usize)
+                .ok_or_else(|| anyhow::anyhow!("unknown current static triangle coordinate"))?;
+        }
+        Ok(RecordTriangle {
+            record_matrix: identity(),
+            corners,
+        })
+    }
+}
+
+fn initialized_static_world() -> (StaticWorldEnvironment, StaticWorldTriangles) {
+    let vertices = [floor_triangle(0.), wall_triangle(2.)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let triangles = (0..2)
+        .map(|triangle| MeshTriangle {
+            descriptor: TriangleDescriptor {
+                flags_raw: 0,
+                position_indices: [
+                    (triangle * 3) as u16,
+                    (triangle * 3 + 1) as u16,
+                    (triangle * 3 + 2) as u16,
+                ],
+                strip_in_batch: triangle,
+                triangle_in_strip: 0,
+            },
+            first_corner_key: (triangle * 3) as u32,
+        })
+        .collect();
+    let mesh = StaticMeshFixture {
+        vertices: vertices.clone(),
+        triangles,
+    };
+    let record = CollectedRecord {
+        matrix: identity(),
+        geometry_key: 1,
+        optional_context_key: 0,
+        owner_key: 0,
+        slot: 0,
+        flags_raw: 0,
+    };
+    let frame = CollisionFrame::from_record(&record.matrix, record.flags_raw).unwrap();
+    (
+        StaticWorldEnvironment {
+            mesh,
+            batch: BatchDescriptor {
+                flags_raw: 0,
+                material_raw: 7,
+                declared_triangles: 2,
+                first_triangle: 0,
+                triangle_count: 2,
+            },
+            record,
+            frame,
+            calls: Vec::new(),
+        },
+        StaticWorldTriangles { vertices },
+    )
+}
+
 #[test]
 fn pass_pushes_capsule_up_onto_floor_and_grounds_it() {
     let mut w = world(vec![(floor_triangle(0.), [0., 1., 0., 0.])]);
@@ -335,6 +494,45 @@ fn gravity_step_and_contact_pass_keep_player_standing() {
     assert!((pose.position[0] - 1.5).abs() < 1e-4);
     assert_eq!(b.contact, CONTACT_GROUND | CONTACT_TOUCH);
     assert!(b.vertical_speed <= 0.);
+}
+
+#[test]
+fn initialized_static_world_gather_stops_a_falling_capsule_at_floor_and_wall() -> Result<()> {
+    let (mut world, mut triangles) = initialized_static_world();
+    let mut body = player_body();
+    let mut pose = item();
+    pose.position = [0.75, 0.3, 0., 0.];
+    let timing = FrameTiming::initial_image();
+
+    for frame in 0..120 {
+        body.displacement = [3. * timing.product(), 0., 0., 0.];
+        body.step(&mut pose, timing, || bail!("player skips the clamp"))?;
+        pass::run(
+            &mut body,
+            &mut pose,
+            0,
+            player_shape(),
+            &mut world,
+            &mut triangles,
+        )?;
+        assert!(
+            pose.position[1] >= -1e-3,
+            "frame {frame}: capsule crossed floor: {:?}",
+            pose.position
+        );
+        assert!(
+            pose.position[0] <= 1.5 + 1e-5,
+            "frame {frame}: capsule crossed wall: {:?}",
+            pose.position
+        );
+    }
+
+    assert!(pose.position[1].abs() < 1e-3, "{pose:?}");
+    assert!((pose.position[0] - 1.5).abs() < 1e-4, "{pose:?}");
+    assert_eq!(body.contact, CONTACT_GROUND | CONTACT_TOUCH);
+    assert!(world.calls.contains(&"collect"));
+    assert!(world.calls.contains(&"callback"));
+    Ok(())
 }
 
 #[test]

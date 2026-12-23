@@ -1,5 +1,5 @@
-//! Pure binding of a type-three primitive contact into a collected mesh result.
-//! Wii estimate seeds remain provisional; no loaded-world traversal is implied.
+//! Pure binding of a primitive contact into a collected mesh result. Wii
+//! estimate seeds remain provisional; no loaded-world traversal is implied.
 use super::{BoxTriangleContact, math};
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -31,6 +31,13 @@ pub struct BoundContact {
     pub material_raw: u16,
     pub query_shape_index: u8,
     pub flags_raw: u8,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PrimitiveContact {
+    pub depth: f32,
+    pub witness_a: [f32; 4],
+    pub witness_b: [f32; 4],
 }
 
 fn nmsub(a: f32, b: f32, c: f32) -> f32 {
@@ -117,10 +124,53 @@ pub fn bind_type_three(
     world_from_query: &[f32; 16],
     provenance: ContactProvenance,
 ) -> Result<BoundContact> {
+    bind_primitive(
+        PrimitiveContact {
+            depth: contact.depth,
+            witness_a: [
+                contact.point_minus_normal[0],
+                contact.point_minus_normal[1],
+                contact.point_minus_normal[2],
+                1.,
+            ],
+            witness_b: [contact.point[0], contact.point[1], contact.point[2], 1.],
+        },
+        triangle,
+        world_from_query,
+        provenance,
+    )
+}
+
+/// Bind a successful kind-zero/one `802ccdd0` result. Its witnesses are
+/// already in the request frame; both are transformed as points before their
+/// stored W lanes are cleared. Triangle normal/provenance handling is shared
+/// with the existing type-three path.
+pub fn bind_primitive(
+    contact: PrimitiveContact,
+    triangle: [[f32; 3]; 3],
+    world_from_query: &[f32; 16],
+    provenance: ContactProvenance,
+) -> Result<BoundContact> {
     finite(&[contact.depth])?;
+    finite(&contact.witness_a)?;
+    finite(&contact.witness_b)?;
     let mut normal = transform(world_from_query, triangle_normal(triangle)?)?;
-    let witness_a = world_point(world_from_query, contact.point_minus_normal)?;
-    let witness_b = world_point(world_from_query, contact.point)?;
+    let witness_a = world_point(
+        world_from_query,
+        [
+            contact.witness_a[0],
+            contact.witness_a[1],
+            contact.witness_a[2],
+        ],
+    )?;
+    let witness_b = world_point(
+        world_from_query,
+        [
+            contact.witness_b[0],
+            contact.witness_b[1],
+            contact.witness_b[2],
+        ],
+    )?;
     let mut position_indices = provenance.position_indices.map(u32::from);
     if provenance.triangle_in_strip & 1 != 0 {
         normal = normal.map(|value| -value);

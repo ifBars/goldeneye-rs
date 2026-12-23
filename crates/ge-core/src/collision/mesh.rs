@@ -1,14 +1,20 @@
-//! Static collected-mesh type-three traversal; live positions are not inferred.
+//! Static collected-mesh primitive traversal; live positions are not inferred.
 use super::{
     OrientedBox,
     batch::{self, BatchDescriptor, QueryCube, StaticBatchCache, TriangleDescriptor},
     collector::CollectedRecord,
     frame::CollisionFrame,
-    result_binding::{self, BoundContact, ContactProvenance},
+    result_binding::{self, BoundContact, ContactProvenance, PrimitiveContact},
+};
+use crate::movement::contact::{
+    kernel::SourceKernel,
+    resolve::{KernelResult, ResolveTriangle, ShapeKernel},
+    shape::PhysicsShape,
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
+#[derive(Debug, Clone, Copy)]
 pub struct MeshTriangle {
     pub descriptor: TriangleDescriptor,
     pub first_corner_key: u32,
@@ -24,6 +30,7 @@ pub struct MeshRequest<'a> {
     pub world_from_query: &'a [f32; 16],
     pub query_from_world: [f32; 16],
     pub boxes: &'a [OrientedBox],
+    pub physics_shapes: &'a [PhysicsShape],
     pub triangle_budget: usize,
     pub primitive_budget: usize,
 }
@@ -43,9 +50,25 @@ impl<'a> MeshRequest<'a> {
             world_from_query,
             query_from_world,
             boxes,
+            physics_shapes: &[],
             triangle_budget: 4_000_000,
             primitive_budget: 1_000_000,
         })
+    }
+
+    /// Build the static-mesh request used by the movement contact pass. Shape
+    /// coordinates remain in the request frame while triangles are transformed
+    /// into that frame. Kinds zero and one are admitted by `802ccdd0`; other
+    /// kinds remain explicit pending/error paths here.
+    pub fn for_physics_shapes(
+        world_origin: [f32; 3],
+        radius: f32,
+        world_from_query: &'a [f32; 16],
+        physics_shapes: &'a [PhysicsShape],
+    ) -> Result<Self> {
+        let mut request = Self::new(world_origin, radius, world_from_query, &[])?;
+        request.physics_shapes = physics_shapes;
+        Ok(request)
     }
 }
 pub struct RecordQuery<'a> {
@@ -148,7 +171,9 @@ pub fn query_record(
             && request.primitive_budget > 0
             && request.primitive_budget <= 1_000_000
             && batches.len() <= 65535
-            && request.boxes.len() <= 65536,
+            && request.boxes.len() <= 65536
+            && request.physics_shapes.len() <= 65536
+            && (request.boxes.is_empty() || request.physics_shapes.is_empty()),
         "invalid mesh traversal host budgets"
     );
     let mut stats = MeshStats::default();
@@ -228,23 +253,66 @@ pub fn query_record(
                 ];
                 *vertex = point(&query_from_mesh, local)?;
             }
-            for (shape_index, shape) in request.boxes.iter().enumerate() {
+            let primitive_count = if request.physics_shapes.is_empty() {
+                request.boxes.len()
+            } else {
+                request.physics_shapes.len()
+            };
+            for shape_index in 0..primitive_count {
                 ensure!(
                     stats.primitive_queries < request.primitive_budget,
                     "mesh primitive-query budget exhausted"
                 );
                 stats.primitive_queries += 1;
-                let result = shape.query_triangle(vertices)?;
-                let Some(contact) = result.contact else {
-                    continue;
+                let contact = if request.physics_shapes.is_empty() {
+                    let result = request.boxes[shape_index].query_triangle(vertices)?;
+                    result.contact.map(|contact| PrimitiveContact {
+                        depth: contact.depth,
+                        witness_a: [
+                            contact.point_minus_normal[0],
+                            contact.point_minus_normal[1],
+                            contact.point_minus_normal[2],
+                            0.,
+                        ],
+                        witness_b: [contact.point[0], contact.point[1], contact.point[2], 0.],
+                    })
+                } else {
+                    let origin = [vertices[0][0], vertices[0][1], vertices[0][2], 0.];
+                    let edge = |corner: usize| {
+                        [
+                            vertices[corner][0] - vertices[0][0],
+                            vertices[corner][1] - vertices[0][1],
+                            vertices[corner][2] - vertices[0][2],
+                            0.,
+                        ]
+                    };
+                    match SourceKernel.evaluate(
+                        &request.physics_shapes[shape_index],
+                        &ResolveTriangle {
+                            origin,
+                            edges: [edge(1), edge(2)],
+                        },
+                    )? {
+                        KernelResult::Contact {
+                            depth,
+                            witness_a,
+                            witness_b,
+                        } => Some(PrimitiveContact {
+                            depth,
+                            witness_a,
+                            witness_b,
+                        }),
+                        KernelResult::Separated { .. } => None,
+                    }
                 };
+                let Some(contact) = contact else { continue };
                 stats.primitive_contacts += 1;
                 if !result_binding::can_append(contacts.contacts.len() as u32, contacts.capacity) {
                     stats.post_hit_full += 1;
                     return Ok(stats);
                 }
-                contacts.contacts.push(result_binding::bind_type_three(
-                    &contact,
+                contacts.contacts.push(result_binding::bind_primitive(
+                    contact,
                     vertices,
                     request.world_from_query,
                     ContactProvenance {

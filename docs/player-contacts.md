@@ -12,8 +12,11 @@ segment against the triangle plane, then visits the three triangle edges and
 the two capsule-segment endpoints in source order. Candidate replacement is
 strict, so the first equal-distance edge remains selected. Collapsed edges,
 duplicate vertices and zero-length capsule segments stay bounded and produce
-finite closest points. Host square root and reciprocal behavior remain
-provisional relative to Broadway estimates and floating-point state.
+finite closest points. Static mesh traversal now binds those operations through
+the shape/triangle dispatcher `802ccdd0`, so an admitted initialized mesh record
+can append sphere or capsule contacts as well as the existing kind-three box
+contacts. Host square root and reciprocal behavior remain provisional relative
+to Broadway estimates and floating-point state.
 
 ## Contact pass
 
@@ -121,7 +124,10 @@ unresolved.
   the item's Euler builder output, a `TriangleSource` over collected mesh
   records, and a `PassEnvironment` whose `collect` wraps the initialized world
   request adapter (`collision-world-box` path) with the request's origin,
-  radius and flags. Map each `BoundContact` with `ContactRecord::from_bound`.
+  radius and flags. Build each mesh request with
+  `MeshRequest::for_physics_shapes`, retaining the contact request's shape
+  order, query frame and capacities, then map each `BoundContact` with
+  `ContactRecord::from_bound`.
   `pass::run` dispatches sphere/capsule refresh through `kernel::SourceKernel`;
   focused tests can use `pass::run_with_kernel` to inject another provider.
 - Physics step: `PathBody::step` is the integrator. Its zone probe point goes
@@ -130,14 +136,17 @@ unresolved.
 
 ## Blockers and unknowns
 
-- Capsule (`802d90c0`) and sphere (`802dc330`) refresh are reconstructed and
-  used by the contact pass. The existing concrete static-mesh adapter still
-  gathers only kind-3 boxes; its `802ccdd0` sphere/capsule gather binding must
-  be added before native world collection can produce player records.
+- Capsule (`802d90c0`) and sphere (`802dc330`) gather/refresh are reconstructed
+  and used by the contact pass. Authored fixtures now carry a capsule through
+  initialized static record and batch traversal, contact binding,
+  classification and two-iteration resolution: gravity settles it on a floor
+  and horizontal movement stops at a wall. This is synthetic `ge-core`
+  evidence; no app or live world-manager environment is wired.
 - The kind-two kernel (`802db040`) and kind-2/3 resolver transforms are not
   reconstructed.
 - Not yet resolved:
-  - the actor collector `8027f410` and the world collector's live membership;
+  - the app/live `PassEnvironment`, actor collector `8027f410` and the world
+    collector's live membership;
   - the engine list scan, the component class and world +0x348;
   - virtual +0x64 (`800f1810`) and the manager's solver services;
   - the caller of item virtual +0x40;
