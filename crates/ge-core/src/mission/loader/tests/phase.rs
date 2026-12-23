@@ -174,8 +174,28 @@ fn phase21_completion_queues_twenty_two_which_is_not_an_initial_snapshot() {
         WaitPoll::Promoted { phase: 22 }
     );
     assert_eq!((phase.current(), phase.pending()), (22, None));
-    // Phase 22 has no reconstructed successor.
-    for next in [21, 23, 28] {
+    for next in [21, 24, 28] {
         assert!(phase.queue(id, next).is_err());
     }
+    phase.apply_case22(id).unwrap();
+    assert_eq!((phase.current(), phase.pending()), (28, Some(23)));
+    assert_eq!(
+        phase
+            .poll(id, &work_owner(id), || Ok(ResourcePoll::Complete))
+            .unwrap(),
+        WaitPoll::Promoted { phase: 23 }
+    );
+    phase.apply_case23(id).unwrap();
+    assert_eq!((phase.current(), phase.pending()), (28, Some(24)));
+    assert_eq!(
+        phase
+            .poll(id, &work_owner(id), || Ok(ResourcePoll::Complete))
+            .unwrap(),
+        WaitPoll::Promoted { phase: 24 }
+    );
+    assert!(phase.apply_case24(id, 27).is_err());
+    phase.apply_case24(id, 26).unwrap();
+    assert_eq!(phase.current(), 26);
+    phase.apply_case26(id).unwrap();
+    assert_eq!(phase.current(), 25);
 }

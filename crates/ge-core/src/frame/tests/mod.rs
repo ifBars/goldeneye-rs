@@ -6,5 +6,7 @@ mod item_passes_tests;
 mod pacing_tests;
 #[path = "schedule.rs"]
 mod schedule_tests;
+#[path = "source_map.rs"]
+mod source_map_tests;
 #[path = "step.rs"]
 mod step_tests;

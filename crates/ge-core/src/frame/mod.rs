@@ -14,6 +14,7 @@ pub mod driver;
 pub mod item_passes;
 pub mod pacing;
 pub mod schedule;
+pub mod source_map;
 pub mod step;
 
 #[cfg(test)]

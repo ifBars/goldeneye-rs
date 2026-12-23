@@ -91,6 +91,11 @@ host should:
 On a host that keeps up, the rate settles at 60 and every frame advances 1/60
 s. That is a consequence of the source rule, not an invented fixed step.
 
+`source_map::IN_MISSION_UPDATE` records each call and source-owned write inside
+`800082a0` against its scheduler slot. The loader first reaches this entry when
+wait phase 28 promotes phase 22; phase 22's own body runs on a later dispatch.
+See [phase 22 and the first frame](phase22-first-frame.md) for the app contract.
+
 ## Integration slots
 
 | Lane | Slot | Notes |

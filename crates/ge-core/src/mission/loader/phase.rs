@@ -36,15 +36,16 @@ pub enum WaitPoll {
 fn supported_phase(phase: u8) -> bool {
     matches!(phase, 6..=8 | 10..=19 | 21)
 }
-/// Phase 22 is reachable only as phase 21's queued successor; its body is not
-/// reconstructed, so it is not an accepted initial snapshot.
+/// Phase 22 is reachable only as phase 21's queued successor. The reconstructed
+/// late-phase cursor preserves that provenance, so 22..24 are not accepted as
+/// arbitrary initial snapshots.
 fn queueable_phase(phase: u8) -> bool {
-    supported_phase(phase) || phase == 22
+    supported_phase(phase) || (22..=24).contains(&phase)
 }
 fn transition(current: u8, next: u8) -> bool {
     matches!(
         (current, next),
-        (6, 6 | 7) | (7, 8) | (8, 10) | (19, 21) | (21, 22)
+        (6, 6 | 7) | (7, 8) | (8, 10) | (19, 21) | (21, 22) | (22, 23) | (23, 24)
     ) || ((10..=18).contains(&current) && next == current + 1)
 }
 
@@ -149,6 +150,42 @@ impl PhaseState {
         self.ensure_queue(attempt, 22)?;
         ensure!(self.current == 21, "phase21 completion is out of sequence");
         self.queue(attempt, 22)
+    }
+    /// Phase 22 completes its portal audit, then waits before phase 23.
+    pub fn apply_case22(&mut self, attempt: AttemptId) -> Result<()> {
+        self.ensure_queue(attempt, 23)?;
+        ensure!(self.current == 22, "phase22 completion is out of sequence");
+        self.queue(attempt, 23)
+    }
+    /// Phase 23 has no body beyond queueing phase 24.
+    pub fn apply_case23(&mut self, attempt: AttemptId) -> Result<()> {
+        self.ensure_queue(attempt, 24)?;
+        ensure!(self.current == 23, "phase23 completion is out of sequence");
+        self.queue(attempt, 24)
+    }
+    /// Phase 24 selects either the terminal ready phase 25 or the input-gated
+    /// phase 26. These are direct stores, not wait-state promotions.
+    pub fn apply_case24(&mut self, attempt: AttemptId, next: u8) -> Result<()> {
+        self.ensure_current(attempt)?;
+        ensure!(self.current == 24, "phase24 completion is out of sequence");
+        ensure!(
+            self.pending.is_none(),
+            "phase24 unexpectedly has pending work"
+        );
+        ensure!(matches!(next, 25 | 26), "unsupported phase24 successor");
+        self.current = next;
+        Ok(())
+    }
+    /// A successful phase-26 gate returns directly to terminal phase 25.
+    pub fn apply_case26(&mut self, attempt: AttemptId) -> Result<()> {
+        self.ensure_current(attempt)?;
+        ensure!(self.current == 26, "phase26 completion is out of sequence");
+        ensure!(
+            self.pending.is_none(),
+            "phase26 unexpectedly has pending work"
+        );
+        self.current = 25;
+        Ok(())
     }
     pub fn apply_case16(
         &mut self,
