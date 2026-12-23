@@ -3,6 +3,7 @@
 mod assets;
 mod banks;
 mod evidence;
+mod late;
 mod maps;
 mod maps_source;
 
@@ -63,6 +64,7 @@ pub(crate) struct Run {
     catalog_entries: usize,
     readiness: Option<ge_core::mission::session::Phase19Receipt>,
     maps: Option<maps::Owned>,
+    late: Option<late::Late>,
 }
 
 impl Attempt {
@@ -114,6 +116,7 @@ impl Attempt {
             catalog_entries: 0,
             readiness: None,
             maps: None,
+            late: None,
         })
     }
 
@@ -145,6 +148,37 @@ impl Attempt {
             .context("world scratch header is absent")? = buffer;
         Ok(())
     }
+}
+
+/// The loader's resource poll for a wait phase.
+fn resources_complete(
+    hook: &Attempt,
+    registry: &Registry,
+    resources: &post_trigger_resources::Owned,
+) -> Result<ResourcePoll> {
+    ensure!(
+        resources.is_complete(),
+        "retained mission section provider is incomplete"
+    );
+    let state = hook
+        .shared
+        .0
+        .state
+        .lock()
+        .map_err(|_| anyhow::anyhow!("loader owner lock is poisoned"))?;
+    ensure!(
+        state.loader.service.complete(state.loader.banks.fields()),
+        "host audio resource provider is incomplete"
+    );
+    // Read actual typed live membership. A reached unsupported7b callback is
+    // an error, never an invented empty live list.
+    for id in registry.membership() {
+        ensure!(
+            registry.trigger(*id)?.descriptor().subtype != 0x1f00_007b,
+            "live subtype7b resource callback is unsupported"
+        );
+    }
+    Ok(ResourcePoll::Complete)
 }
 
 impl Run {
@@ -330,29 +364,7 @@ impl Run {
             let resource_polls = &mut self.resource_polls;
             let polled = self.phase.poll(self.attempt, &self.work, || {
                 *resource_polls += 1;
-                ensure!(
-                    resources.is_complete(),
-                    "retained mission section provider is incomplete"
-                );
-                let state = hook
-                    .shared
-                    .0
-                    .state
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("loader owner lock is poisoned"))?;
-                ensure!(
-                    state.loader.service.complete(state.loader.banks.fields()),
-                    "host audio resource provider is incomplete"
-                );
-                // Read actual typed live membership. A reached unsupported7b
-                // callback is an error, never an invented empty live list.
-                for id in registry.membership() {
-                    ensure!(
-                        registry.trigger(*id)?.descriptor().subtype != 0x1f00_007b,
-                        "live subtype7b resource callback is unsupported"
-                    );
-                }
-                Ok(ResourcePoll::Complete)
+                resources_complete(hook, registry, resources)
             })?;
             match polled {
                 WaitPoll::Promoted { .. } => {

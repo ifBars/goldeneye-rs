@@ -22,7 +22,7 @@ use ge_core::mission::{
         local_users::State,
         player_load::{
             phase21::{
-                Advance, Phase21, SnapshotRefresh, Step, Target,
+                Advance, Phase21, SnapshotRefresh, Stage, Step, Target,
                 snapshot::{BOOT_PRESET, ControlRecord, ControllerDevices, UserSnapshotCache},
                 startpoint::{self, StartPointFields, StartPointTarget},
             },
@@ -108,6 +108,20 @@ impl Owned {
         self.publication
             .as_ref()
             .is_some_and(|prefix| prefix.cursor().returned())
+    }
+
+    /// Phase 21 ran its completion stores, so the loader owes phase 22.
+    pub fn phase22_queued(&self) -> bool {
+        self.phase21
+            .as_ref()
+            .is_some_and(|phase| phase.cursor.stage() == Stage::Returned)
+    }
+
+    /// The late loader's stop replaces phase 21's own dependency.
+    pub fn record_late_loader(&mut self, pending: &'static str) {
+        if let Some(phase) = &mut self.phase21 {
+            phase.pending = Some(pending);
+        }
     }
 
     /// One poll of loader case 21 for the returned creation operation.

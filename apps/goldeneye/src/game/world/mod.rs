@@ -372,6 +372,17 @@ impl OwnedWorld {
                         triggers: &mut self.registry,
                         scripts: &self.animators.programs,
                     })?;
+                    if player.phase22_queued() {
+                        let pending = loader.enter_late_phases(
+                            hook,
+                            &self.registry,
+                            self.post_trigger_resources
+                                .as_ref()
+                                .context("loader mission resource owner is absent")?,
+                        )?;
+                        player.record_late_loader(pending);
+                        self.evidence.loader = Some(loader.evidence(hook)?);
+                    }
                     let evidence = player.evidence(
                         &actors.world,
                         &actors.registry,

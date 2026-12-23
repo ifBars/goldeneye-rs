@@ -26,6 +26,14 @@ before setting its application state to normal gameplay (`app_mode = 0`). The
 core cursor reports `MissionReady`; it does not claim that the app performed
 that handoff.
 
+## Host wiring
+
+When phase 21 queues phase 22, the loader applies `apply_case21`, polls the wait
+barrier with its real resource providers and stops at the promotion with
+`loader_phase22_in_mission_update_800082a0`. It runs no phase body. The native
+New Game run does not reach this yet, because phase 21 stops in its view tail,
+so the wiring is compiled but has not run.
+
 ## What the app must supply
 
 To reach the first in-mission update without invented readiness, the app must
