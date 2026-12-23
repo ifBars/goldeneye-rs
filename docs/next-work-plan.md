@@ -91,7 +91,8 @@ With a real profile name supplied, continue native New Game:
 3. Wire the phase-21 cursor (`poll_phase21`, `binds_player`, `Phase21`) and the
    camera creation it performs. Reconstruct world-view registration
    (`0x8032b450`) and view configuration (`0x802cbbf0`).
-4. Reconstruct phase 22 and reach the first in-mission frame.
+4. Phases 22 to 26 are reconstructed as a cursor; supply its providers and reach the
+   first in-mission frame (see [phase 22 and the first frame](phase22-first-frame.md)).
 
 Native evidence keeps using the hidden, muted New Game probes and exact gates.
 
