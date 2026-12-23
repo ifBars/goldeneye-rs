@@ -15,6 +15,7 @@ mod pose;
 mod preload;
 mod providers;
 mod publication_reset;
+pub(super) mod update;
 mod virtual_init;
 use super::{actors::Definitions, resource_states, world_hooks};
 use anyhow::{Context, Result, ensure};
@@ -83,6 +84,7 @@ pub(super) struct Owned {
     publication: Option<publication::FreshPrefix>,
     publication_reset: publication_reset::Retained,
     phase21: Option<phase21::Retained>,
+    progress: update::Progress,
     final_name: Option<ge_core::mission::player::constructor::final_tail::name::Application>,
     operations: usize,
     catalog_entries: usize,
@@ -253,6 +255,7 @@ impl Owned {
             publication: None,
             publication_reset: publication_reset::Retained::default(),
             phase21: None,
+            progress: update::Progress::default(),
             final_name: None,
             operations,
             catalog_entries,

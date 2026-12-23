@@ -138,6 +138,19 @@ impl SkeletonRuntime {
         );
         scratch.commit(&mut self.skeleton, None, bones)
     }
+    /// The same 80336f00 copy for the live evaluator's complete locals.
+    pub(super) fn commit_live(
+        &mut self,
+        locals: &[crate::animation::skeleton::LocalPose],
+    ) -> Result<()> {
+        let bones = self.skeleton.bones().len();
+        ensure!(
+            self.auxiliary.is_empty(),
+            "unsupported skeletal commit auxiliary words"
+        );
+        self.skeleton.commit_local_pose(locals, None, bones)?;
+        Ok(())
+    }
     pub fn primary(&self) -> ResourceBinding {
         self.primary
     }

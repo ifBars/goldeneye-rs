@@ -13,6 +13,7 @@ use ge_assets::{
     mission::common_triggers::{Admission, Common},
     supplied_data::SuppliedData,
 };
+use ge_core::frame::step::StepGlobals;
 use ge_core::mission::triggers::{
     self, CommonInput, Descriptor, MapContext, RowInput, Unsupported,
 };
@@ -284,9 +285,10 @@ impl OwnedWorld {
         self.camera
     }
 
-    /// The reconstructed part of the world's item handler passes: each user's
-    /// camera update, which the source runs after every other handler.
-    pub fn camera_pass(&mut self) -> Result<()> {
+    /// The reconstructed part of the world's item handler passes: the player
+    /// item's update, then each user's camera update, which the source runs
+    /// after every other handler.
+    pub fn item_handler_passes(&mut self, step: &StepGlobals) -> Result<()> {
         let Some(id) = self.player else {
             return Ok(());
         };
@@ -296,6 +298,7 @@ impl OwnedWorld {
                 .players
                 .get_mut(&id)
                 .context("frame player owner is absent")?;
+            player.item_update(&mut actors.world, step)?;
             player.camera_pass(&mut actors.world, rng)?;
             Ok(player.committed_view())
         })?;
@@ -303,6 +306,19 @@ impl OwnedWorld {
             self.camera = Some(super::presentation::CameraSnapshot::live(view)?);
         }
         Ok(())
+    }
+
+    pub fn player_progress(&self) -> Option<super::player::update::Progress> {
+        let id = self.player?;
+        self._world_hooks
+            .with_player_actors(|actors| {
+                Ok(actors
+                    .players
+                    .get(&id)
+                    .map(|player| player.update_progress()))
+            })
+            .ok()
+            .flatten()
     }
 
     /// Hands a completed in-mission update to the late loader phases.

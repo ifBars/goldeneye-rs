@@ -78,9 +78,10 @@ session at a time. The worker owns `driver::Driver`, its monotonic epoch and
 return typed scheduling evidence, the latest committed camera view and late
 loader progress.
 
-`ItemHandlerPasses` has a partial binding: its hook runs the camera item pass,
-and the slot still records `Pending` for the player and other item updates. A
-hook failure fails the session. Every other non-owned slot uses its default
+`ItemHandlerPasses` has a partial binding: its hook runs the player item's
+[first-person update](player-update.md), then the camera item pass, and the slot
+still records `Pending` for the third-person pose, player movement and other
+item updates. A hook failure fails the session. Every other non-owned slot uses its default
 `Pending` binding with `PendingPolicy::Continue`. The host declares the absent
 system suspend menu open, selects the retained single-player mission
 application mode and closes both physics gates because no live manager

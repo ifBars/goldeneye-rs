@@ -12,6 +12,7 @@ pub mod position;
 pub mod rate;
 pub mod sample;
 mod state;
+pub mod tick;
 pub mod update;
 use super::{
     layers::NodeId,

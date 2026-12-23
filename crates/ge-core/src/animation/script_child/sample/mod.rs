@@ -4,6 +4,7 @@
 //! mask, shared 0xC000) stay applied when a later stage pauses or fails. Known
 //! source NULL results return byte 0 at their exact point. Child +0x80, +0x84
 //! and +0x6c are never read by this route.
+mod live;
 mod record;
 mod source;
 mod state;
@@ -15,6 +16,7 @@ use crate::animation::{
     skeleton::LocalPose,
 };
 use anyhow::{Context, Result, bail, ensure};
+pub use live::LiveInputs;
 use record::Lookup;
 pub use source::{
     AnimationFacts, Budget, ClipSource, Residency, SkeletonView, SkinPair, SkinVectors,

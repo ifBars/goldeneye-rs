@@ -1,6 +1,41 @@
 use super::*;
 use ge_assets::skeletal_animation::live::{BodyState, LiveBody};
-use ge_core::animation::script_child::position::{Binding as AnimationBinding, Body, Source};
+use ge_core::animation::script_child::{
+    initialization::Entry,
+    position::{Binding as AnimationBinding, Body, Source},
+};
+impl ge_core::animation::script_child::tick::Source for PositionSource<'_> {
+    fn duration(&mut self) -> Result<u32> {
+        self.script.duration_raw()
+    }
+    fn state_flags(&mut self) -> Result<u32> {
+        Ok(self.script.header()?.state_flags_raw)
+    }
+    fn entry(&mut self, offset: u32) -> Result<Entry> {
+        let value = self.script.selection_entry(offset)?;
+        Ok(Entry {
+            start: value.start,
+            opcode: value.opcode,
+            next: value.next,
+        })
+    }
+    fn animation_frames(&mut self, file: u32, binding: AnimationBinding) -> Result<u16> {
+        self.cached_body(file, binding)?.frame_count()
+    }
+    fn consumer_flags(&mut self, file: u32, binding: AnimationBinding) -> Result<u32> {
+        self.cached_body(file, binding)?.consumer_flags()
+    }
+}
+impl<'a> PositionSource<'a> {
+    fn cached_body(&self, file: u32, binding: AnimationBinding) -> Result<LiveBody<'a>> {
+        let (cached, body) = self.body.context("animation read precedes body binding")?;
+        ensure!(
+            file == self.owner.header.hash && cached == binding,
+            "animation body owner differs"
+        );
+        Ok(body)
+    }
+}
 pub(crate) struct PositionSource<'a> {
     owner: &'a LoadedFile,
     script: ge_assets::frontend_script::Script<'a>,

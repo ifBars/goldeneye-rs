@@ -579,17 +579,17 @@ order 4, stores the player's view caches and sets `+5b0`. The camera rules then
 commit eye, target, up and 49 degrees to the render view, and the window draws
 the Tutorial world from it.
 
-The skeleton has not been posed since its constructor, so the eye is at the
-item's position on the floor. Phase 21 then queues phase 22.
+The skeleton has not been posed since its constructor, so this first eye is at
+the item's position on the floor. Phase 21 then queues phase 22.
 
 ## Late loader phases
 
 Phases 22 and 23 each owe one in-mission update (`800082a0`). The window's
 frame requests drive the worker's frame scheduler; after a frame the loader
-consumes that update and advances. Only the camera item pass runs inside the
-update, and its slot (`ItemHandlerPasses`) stays pending with every other
-unbound system. The camera copies the player's view cache, which only the
-missing player update would refresh, so the view does not move.
+consumes that update and advances. Inside the update only the player item's
+first-person update and the camera item pass run, and their slot
+(`ItemHandlerPasses`) stays pending with every other unbound system. The
+[player update](player-update.md) refreshes the view cache the camera copies.
 
 Phase 22 probes the last map's portals. The point-to-polygon distance is a host
 computation; only an exact zero would log a diagnostic. The restart-point record

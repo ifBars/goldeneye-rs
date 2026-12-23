@@ -3,7 +3,7 @@
 //! view tail through the first camera update.
 mod camera;
 mod script;
-mod update;
+pub(in crate::game::player) mod update;
 mod view;
 
 use super::Owned;
@@ -123,6 +123,12 @@ impl Retained {
             session_mode,
         )?);
         Ok(())
+    }
+
+    /// Phase 21 returned with a camera item, so in-mission updates visit the
+    /// player and its camera.
+    pub fn scheduled(&self) -> bool {
+        matches!(self.cursor.stage(), Stage::Returned) && self.camera.is_some()
     }
 
     pub fn controller_classic(&self) -> Option<u8> {

@@ -7,11 +7,13 @@ runs one camera update. The window draws the Tutorial world from that
 update's view. In-mission frames then run the camera pass again while the
 loader reaches phase 25. No reference parity has been measured.
 
-The first-person skeleton still holds its constructor pose at that point
-(identity locals), so the eye lands on the player item's position, at floor
-height. Head height needs the per-frame player update to pose the skeleton
-(`0x80306d70`) and rerun the eye producer (`0x800f9610`), which is not
-reconstructed.
+The first-person skeleton still holds its constructor pose at that first
+update (identity locals), so that eye lands on the player item's position, at
+floor height. Every later in-mission frame runs the player item's update before
+the camera pass: it poses the skeleton (`0x80306d70`), reruns the eye producer
+(`0x800f9610`) over the computed caches and advances the animation clocks. The
+view then sits at standing eye height. See
+[the per-frame player update](player-update.md).
 
 ## Frame order
 

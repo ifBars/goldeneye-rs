@@ -141,6 +141,20 @@ impl Store {
             .speed_bits = bits;
         Ok(())
     }
+    pub(crate) fn set_transition(
+        &mut self,
+        id: NodeId,
+        scalar: u32,
+        reciprocal: u32,
+    ) -> Result<()> {
+        let control = self
+            .controls
+            .get_mut(&id)
+            .context("control transition owner absent")?;
+        control.transition_bits = scalar;
+        control.rate_bits = reciprocal;
+        Ok(())
+    }
     pub fn len(&self) -> usize {
         self.controls.len()
     }

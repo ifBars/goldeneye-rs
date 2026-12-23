@@ -11,6 +11,7 @@ mod child_factory;
 mod control_capture;
 mod dispatch_tail;
 mod item_lookup;
+mod live;
 mod mask_control;
 mod mode_command;
 mod mode_target;

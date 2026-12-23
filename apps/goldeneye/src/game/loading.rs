@@ -20,8 +20,9 @@ use ge_core::mission::session::{
 };
 
 use super::{
-    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, presentation,
-    profile::FreshCampaignProfile, world::OwnedWorld, world_hooks::loader::LateStatus,
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, player::update::Progress,
+    presentation, profile::FreshCampaignProfile, world::OwnedWorld,
+    world_hooks::loader::LateStatus,
 };
 use crate::mission::MissionContext;
 
@@ -54,6 +55,10 @@ pub(super) trait Retained {
         Ok(())
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
+        None
+    }
+    /// Counts of the player's per-frame update.
+    fn player_progress(&self) -> Option<Progress> {
         None
     }
     /// A dispatched frame completed its in-mission update.
@@ -109,7 +114,11 @@ impl Retained for LoadedMission {
             probe,
             Duration::from_secs_f32(input.step.seconds_step),
         )?;
-        self.world.camera_pass()
+        // Movement runs first so the pose and eye read the moved player item.
+        self.world.item_handler_passes(&input.step)
+    }
+    fn player_progress(&self) -> Option<Progress> {
+        self.world.player_progress()
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.movement.evidence().clone())
@@ -320,7 +329,7 @@ where
                         frame_loop.bind_partial(
                             Slot::ItemHandlerPasses,
                             Box::new(|retained: &mut R, input| retained.item_handler_passes(input)),
-                            "other item handler updates and posed player root motion",
+                            "third-person pose, posed player root motion and other item handler updates",
                         )?;
                         Ok(frame_loop)
                     }) {
@@ -390,6 +399,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     }
     receipt.camera = retained.camera_snapshot();
     receipt.movement = retained.movement_evidence();
+    receipt.player = retained.player_progress();
     Ok(())
 }
 

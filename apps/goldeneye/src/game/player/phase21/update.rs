@@ -126,9 +126,16 @@ fn cached_view(player: &Owned) -> Result<ViewCacheSlot> {
 }
 
 /// 0x801048d0 over the player: the producer runs only while +0x5b0 is clear.
-fn read_eye(player: &mut Owned, world: &World) -> Result<(CacheRead, Option<u16>)> {
+/// `recompute` is the player update's direct producer call (0x800f9610), which
+/// refreshes the caches even when they are already computed.
+pub(in crate::game::player) fn read_eye(
+    player: &mut Owned,
+    world: &World,
+    recompute: bool,
+) -> Result<(CacheRead, Option<u16>)> {
     let item = player.base.item().context("camera player item is absent")?;
     let mut slot = cached_view(player)?;
+    slot.computed &= !recompute;
     let mut bone_index = None;
     let read = if slot.computed {
         read_view_cache(&mut slot, || Err(EyeUnresolved::Pending("computed cache")))?
@@ -208,7 +215,7 @@ pub(crate) fn update(
         !camera.init.handler.transition.active && camera.init.handler.shake_amplitude == 0.0,
         "camera transition or shake needs its producer"
     );
-    let (read, camera_bone) = read_eye(player, world)?;
+    let (read, camera_bone) = read_eye(player, world, false)?;
     let source = PlayerCameraSource {
         view: read.cache,
         fov_degrees: word(player.base.word(0x720), "player field of view is unknown")?,

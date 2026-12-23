@@ -82,6 +82,20 @@ impl State {
         let nodes = &mut self.slots.get_mut(slot)?.nodes;
         (!nodes.is_empty()).then(|| nodes.remove(0))
     }
+    /// Unlinks one member wherever it sits (8033cc10).
+    pub(crate) fn remove_node(&mut self, slot: usize, id: NodeId) -> Result<()> {
+        let nodes = &mut self
+            .slots
+            .get_mut(slot)
+            .ok_or_else(|| anyhow::anyhow!("removed node slot exceeds four"))?
+            .nodes;
+        let at = nodes
+            .iter()
+            .position(|&node| node == id)
+            .ok_or_else(|| anyhow::anyhow!("removed node is not a slot member"))?;
+        nodes.remove(at);
+        Ok(())
+    }
     #[cfg(test)]
     pub(crate) fn insert_head_fixture(&mut self, slot: usize, id: NodeId) {
         self.slots[slot].nodes.insert(0, id);

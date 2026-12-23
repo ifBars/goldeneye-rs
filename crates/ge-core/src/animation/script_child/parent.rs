@@ -48,6 +48,22 @@ impl Store {
         );
         Ok(())
     }
+    /// The transition clock's writes through +30 and +38, which point at this
+    /// header's +34 and +3c.
+    pub(crate) fn set_transition(
+        &mut self,
+        id: NodeId,
+        scalar: u32,
+        reciprocal: u32,
+    ) -> Result<()> {
+        let h = self
+            .headers
+            .get_mut(&id)
+            .context("transition script absent")?;
+        h.w(0x34, scalar);
+        h.w(0x3c, reciprocal);
+        Ok(())
+    }
     pub(crate) fn store_parent_word(&mut self, id: NodeId, word: u32) -> Result<()> {
         let h = self
             .headers

@@ -2336,6 +2336,22 @@ fn late_loader() -> Value {
         "degenerate_portals":0,"mission_ready":true,"pending_dependency":null})
 }
 
+/// Every scheduled item pass ticked the first-person animator once, committed
+/// its pose from the handler and component updates, and reran the eye producer.
+/// The height band rejects the constructor pose, which leaves the eye on the
+/// floor.
+fn standing_player(player: &Value) -> bool {
+    player["updates"].as_u64().is_some_and(|updates| {
+        updates > 0
+            && player["ticks"] == updates
+            && player["eyes"] == updates
+            && updates.checked_mul(2) == player["commits"].as_u64()
+    }) && player["pending"].is_null()
+        && player["eye_height"]
+            .as_f64()
+            .is_some_and(|height| (1.4..=1.65).contains(&height))
+}
+
 fn closed(value: &Value, fields: &[&str]) -> Result<()> {
     let object = value
         .as_object()
@@ -2442,6 +2458,10 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
     ensure!(
         !camera || game["frame"]["loader"] == late_loader(),
         "Tutorial frames did not carry the late loader to mission ready"
+    );
+    ensure!(
+        !camera || standing_player(&game["frame"]["player"]),
+        "Tutorial frames did not pose the player up to standing eye height"
     );
     ensure!(
         game["provider"] == "host_local_semantic"
@@ -2767,6 +2787,26 @@ mod tests {
                 "frame":{},"render_world_available":false,"camera_snapshot_available":false,
                 "provider":"host_local_semantic","native_provider_timing_verified":false,"scope":"Authored host fixture"},
         }})
+    }
+
+    #[test]
+    fn standing_player_rejects_floor_eye_missed_updates_and_pending_branches() {
+        let value =
+            json!({"updates":3,"ticks":3,"eyes":3,"commits":6,"pending":null,"eye_height":1.5});
+        assert!(standing_player(&value));
+        for (field, bad) in [
+            ("updates", json!(0)),
+            ("ticks", json!(2)),
+            ("eyes", json!(2)),
+            ("commits", json!(3)),
+            ("pending", json!("two-clip blend")),
+            ("eye_height", json!(0.0)),
+            ("eye_height", json!(null)),
+        ] {
+            let mut changed = value.clone();
+            changed[field] = bad;
+            assert!(!standing_player(&changed), "{field}");
+        }
     }
 
     #[test]

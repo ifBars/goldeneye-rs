@@ -14,7 +14,9 @@ use ge_core::frame::{
 use ge_core::input::RemoteStatus;
 use serde::Serialize;
 
-use super::{presentation::CameraSnapshot, world_hooks::loader::LateStatus};
+use super::{
+    player::update::Progress, presentation::CameraSnapshot, world_hooks::loader::LateStatus,
+};
 
 const TICKS_PER_SECOND: u64 = 1_000_000_000;
 
@@ -33,6 +35,8 @@ pub(super) struct Receipt {
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    /// Per-frame player update counts after this frame.
+    pub player: Option<Progress>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -98,6 +102,7 @@ impl<C> WorkerLoop<C> {
             camera: None,
             loader: None,
             movement: None,
+            player: None,
         }
     }
 }
@@ -120,13 +125,15 @@ pub struct Evidence {
     /// Late loader phases the frames advanced, once phase 21 returned.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    /// The player item's per-frame update, once phase 21 scheduled it.
+    pub player: Option<Progress>,
     pub scope: &'static str,
 }
 
 impl Evidence {
     pub(super) fn fresh() -> Self {
         Self {
-            scope: "Window requests drive the worker-owned frame driver. Only the camera item pass runs, and its slot stays pending; every other unbound subsystem remains Pending. Closed physics gates establish no manager absence in the original runtime. Late loader phases consume these in-mission updates; that is not gameplay readiness.",
+            scope: "Window requests drive the worker-owned frame driver. Only the player item's first-person update and the camera item pass run, and their slot stays pending; every other unbound subsystem remains Pending. Closed physics gates establish no manager absence in the original runtime. Late loader phases consume these in-mission updates; that is not gameplay readiness.",
             ..Self::default()
         }
     }
@@ -144,6 +151,9 @@ impl Evidence {
         }
         if receipt.movement.is_some() {
             self.movement = receipt.movement.clone();
+        }
+        if receipt.player.is_some() {
+            self.player = receipt.player;
         }
         match &receipt.iteration {
             Iteration::NotDue { resynced } => {

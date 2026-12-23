@@ -8,6 +8,7 @@ pub mod controls;
 pub mod dispatch;
 pub mod frame;
 pub mod layers;
+pub mod live;
 pub mod mode;
 pub mod nodes;
 pub mod root_motion;
