@@ -160,8 +160,9 @@ block play:
 1. The capsule/triangle kernel `802d90c0` is reconstructed. Bind the static-mesh
    capsule gather `802ccdd0` so level geometry reaches it; the kind-2 kernel
    `802db040` and transforms follow.
-2. The fractional frame decoder `8029ca30` is reconstructed. Bind the blend
-   coordinate and mode hash (`player+0x710`) so root motion gives walk speed.
+2. The fractional frame decoder and the walk-speed binding are reconstructed.
+   Supply their live owners: the `8010c290` speed factors, action history at
+   `player+0x710`, animator slot heads and the player tick.
 3. The trigger runtime, handlers and scripts are connected, including `Range27`,
    the Actor12 tail and the checkpoint message. Pickup spawn and take
    (`800c7d20`, `800c8270`) and the other host operations are still needed.
