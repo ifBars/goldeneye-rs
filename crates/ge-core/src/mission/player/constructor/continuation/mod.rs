@@ -80,6 +80,8 @@ pub enum Stage {
     HelperReturn,
     PoseInput,
     AwaitingPose,
+    /// The helper return of a call outside the constructor.
+    Returned,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dependency {
@@ -136,6 +138,7 @@ pub struct Pending {
     override_removals: [Option<OverrideRemoval>; 2],
     helper_return: Option<u32>,
     pose_input_raw: Option<u8>,
+    helper_only: bool,
 }
 
 impl Pending {
@@ -167,7 +170,23 @@ impl Pending {
             override_removals: [None; 2],
             helper_return: None,
             pose_input_raw: None,
+            helper_only: false,
         }
+    }
+    /// 8015df90 then 801536c0(player, script, 0, 1) as the post-publication
+    /// virtual calls them: the same cursor, ending at the helper return.
+    pub fn reselect_script(base: &base_handler::Owner) -> Result<Self> {
+        ensure!(
+            base.stage() == base_handler::Stage::VirtualBasicComplete,
+            "script reselection precedes basic return"
+        );
+        let mut pending = Self::new(CallbackEntry {
+            player: base.player(),
+            saved_state_704: 0,
+        });
+        pending.stage = Stage::SelectScript;
+        pending.helper_only = true;
+        Ok(pending)
     }
     fn wait(&mut self, dependency: Dependency) {
         self.dependency = Some(dependency);
@@ -369,7 +388,11 @@ impl Pending {
                 }
                 Stage::HelperReturn => {
                     self.helper_return = Some(1);
-                    self.stage = Stage::PoseInput;
+                    self.stage = if self.helper_only {
+                        Stage::Returned
+                    } else {
+                        Stage::PoseInput
+                    };
                 }
                 Stage::PoseInput => {
                     self.pose_input_raw = Some(
@@ -381,7 +404,7 @@ impl Pending {
                     self.wait(Dependency::Pose);
                     return Ok(());
                 }
-                Stage::AwaitingPose => return Ok(()),
+                Stage::AwaitingPose | Stage::Returned => return Ok(()),
             }
         }
     }

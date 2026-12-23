@@ -416,7 +416,7 @@ pose-input read. The pose and outer component helpers now return, and the
 initializer builds the separate shared transform caches before waiting for
 animation preload. Preload now completes on the native path: 168 calls, 34
 temporary animators (two of them sampling real frames), the real flag clear and
-helper return. After that return, the initializer suffix runs in source order. It clears the selected cache's validity bytes and evaluates its lazy predicate (the Tutorial reads two fields), then stores the 1.0 scalar. It binds the base's game-settings slot through a typed owner whose provenance is host-reconstructed, not the original boot state. It resets all 64 state-cache rows (56,064 known bytes), writes the base word, sets physics flag 0x8000, and stores three default vectors and four markers. It then performs the 14 releases against the static geo-file manager. Each attempt's level bind clears that manager's file nodes (host-reconstructed provenance); the attempt's reached post-trigger and third-person visual GetFile registrations follow. The player file has no node, so every release takes the source's file-not-loaded diagnostic return. The five selections then draw full words from the shared source RNG, store each key before its association, and append five section records to the manager's association list, which a level bind does not clear. The item's final bytes are written and the initializer returns 1. A release that finds a registered node stays pending. Loader stages this host does not reproduce are not in that registration census. The constructor's final tail then copies the selected StartPoint position and rotation into the item as paired stores, clearing +8e after each, and stores the high half of the world-zone word queried at that new position. The last recorded run stopped at the incoming user string. The host now supplies that input for a fresh campaign profile, but a new image-backed run has not verified the constructor return, player publication or phase 21. See
+helper return. After that return, the initializer suffix runs in source order. It clears the selected cache's validity bytes and evaluates its lazy predicate (the Tutorial reads two fields), then stores the 1.0 scalar. It binds the base's game-settings slot through a typed owner whose provenance is host-reconstructed, not the original boot state. It resets all 64 state-cache rows (56,064 known bytes), writes the base word, sets physics flag 0x8000, and stores three default vectors and four markers. It then performs the 14 releases against the static geo-file manager. Each attempt's level bind clears that manager's file nodes (host-reconstructed provenance); the attempt's reached post-trigger and third-person visual GetFile registrations follow. The player file has no node, so every release takes the source's file-not-loaded diagnostic return. The five selections then draw full words from the shared source RNG, store each key before its association, and append five section records to the manager's association list, which a level bind does not clear. The item's final bytes are written and the initializer returns 1. A release that finds a registered node stays pending. Loader stages this host does not reproduce are not in that registration census. The constructor's final tail then copies the selected StartPoint position and rotation into the item as paired stores, clearing +8e after each, and stores the high half of the world-zone word queried at that new position. The host supplies the incoming user string for a fresh campaign profile. See
 [animation preload](animation-preload.md), [player pose setup](player-pose-setup.md),
 [constructor continuation](constructor-continuation.md),
 [the repeated action](repeated-player-action.md),
@@ -499,13 +499,27 @@ Player virtual `+134` (`8010d4f0`) then runs on the default `+e59 == 0` branch:
 4. The closing stores match the constructor callback's: `+e60`, `+704`, the
    physics motion clear, `+708` and `+220 |= 1`.
 
-New Game reaches that return and stops at
-`player_reset_script_selection_801536c0` (`8015df90` / `801536c0`).
+The virtual ends with `8015df90`, which picks script `04001dac` for this
+weapon row, and `801536c0`. For the default weapon that is the same cleanup
+path the constructor already takes, with every link NULL, so the constructor's
+cursor runs it up to the helper return.
 
-The caller sets the user's created byte only when the virtual returns. That
-store is implemented and tested with a synthetic virtual; New Game does not
-reach it, so the byte stays 0 and phase 21 remains gated. A hidden, muted New
-Game run on the supported image reached this boundary.
+The creation operation then returns and the caller sets the user's created
+byte. The session reports `awaiting_camera` with `player_created` true.
+
+## Loader phase 21
+
+The `Phase21` cursor runs once against the retained owners. The gate word is
+the current level word, which `8000c10c` copies at level load. The completion
+poll finds the registered, linked type-4 object, the user binding stores the
+published player, and `user+34` takes the player's own item. It stops at
+`phase21_user_snapshot_801c82f0`. The five user snapshot refresh helpers
+(`801c82f0`, `801cd900`, `801cdaa0`, `801cdc30`, `801cde70`) are not
+reconstructed, so the tuning link, StartPoint attach, camera creation and view
+tail do not run.
+
+A hidden, muted New Game run on the supported image reached this boundary, and
+the local xtask Tutorial gate accepted a capture of it.
 
 The controller arena retains actual player, item and physics objects, their
 registry rows and actor memberships across cancellation. Worker teardown leaves

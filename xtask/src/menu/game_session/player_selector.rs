@@ -32,7 +32,7 @@ pub(super) fn dependency(stage: &Value) -> Option<&'static str> {
 /// Root stage once the initializer suffix exists; the final tail supersedes it.
 pub(super) fn tail_root(c: &Value) -> &'static str {
     if super::player_publication::active(c) {
-        super::player_publication::STAGE
+        super::player_publication::stage(c)
     } else if c["final_tail"].is_null() {
         "player_initializer_tail_pending"
     } else {
@@ -64,7 +64,8 @@ pub(super) fn root_rank(stage: &Value) -> Option<u8> {
         "player_animation_preload_pending"
         | "player_initializer_tail_pending"
         | "player_final_tail_pending"
-        | "player_creation_publication_pending" => Some(7),
+        | "player_creation_publication_pending"
+        | "player_phase21_pending" => Some(7),
         "player_preload_temporary_pending" => Some(8),
         _ => None,
     }

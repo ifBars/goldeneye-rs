@@ -365,6 +365,7 @@ impl OwnedWorld {
                         &actors.world,
                         hook,
                     )?;
+                    player.advance_phase21(session)?;
                     let evidence = player.evidence(
                         &actors.world,
                         &actors.registry,

@@ -59,6 +59,14 @@ pub fn layers(assets: &Assets, snapshot: &Snapshot) -> Vec<Layer> {
             ],
             "Return to the menu to continue exploring.",
         ),
+        SessionStage::AwaitingCamera => (
+            "Player created",
+            &[
+                "Camera setup is incomplete.",
+                "Gameplay is not available yet.",
+            ],
+            "Return to the menu to continue exploring.",
+        ),
         SessionStage::Failed => (
             "Could not start the mission",
             &["Please return to the menu", "and try again."],

@@ -193,6 +193,7 @@ fn receipt(tail: &Pending, state_sha256: String) -> ConstructorTail {
         Stage::HelperReturn => "helper_return",
         Stage::PoseInput => "pose_input",
         Stage::AwaitingPose => "awaiting_pose",
+        Stage::Returned => "returned",
     };
     ConstructorTail {
         stage,

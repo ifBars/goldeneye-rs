@@ -1063,6 +1063,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
             "publication_user_player_stored",
             "publication_link_notice_delivered",
             "publication_reset",
+            "phase21",
             "scope",
         ],
     )?;
@@ -1197,11 +1198,17 @@ fn validate_player_initialization(player: &Value, world: &Value, snapshot: &Valu
     }
     let virtual_reached = validate_player_virtual_owners(player)?;
     validate_player_components(&player["component_initialization"], virtual_reached)?;
+    let created = player_publication::created(&player["component_initialization"]);
     ensure!(
         player["origin"] == "fresh_constructor_snapshot"
             && player["lifetime"] == "controller_arena"
             && (if virtual_reached {
-                player["stage"] == "player_components_pending"
+                player["stage"]
+                    == if created {
+                        "player_created"
+                    } else {
+                        "player_components_pending"
+                    }
                     && player["pending_dependency"]
                         == player["component_initialization"]["pending_dependency"]
             } else {
@@ -1209,11 +1216,11 @@ fn validate_player_initialization(player: &Value, world: &Value, snapshot: &Valu
                     && player["pending_dependency"] == "constructor_source_flag"
             })
             && player["physics_bound"] == virtual_reached
+            && player["operation_complete"] == created
+            && player["player_created"] == created
             && [
-                "operation_complete",
                 "handler_kind_bound",
                 "completion_published",
-                "player_created",
                 "camera_ready",
                 "original_history_verified",
                 "native_timing_verified"
@@ -1236,7 +1243,7 @@ fn validate_player_initialization(player: &Value, world: &Value, snapshot: &Valu
             && world["loader"]["operation_complete"] == true
             && world["catalog_complete"] == true
             && snapshot["world_registered"] == true
-            && snapshot["player_created"] == false
+            && snapshot["player_created"] == created
             && snapshot["camera_ready"] == false
             && count(player, "creation_dispatches")? == count(snapshot, "local_users")?
             && count(player, "base_reset_calls")? == 2 * count(player, "creation_dispatches")?
@@ -2497,11 +2504,13 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
                 "New Game retained resource count {field} absent"
             );
         }
+        let created = player_publication::created(
+            &snapshot["world_initialization"]["player_initialization"]["component_initialization"],
+        );
         ensure!(
             count(snapshot, "map_instances")? <= count(snapshot, "resources_retained")?
-                && ["player_created", "camera_ready"]
-                    .iter()
-                    .all(|field| snapshot[*field] == false),
+                && snapshot["player_created"] == created
+                && snapshot["camera_ready"] == false,
             "New Game retained CPU resources falsely promote live world/player/camera readiness"
         );
         validate_world(snapshot)?;
@@ -2511,7 +2520,12 @@ fn validate(probe: &Value, check: Check) -> Result<()> {
             .is_some_and(|loader| loader["operation_complete"] == true);
         ensure!(
             if complete_loader {
-                snapshot["stage"] == "awaiting_player"
+                snapshot["stage"]
+                    == if created {
+                        "awaiting_camera"
+                    } else {
+                        "awaiting_player"
+                    }
                     && snapshot["world_registered"] == true
                     && snapshot["manager_ready_flags_raw"] == 0x108
                     && snapshot["user_ready_flags_raw"] == 0x108
@@ -3885,6 +3899,7 @@ mod tests {
             "first_person":player_first_person::tests::fixture(),
             "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,"initializer_tail":null,"final_tail":null,
             "publication_reset":null,
+            "phase21":null,
             "scope":"Authored TP control capture; TP mode selector remains pending"});
         let component = &mut world["player_initialization"]["component_initialization"];
         for field in &player_publication::FIELDS[..2] {

@@ -9,6 +9,7 @@ mod final_tail;
 mod initializer;
 mod initializer_tail;
 mod loadout;
+mod phase21;
 mod pose;
 mod preload;
 mod providers;
@@ -65,6 +66,7 @@ pub(super) struct Owned {
     final_tail: Option<ge_core::mission::player::constructor::final_tail::Pending>,
     publication: Option<publication::FreshPrefix>,
     publication_reset: publication_reset::Retained,
+    phase21: Option<phase21::Retained>,
     final_name: Option<ge_core::mission::player::constructor::final_tail::name::Application>,
     operations: usize,
     catalog_entries: usize,
@@ -185,6 +187,7 @@ impl Owned {
             final_tail: None,
             publication: None,
             publication_reset: publication_reset::Retained::default(),
+            phase21: None,
             final_name: None,
             operations,
             catalog_entries,
@@ -238,7 +241,9 @@ impl Owned {
 
     pub fn dependency(&self) -> ge_core::mission::session::player_load::PlayerDependency {
         use ge_core::mission::session::player_load::PlayerDependency;
-        if self.publication.is_some() {
+        if self.created() {
+            PlayerDependency::PostPublicationInitialization
+        } else if self.publication.is_some() {
             PlayerDependency::CompletionRegistry
         } else if self.flag.is_none() {
             PlayerDependency::SourceUserFlag

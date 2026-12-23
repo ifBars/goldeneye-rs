@@ -1,7 +1,7 @@
 //! Player virtual +13c on the retained owners: the same inventory, reset view,
 //! completion object and FP/TP animators the constructor used. It stops at the
 //! first action replay, which has no provider yet.
-use super::{Owned as Player, actions, loadout, world_hooks};
+use super::{Owned as Player, actions, constructor_tail, loadout, world_hooks};
 use crate::game::world::post_trigger_resources::FileBinding;
 use crate::mission::MissionContext;
 use anyhow::{Context, Result, ensure};
@@ -11,8 +11,8 @@ use ge_core::mission::{
         actions::Pending as Action,
         base_handler,
         components::{Identity, Preparation, SlotFlush},
-        constructor::PendingReset,
-        inventory::{Inventory, PoseInputs},
+        constructor::{PendingPrelude, PendingReset, continuation},
+        inventory::PoseInputs,
         item::Item,
         physics,
         publication_reset::{Component, Pending, Step, Target},
@@ -36,11 +36,13 @@ pub(super) struct Retained {
     /// The 8010d450 invocation, retained with its reached prefix.
     pub replay: Option<actions::repeat::Owned>,
     pub mode: mode_virtual::Retained,
+    /// The 8015df90/801536c0 cursor.
+    pub script: Option<continuation::Pending>,
 }
 
 pub(super) struct Virtual<'a> {
     pub retained: &'a mut Retained,
-    pub inventory: &'a mut Inventory,
+    pub prelude: &'a mut PendingPrelude,
     pub reset: &'a mut PendingReset,
     pub components: &'a mut Preparation,
     pub loadout: &'a loadout::Sources,
@@ -63,7 +65,7 @@ pub(super) fn virtual_13c<'a>(
     Ok((
         Virtual {
             retained: &mut player.publication_reset,
-            inventory: player.prelude.inventory_mut(),
+            prelude: &mut player.prelude,
             reset: &mut player.reset,
             components: &mut player.components.preparation,
             loadout: &player.loadout,
@@ -101,17 +103,19 @@ impl PlayerVirtual for Virtual<'_> {
             third_person,
             replay,
             mode,
+            script,
         } = self.retained;
         let result = cursor.advance(&mut Owners {
             first_person,
             third_person,
-            inventory: self.inventory,
+            prelude: self.prelude,
             reset: self.reset,
             components: self.components,
             loadout: self.loadout,
             item: self.item,
             replay,
             mode,
+            script,
             physics: self.physics.as_deref_mut(),
             first_person_source: self.first_person_source,
             third_person_source: self.third_person_source,
@@ -128,7 +132,7 @@ impl PlayerVirtual for Virtual<'_> {
 struct Owners<'a> {
     first_person: &'a mut SlotFlush,
     third_person: &'a mut SlotFlush,
-    inventory: &'a mut Inventory,
+    prelude: &'a mut PendingPrelude,
     reset: &'a mut PendingReset,
     components: &'a mut Preparation,
     loadout: &'a loadout::Sources,
@@ -137,6 +141,7 @@ struct Owners<'a> {
     first_person_source: &'a FileBinding,
     third_person_source: &'a FileBinding,
     mode: &'a mut mode_virtual::Retained,
+    script: &'a mut Option<continuation::Pending>,
     physics: Option<&'a mut physics::Owner>,
     context: &'a MissionContext,
     hook: &'a world_hooks::Attempt,
@@ -192,7 +197,7 @@ impl Owners<'_> {
             third_person: self.third_person_source,
             base: self.base,
             reset: self.reset,
-            inventory: self.inventory,
+            inventory: self.prelude.inventory(),
             loadout: self.loadout,
             item: self.item,
             hook: self.hook,
@@ -205,7 +210,7 @@ impl Target for Owners<'_> {
         self.hook.player_multiplayer_byte()
     }
     fn clear_inventory(&mut self) -> Result<()> {
-        self.inventory.reset();
+        self.prelude.inventory_mut().reset();
         Ok(())
     }
     fn level_code(&mut self) -> Result<u32> {
@@ -220,12 +225,14 @@ impl Target for Owners<'_> {
         if !self.loadout.grants_single_weapon(key)? {
             return Ok(Step::Pending("player_reset_weapon_forms_8014b9f0"));
         }
-        self.inventory
+        self.prelude
+            .inventory_mut()
             .grant_single_weapon(key, loadout::INVENTORY_BUDGET)?;
         Ok(Step::Done(()))
     }
     fn grant_gadget(&mut self, key: u32) -> Result<()> {
-        self.inventory
+        self.prelude
+            .inventory_mut()
             .store_item(key, 1, 1, 0, 0xff, loadout::INVENTORY_BUDGET)?;
         Ok(())
     }
@@ -248,8 +255,9 @@ impl Target for Owners<'_> {
             flag_95c_raw: self.byte(0x95c, "reset modifier flag is unknown")?,
             multiplayer_raw: self.hook.player_multiplayer_byte()?,
         };
-        self.loadout.reselect_inventory(self.inventory, inputs)?;
-        self.reset.record_reselection(self.inventory)
+        self.loadout
+            .reselect_inventory(self.prelude.inventory_mut(), inputs)?;
+        self.reset.record_reselection(self.prelude.inventory())
     }
     fn flush_component(&mut self, component: Component) -> Result<Step<()>> {
         let Some(receiver) = self.component(component)? else {
@@ -285,6 +293,23 @@ impl Target for Owners<'_> {
         mode_virtual::run(self)
     }
     fn select_script(&mut self) -> Result<Step<()>> {
-        Ok(Step::Pending("player_reset_script_selection_801536c0"))
+        if self.script.is_none() {
+            *self.script = Some(continuation::Pending::reselect_script(self.base)?);
+        }
+        let script = self.script.as_mut().context("script cursor is absent")?;
+        script.advance(
+            self.base,
+            self.reset,
+            self.prelude,
+            &mut constructor_tail::Metadata {
+                sources: self.loadout,
+                inventory: self.prelude.inventory(),
+            },
+        )?;
+        Ok(if script.stage() == continuation::Stage::Returned {
+            Step::Done(())
+        } else {
+            Step::Pending("player_reset_script_selection_801536c0")
+        })
     }
 }

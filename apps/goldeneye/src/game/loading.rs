@@ -75,7 +75,11 @@ impl Retained for LoadedMission {
 pub(super) enum Event {
     Loading(Snapshot),
     Loaded(Counts),
-    Ready { manager_flags: u32, user_flags: u32 },
+    Ready {
+        manager_flags: u32,
+        user_flags: u32,
+        player_created: bool,
+    },
     Failed(FailureCategory),
 }
 
@@ -232,6 +236,7 @@ where
                     .send(Event::Ready {
                         manager_flags: managers.readiness_flags_raw,
                         user_flags: managers.user.flags_raw,
+                        player_created: managers.user.created_byte_raw != 0,
                     })
                     .is_err()
                 {

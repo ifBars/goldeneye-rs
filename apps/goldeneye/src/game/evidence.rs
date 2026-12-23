@@ -8,6 +8,8 @@ pub enum SessionStage {
     Loading,
     AwaitingWorld,
     AwaitingPlayer,
+    /// The player is created; loader phase 21 has not bound its camera.
+    AwaitingCamera,
     Failed,
 }
 

@@ -239,7 +239,9 @@ pub(super) fn build(
     let mut result = Evidence {
         origin: "fresh_constructor_snapshot",
         lifetime: "controller_arena",
-        stage: if virtual_reached {
+        stage: if owned.created() {
+            "player_created"
+        } else if virtual_reached {
             "player_components_pending"
         } else {
             "player_reset_complete"
@@ -252,7 +254,7 @@ pub(super) fn build(
         } else {
             "constructor_source_flag"
         },
-        operation_complete: false,
+        operation_complete: owned.created(),
         attempt_bound: true,
         catalog_bound: true,
         operation_entries: owned.operations,
@@ -311,7 +313,7 @@ pub(super) fn build(
             .as_ref()
             .is_some_and(|state| state.physics_backlink_bound),
         completion_published: false,
-        player_created: false,
+        player_created: owned.created(),
         camera_ready: false,
         original_history_verified: false,
         native_timing_verified: false,

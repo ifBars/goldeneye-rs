@@ -21,6 +21,7 @@ mod fp_dispatch;
 mod initializer_prefix;
 mod initializer_tail;
 mod mask;
+mod phase21;
 mod pose_setup;
 mod postbind;
 mod preload;
@@ -129,6 +130,7 @@ pub struct ComponentInitialization {
     /// Always false: the link's replication notice has no transport here.
     pub publication_link_notice_delivered: bool,
     pub publication_reset: Option<publication_reset::PublicationReset>,
+    pub phase21: Option<phase21::PhaseTwentyOne>,
     pub scope: &'static str,
 }
 pub(super) fn build(
@@ -211,7 +213,10 @@ pub(super) fn build(
         None
     };
     let final_tail = final_tail::build(player, world)?;
-    let (stage, pending_dependency) = if let Some(publication) = &player.publication {
+    let phase21 = phase21::build(player);
+    let (stage, pending_dependency) = if let Some(phase) = &phase21 {
+        ("player_phase21_pending", phase.pending_dependency)
+    } else if let Some(publication) = &player.publication {
         (
             "player_creation_publication_pending",
             publication.cursor().dependency(),
@@ -327,6 +332,7 @@ pub(super) fn build(
             .is_some_and(|prefix| prefix.cursor().canonical_user_found() == Some(true)),
         publication_link_notice_delivered: false,
         publication_reset: publication_reset::build(player),
+        phase21,
         scope: "TP selection and command effects use the same resident component base. Returned class-four factories copy the old head position, insert typed list members and apply scalar/post-word writes in source order. Only returned bodies are acknowledged before selector continuation. The setter preserves its actual tracked/untracked history gates. TP dispatch applies reached blend-coordinate writes and re-enters existing scripts with initflag1, retaining their file/cache/clip owners and separate update traces. Other factory classes, wrapper allocation and cleanup remain explicit dependencies when reached. The first action receipt stays immutable while the repeated action records its own setters, captured seek, override stores and second suffix. Callback return comes only from its separate tail receipt. Constructor continuation, pose postprocessing, scheduling, completed player and camera remain incomplete.",
     }))
 }

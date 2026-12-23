@@ -166,6 +166,7 @@ impl Controller {
                 Ok(loading::Event::Ready {
                     manager_flags,
                     user_flags,
+                    player_created,
                 }) => {
                     if let Some(snapshot) = self
                         .snapshot
@@ -176,7 +177,12 @@ impl Controller {
                             manager_flags & 0x100 != 0 && user_flags & 0x100 != 0,
                             "world readiness did not reach the admitted user"
                         );
-                        snapshot.stage = SessionStage::AwaitingPlayer;
+                        snapshot.stage = if player_created {
+                            SessionStage::AwaitingCamera
+                        } else {
+                            SessionStage::AwaitingPlayer
+                        };
+                        snapshot.player_created = player_created;
                         snapshot.world_registered = true;
                         snapshot.manager_ready_flags_raw = manager_flags;
                         snapshot.user_ready_flags_raw = user_flags;

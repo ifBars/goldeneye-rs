@@ -51,8 +51,8 @@ fn fixture() -> Value {
             "refresh_ordinal":ordinal,"allocation_ordinal":ordinal});
     }
     c["preload"] = super::super::player_preload::tests::native_returned_preload(&c);
-    c["stage"] = json!("player_creation_publication_pending");
-    c["pending_dependency"] = json!("player_reset_script_selection_801536c0");
+    c["stage"] = json!("player_phase21_pending");
+    c["pending_dependency"] = json!("phase21_user_snapshot_801c82f0");
     c["publication_member_slot"] = json!(0);
     c["publication_completion_kind"] = json!(4);
     for k in [
@@ -64,6 +64,8 @@ fn fixture() -> Value {
     }
     c["publication_link_notice_delivered"] = json!(false);
     c["publication_reset"] = super::super::player_publication::tests::reset();
+    c["phase21"] = json!({"stage":"user","user_player_bound":true,"user_item_linked":true,
+        "pending_dependency":"phase21_user_snapshot_801c82f0"});
     c["final_tail"] = super::super::player_final_tail::tests::fixture();
     c["initializer_tail"] = super::super::player_initializer_tail::tests::fixture();
     // The suffix's own validity clear and Array64 reset on preload-owned storage.
@@ -73,7 +75,7 @@ fn fixture() -> Value {
     }
     c["attachment"] = super::super::player_attachment::tests::fixture();
     c["attachment"]["registry_identities"] = json!(36);
-    json!({"pending_dependency":"player_reset_script_selection_801536c0","component_initialization":c})
+    json!({"pending_dependency":"phase21_user_snapshot_801c82f0","component_initialization":c})
 }
 #[test]
 fn observed_tutorial_exhausts_registry_samples_resident_temporaries_and_clears_flag() {

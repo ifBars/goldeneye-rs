@@ -260,3 +260,15 @@ fn unknown_pose_input_does_not_erase_the_real_helper_return() {
     assert_eq!(p.pose_input_signed(), Some(-128));
     assert_eq!(s.calls, calls);
 }
+
+#[test]
+fn reselection_outside_the_constructor_stops_at_the_helper_return() {
+    let (_, mut base, mut reset, prelude, mut s) = fixture();
+    let mut p = Pending::reselect_script(&base).unwrap();
+    p.advance(&mut base, &mut reset, &prelude, &mut s).unwrap();
+    assert_eq!(p.stage(), Stage::Returned);
+    assert_eq!(p.helper_return(), Some(1));
+    assert_eq!(p.script_reference(), Some(0x0400_1dac));
+    assert_eq!(p.pose_input_raw(), None);
+    assert!(!p.state_restored());
+}

@@ -9,9 +9,9 @@ use ge_core::mission::player::{
     world::World,
 };
 
-struct Metadata<'a> {
-    sources: &'a loadout::Sources,
-    inventory: &'a Inventory,
+pub(super) struct Metadata<'a> {
+    pub sources: &'a loadout::Sources,
+    pub inventory: &'a Inventory,
 }
 impl MetadataSource for Metadata<'_> {
     fn word(&mut self, slot: u8, field: MetadataField) -> Result<u32> {

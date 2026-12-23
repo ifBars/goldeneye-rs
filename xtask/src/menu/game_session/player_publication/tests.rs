@@ -2,14 +2,17 @@ use super::*;
 use serde_json::json;
 
 pub(in super::super) fn reset() -> Value {
-    json!({"stage":"select_script","replayed_actions":[0x0900_0765,0x0900_071f,0x0900_0765],"level_code":0x4540_0015,"inventory_records":2,
+    json!({"stage":"returned","replayed_actions":[0x0900_0765,0x0900_071f,0x0900_0765],"level_code":0x4540_0015,"inventory_records":2,
         "current_slot":0,"metadata_slot":23,"first_person_scripts":1,
         "first_person_controls":1,"third_person_scripts":1,"third_person_controls":1,
         "completion_dirty_mask":0x21e1})
 }
 
 fn published() -> Value {
-    json!({"final_tail":{"stage":"returned"},"stage":STAGE,"pending_dependency":RESET_STOP,
+    json!({"final_tail":{"stage":"returned"},"stage":CREATED_STAGE,
+        "pending_dependency":PHASE21_STOP,
+        "phase21":{"stage":"user","user_player_bound":true,"user_item_linked":true,
+            "pending_dependency":PHASE21_STOP},
         "publication_reset":reset(),
         "publication_member_slot":0,"publication_completion_kind":4,
         "publication_completion_registered":true,"publication_user_linked":true,
@@ -23,7 +26,7 @@ fn published_and_unreached_states_pass() {
     validate(&json!({"final_tail":null,"publication_member_slot":null,
         "publication_completion_kind":null,"publication_completion_registered":false,
         "publication_user_linked":false,"publication_user_player_stored":false,
-        "publication_link_notice_delivered":false,"publication_reset":null}))
+        "publication_link_notice_delivered":false,"publication_reset":null,"phase21":null}))
     .unwrap();
 }
 
@@ -31,6 +34,7 @@ fn published_and_unreached_states_pass() {
 fn skipped_or_early_effects_fail() {
     for (field, value) in [
         ("publication_user_linked", json!(false)),
+        ("phase21", json!(null)),
         ("publication_user_player_stored", json!(false)),
         ("publication_link_notice_delivered", json!(true)),
         ("publication_member_slot", json!(8)),
@@ -50,7 +54,7 @@ fn skipped_or_early_effects_fail() {
 #[test]
 fn partial_reset_effects_fail() {
     for (field, value) in [
-        ("stage", json!("returned")),
+        ("stage", json!("select_script")),
         ("replayed_actions", json!([0x0900_0765])),
         ("level_code", json!(0x4540_0007)),
         ("inventory_records", json!(1)),
