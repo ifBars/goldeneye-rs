@@ -58,6 +58,152 @@ fn sample(bytes: &[u8], frame: u32) -> DecodedFrame {
 }
 
 #[test]
+fn direct_fractional_decode_crosses_a_segment_boundary_once_and_interpolates_outputs() {
+    let bytes = payload(vec![
+        vec![
+            Segment {
+                delta: 0,
+                mask: 1,
+                coefficients: vec![0.0],
+            },
+            Segment {
+                delta: 3,
+                mask: 1,
+                coefficients: vec![4.0],
+            },
+        ],
+        constant(1.0),
+        constant(0.0),
+        constant(0.0),
+        constant(0.0),
+        constant(0.0),
+    ]);
+    let decoded = decode_fractional(
+        &bytes,
+        Layout {
+            translation_mask: [1, 0, 0, 0],
+            ..layout()
+        },
+        0.5f32.to_bits(),
+        [1, 0, 0, 0],
+        budget(),
+    )
+    .unwrap();
+    assert_eq!(decoded.position_bits, 0.5f32.to_bits());
+    assert_eq!(
+        decoded.translations,
+        vec![Translation {
+            bone_index: 0,
+            translation_bits: [
+                2.0f32.to_bits(),
+                1.0f32.to_bits(),
+                0.0f32.to_bits(),
+                1.0f32.to_bits(),
+            ],
+        }]
+    );
+    assert_eq!(
+        decoded.rotations[0].quaternion_bits,
+        [0.0f32, 0.0, 0.0, 1.0].map(f32::to_bits)
+    );
+    assert_eq!(decoded.valid_mask, [1, 0, 0, 0]);
+    assert_eq!(
+        decoded.work,
+        Work {
+            scalar_records: 6,
+            keys: 7,
+            coefficients: 12,
+        }
+    );
+}
+
+#[test]
+fn direct_fractional_reconstructs_endpoint_quaternions_before_interpolation() {
+    let bytes = payload(rotation_streams(vec![Segment {
+        delta: 3,
+        mask: 0b11,
+        coefficients: vec![0.0, 2.0],
+    }]));
+    let decoded =
+        decode_fractional(&bytes, layout(), 0.5f32.to_bits(), [1, 0, 0, 0], budget()).unwrap();
+    let q = decoded.rotations[0].quaternion_bits.map(f32::from_bits);
+    // Frame 0 is identity and frame 1 is a 60-degree X rotation. Halfway is
+    // therefore 30 degrees; evaluating the packed X polynomial at 0.5 would
+    // instead produce X=0.25 and is not the source decoder.
+    assert!((q[0] - 0.258_819_04).abs() < 0.000_01);
+    assert_eq!(q[1], 0.0);
+    assert_eq!(q[2], 0.0);
+    assert!((q[3] - 0.965_925_8).abs() < 0.000_01);
+}
+
+#[test]
+fn direct_fractional_unrequested_streams_advance_without_reading_keys_or_coefficients() {
+    let bytes = payload(vec![
+        constant(0.0),
+        constant(1.0),
+        constant(0.0),
+        constant(0.0),
+        constant(0.0),
+        constant(0.0),
+    ]);
+    let decoded = decode_fractional(
+        &bytes,
+        Layout {
+            translation_mask: [1, 0, 0, 0],
+            ..layout()
+        },
+        0.5f32.to_bits(),
+        [0; 4],
+        Budget {
+            keys: 0,
+            coefficients: 0,
+            ..budget()
+        },
+    )
+    .unwrap();
+    assert!(decoded.rotations.is_empty() && decoded.translations.is_empty());
+    assert_eq!(
+        decoded.work,
+        Work {
+            scalar_records: 6,
+            keys: 0,
+            coefficients: 0,
+        }
+    );
+}
+
+#[test]
+fn direct_fractional_requires_the_reached_second_endpoint_segment() {
+    let bytes = payload(vec![
+        vec![Segment {
+            delta: 0,
+            mask: 1,
+            coefficients: vec![0.0],
+        }],
+        constant(1.0),
+        constant(0.0),
+        constant(0.0),
+        constant(0.0),
+        constant(0.0),
+    ]);
+    assert!(
+        decode_fractional(
+            &bytes,
+            Layout {
+                translation_mask: [1, 0, 0, 0],
+                ..layout()
+            },
+            0.5f32.to_bits(),
+            [1, 0, 0, 0],
+            budget(),
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("selected segment key is absent")
+    );
+}
+
+#[test]
 fn sparse_polynomial_coefficients_follow_degree_order_and_divide_frame_by_n() {
     // x = .125 + .5*t^2; frame2/N4 gives .25. N-1 would give a different result.
     let bytes = payload(rotation_streams(vec![Segment {

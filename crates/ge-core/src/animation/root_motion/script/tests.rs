@@ -146,18 +146,20 @@ fn integer_step_samples_current_and_next_frames_with_bias() {
 }
 
 #[test]
-fn half_frame_step_lerps_cached_pair_or_pauses_at_direct_decoder() {
+fn half_frame_step_lerps_cached_pair_or_uses_direct_decoder() {
     let payload = walk_payload();
     let clips = [clip(body(&payload, KEEP))];
     let n = node(&clips, 0, 0.25);
     let req = request(3, &[2, 3], 1.0);
-    let (r, out, _) = run(&n, &req, globals(Some(1.0)), Read::Known(true));
+    let (r, out, cached) = run(&n, &req, globals(Some(1.0)), Read::Known(true));
     assert_eq!(r, Ok(SAMPLED));
     assert_eq!(t(&out[1]), [3.0, 1.0, 0.5, 0.0]);
-    let (r, out, _) = run(&n, &req, globals(Some(1.0)), Read::Known(false));
-    assert_eq!(r, Err(Boundary::DirectFractional));
-    // Records stay the source's initial identity when the sample pauses.
-    assert_eq!(out[0], RootSample::IDENTITY);
+    assert_eq!(cached.decodes, 3);
+    let (r, out, direct) = run(&n, &req, globals(Some(1.0)), Read::Known(false));
+    assert_eq!(r, Ok(SAMPLED));
+    assert_eq!(t(&out[1]), [3.0, 1.0, 0.5, 0.0]);
+    // Current is an integer decode; next is one direct fractional decode.
+    assert_eq!(direct.decodes, 2);
     let (r, _, _) = run(&n, &req, globals(Some(1.0)), Read::Unknown);
     assert_eq!(r, Err(Boundary::ChunkState));
 }

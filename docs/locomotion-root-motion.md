@@ -84,9 +84,11 @@ pauses. Every requested record starts as the identity, before any gate.
 - Frames up to the last frame use `802e1260`. Integer frames use `802e0fd0`,
   which is `frame::decode` restricted to bone 0, plus the root bias. A body
   +0x38 bit 0 makes frame zero use stored component 0. Fractional frames lerp
-  frames i and i+1 when the host reports the cached chunk pair. Otherwise they
-  pause at `DirectFractional`, because `8029ca30` is a separate codec that is
-  not reconstructed.
+  frames i and i+1 when the host reports the cached chunk pair. When the host
+  reports that pair absent, `frame::decode_fractional` reconstructs the separate
+  `8029ca30` path: one ordered scalar-stream traversal evaluates both adjacent
+  frames, translation uses an unfused lerp, both endpoint quaternions are built,
+  and `802aa430` interpolates them before the caller adds root bias.
 - Looping positions in (last, end) lerp the stored end record (`802e0730`)
   toward the last frame by end − position. At or beyond the end, the position
   wraps by `fmod` and gains the delta between the end record and frame 0. The
@@ -100,7 +102,9 @@ pauses. Every requested record starts as the identity, before any gate.
   rotation y and z.
 
 These paths pause explicitly: negative `start + position` (the `80323950`
-path), fractional direct decode, unknown chunk state, an unknown tick scale or
-child format, a root bone without a translation channel, and frame indices
-outside the body. A pause makes `sample_root_motion` return an error and
-records the boundary in `Sampler::pending`. No partial root motion is returned.
+path), unknown chunk state, an unknown tick scale or child format, a root bone
+without a translation channel, and frame indices outside the body. A pause
+makes `sample_root_motion` return an error and records the boundary in
+`Sampler::pending`. No partial root motion is returned. The direct decoder and
+its root-motion use remain pure and unwired; no live walk-speed or reference
+trajectory claim follows from the synthetic fixtures.

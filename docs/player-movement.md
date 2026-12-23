@@ -93,8 +93,10 @@ constants (`806e94f8..806e9508`), not stick values.
 
 ## Open
 
-- The script node's fractional-frame decoder (`8029ca30`) and other paths that
-  [`root_motion::script`](locomotion-root-motion.md) reports as pending.
+- The remaining `root_motion::script` pause paths documented in
+  [locomotion root motion](locomotion-root-motion.md). The fractional-frame
+  decoder (`8029ca30`) is reconstructed in pure code but is not wired into a
+  live player tick.
 - The capsule/triangle kernel and the integrator's frame position (see
   [player contacts](player-contacts.md)).
 - How the move magnitude reaches the locomotion script's blend coordinate

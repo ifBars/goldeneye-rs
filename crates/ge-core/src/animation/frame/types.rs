@@ -62,3 +62,24 @@ impl DecodedFrame {
             .any(|r| r.precision == Precision::HostSqrtUnverified)
     }
 }
+
+/// Raw output of the direct fractional decoder (`8029ca30`). Unlike a cached
+/// pair, this is one source decode at an exact fractional position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedFractionalFrame {
+    pub position_bits: u32,
+    /// Requested bones only, in ascending bone order.
+    pub rotations: Vec<Rotation>,
+    /// Requested sparse translation channels only, in ascending bone order.
+    pub translations: Vec<Translation>,
+    pub valid_mask: [u32; 4],
+    pub work: Work,
+}
+
+impl DecodedFractionalFrame {
+    pub fn has_unverified_sqrt(&self) -> bool {
+        self.rotations
+            .iter()
+            .any(|r| r.precision == Precision::HostSqrtUnverified)
+    }
+}

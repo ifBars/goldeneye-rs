@@ -5,10 +5,10 @@
 //! evidence only; synthetic tests are the only claims. Nothing here is live.
 //!
 //! The integer-frame root is the existing type-102 decoder (`8029bb00`,
-//! [`frame::decode`]) restricted to bone 0, plus the body root bias. The direct
-//! fractional decoder `8029ca30` is a different codec and is NOT reconstructed:
-//! a fractional frame whose chunk pair is not cached pauses at
-//! [`Boundary::DirectFractional`]. Cache state is a host fact, never assumed.
+//! [`frame::decode`]) restricted to bone 0, plus the body root bias. A
+//! fractional frame uses the cached-pair path when the caller proves both
+//! chunks, or the distinct direct decoder [`frame::decode_fractional`] when it
+//! proves they are absent. Unknown cache state remains a pause.
 use super::{NO_SAMPLE, NodeSampler, Request, RootSample};
 use crate::animation::clip;
 use crate::animation::frame;
@@ -61,8 +61,6 @@ pub enum Boundary {
     FrameZeroRotation,
     /// A fractional frame whose cached chunk state is unknown.
     ChunkState,
-    /// `8029ca30` direct fractional decode (not reconstructed).
-    DirectFractional,
     /// A format rotation field selecting an order other than four.
     RotationOrder(u8),
     /// Format bit 0x4000 with a present body component 1 (`802e0820`), or an
@@ -472,8 +470,8 @@ impl<'a> Clip<'a> {
     }
 }
 
-/// `802e1260`: integer frames decode directly; fractional frames lerp the
-/// cached pair or pause at the direct decoder.
+/// `802e1260`: integer frames decode directly; fractional frames use the
+/// cached pair when present or `8029ca30` when absent.
 fn fractional(
     body: &RootBody<'_>,
     position: f32,
@@ -489,7 +487,13 @@ fn fractional(
     }
     match chunks.cached_pair(body.key, whole) {
         Read::Unknown => return Ok(Err(Boundary::ChunkState)),
-        Read::Known(false) => return Ok(Err(Boundary::DirectFractional)),
+        Read::Known(false) => {
+            let mut rec = match decoded_fractional(body, position, budget, trace)? {
+                Ok(r) => r,
+                Err(b) => return Ok(Err(b)),
+            };
+            return Ok(post_process(body, &mut rec, format)?.map(|()| rec));
+        }
         Read::Known(true) => {}
     }
     let a = decoded(body, whole, budget, trace)?;
@@ -503,6 +507,48 @@ fn fractional(
         rotation: interpolate(a.rotation, b.rotation, fraction),
     };
     Ok(post_process(body, &mut rec, format)?.map(|()| rec))
+}
+
+/// Bone 0 of the direct decoder `8029ca30`, followed by the caller's separate
+/// root-bias add. Translation interpolation inside the decoder is deliberately
+/// unfused; this must not be replaced by the cached-pair path above.
+fn decoded_fractional(
+    body: &RootBody<'_>,
+    position: f32,
+    budget: frame::Budget,
+    trace: &mut Trace,
+) -> Result<Reached<RootSample>> {
+    if body.translation_mask[0] & 1 == 0 {
+        return Ok(Err(Boundary::RootTranslation));
+    }
+    let decoded = frame::decode_fractional(
+        body.payload,
+        body.layout(),
+        position.to_bits(),
+        [1, 0, 0, 0],
+        budget,
+    )?;
+    trace.decodes += 1;
+    trace.unverified_rotations += usize::from(decoded.has_unverified_sqrt());
+    let t = decoded
+        .translations
+        .first()
+        .filter(|t| t.bone_index == 0)
+        .context("root translation absent from fractional decode")?
+        .translation_bits
+        .map(f32::from_bits);
+    let q = decoded
+        .rotations
+        .first()
+        .filter(|r| r.bone_index == 0)
+        .context("root rotation absent from fractional decode")?
+        .quaternion_bits
+        .map(f32::from_bits);
+    let bias = body.bias();
+    Ok(Ok(RootSample {
+        translation: [t[0] + bias[0], t[1] + bias[1], t[2] + bias[2], t[3]],
+        rotation: q,
+    }))
 }
 
 /// `802e0fd0` followed by its `802e15e0` post-process.
