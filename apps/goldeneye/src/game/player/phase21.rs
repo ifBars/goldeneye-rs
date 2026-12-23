@@ -107,11 +107,13 @@ impl Retained {
         world: &mut World,
         rng: &mut SourceRngOwner,
     ) -> Result<()> {
-        if self.cursor.stage() != Stage::Returned {
+        // The camera pass only visits a camera item that exists, and this one
+        // is scheduled once the view tail has run its first update.
+        let (Stage::Returned, Some(camera), Some(session_mode)) =
+            (self.cursor.stage(), self.camera.as_mut(), self.session_mode)
+        else {
             return Ok(());
-        }
-        let camera = self.camera.as_mut().context("camera owner is absent")?;
-        let session_mode = self.session_mode.context("camera session mode is absent")?;
+        };
         self.update = Some(update::update(
             player,
             camera,
