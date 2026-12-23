@@ -47,9 +47,17 @@ pub struct PlayOptions {
         long,
         num_args = 7,
         value_names = ["EYE_X", "EYE_Y", "EYE_Z", "TARGET_X", "TARGET_Y", "TARGET_Z", "FOV"],
+        allow_hyphen_values = true,
         requires_all = ["frames", "mute"]
     )]
     pub dev_gameplay_camera: Vec<f32>,
+    /// Developer-only bounded render probe from the retained StartPoint position and yaw. This is not a gameplay camera.
+    #[arg(
+        long,
+        requires_all = ["frames", "mute"],
+        conflicts_with = "dev_gameplay_camera"
+    )]
+    pub dev_gameplay_startpoint_camera: bool,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -333,6 +341,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.title_aspect.into(),
         super::frontend_window::GameSession {
             developer_camera,
+            developer_startpoint_camera: options.dev_gameplay_startpoint_camera,
             menu: session,
             game: crate::game::Controller::new(path, profile),
         },

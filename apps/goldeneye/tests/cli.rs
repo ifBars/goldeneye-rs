@@ -134,10 +134,26 @@ fn menu_smoke_options_fail_before_asset_or_window_access() {
         vec!["--frames", "2", "--smoke-resize"],
         vec!["--menu-inputs", "confirm"],
         vec!["--menu-inputs", "up", "--frames", "10"],
+        vec!["--dev-gameplay-startpoint-camera"],
+        vec!["--frames", "20", "--dev-gameplay-startpoint-camera"],
         vec!["--dev-gameplay-camera", "1", "2", "3", "4", "5", "6", "55"],
         vec![
             "--frames",
             "20",
+            "--dev-gameplay-camera",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "55",
+        ],
+        vec![
+            "--frames",
+            "20",
+            "--mute",
+            "--dev-gameplay-startpoint-camera",
             "--dev-gameplay-camera",
             "1",
             "2",
@@ -167,6 +183,41 @@ fn menu_smoke_options_fail_before_asset_or_window_access() {
             "{error}"
         );
         assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn developer_world_cameras_accept_bounded_inside_level_requests_before_asset_access() {
+    for flags in [
+        vec!["--dev-gameplay-startpoint-camera"],
+        vec![
+            "--dev-gameplay-camera",
+            "-12",
+            "5",
+            "-3",
+            "-20",
+            "5",
+            "2",
+            "55",
+        ],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_goldeneye"))
+            .args([
+                "play",
+                "nonexistent-developer-camera.rvz",
+                "--frames",
+                "20",
+                "--mute",
+            ])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("opening nonexistent-developer-camera.rvz"),
+            "{error}"
+        );
     }
 }
 

@@ -64,6 +64,7 @@ pub struct Viewed {
 
 pub struct GameSession {
     pub developer_camera: Option<crate::game::presentation::CameraSnapshot>,
+    pub developer_startpoint_camera: bool,
     pub menu: Session,
     pub game: crate::game::Controller,
 }
@@ -96,6 +97,7 @@ pub fn run(
         smoke_confirm_title,
         title_confirmation_accepted: false,
         developer_camera: session.developer_camera,
+        developer_startpoint_camera: session.developer_startpoint_camera,
         last_tick: Instant::now(),
         size,
         options,
@@ -468,6 +470,7 @@ struct App<'a> {
     smoke_confirm_title: bool,
     title_confirmation_accepted: bool,
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
+    developer_startpoint_camera: bool,
     last_tick: Instant,
     size: [u32; 2],
     options: &'a Options,
@@ -561,13 +564,16 @@ impl App<'_> {
             self.menu.record_probe(frames, input, effect);
         }
         let render_world = self.game.take_render_world();
-        let gameplay_camera = self.game.camera_snapshot().or(self.developer_camera);
         let Some(state) = self.native.as_mut() else {
             return Ok(());
         };
         if let Some(world) = render_world {
+            if self.developer_startpoint_camera {
+                self.developer_camera = world.developer_startpoint_camera()?;
+            }
             self.scene_uploads += u32::try_from(state.upload_gameplay_world(world)?)?;
         }
+        let gameplay_camera = self.game.camera_snapshot().or(self.developer_camera);
         if let Some(image) = image {
             state.gpu.update_image(&state.queue, 1, &image)?;
         }

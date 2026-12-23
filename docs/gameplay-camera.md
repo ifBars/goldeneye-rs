@@ -47,6 +47,14 @@ carry a visible `DEVELOPER WORLD RENDER PROBE - NOT GAMEPLAY` label. This verifi
 upload, depth, resize and presentation plumbing; it is not a player camera,
 first in-mission frame or gameplay evidence.
 
+`play --dev-gameplay-startpoint-camera` is a second bounded probe. It uses the
+retained selected StartPoint position plus the initialized handler height, then
+authors a ten-unit forward target from the retained yaw. This keeps the probe
+inside the compact static level instead of fitting the placement-inclusive
+bounds, which include distant instances and the unresolved large black batch.
+The StartPoint-derived view remains host-only inspection state: it does not set
+session camera readiness or replace any phase-21 camera producer.
+
 ## Producers and creation
 
 These pure rules exist with synthetic tests. None of them is wired into live

@@ -20,6 +20,7 @@ pub(crate) struct ScenePayload {
 
 pub(crate) struct World {
     pub scenes: Vec<ScenePayload>,
+    developer_startpoint_pose: Option<ge_core::mission::spawn::Pose>,
 }
 
 impl World {
@@ -42,7 +43,16 @@ impl World {
             !scenes.is_empty(),
             "registered mission owns no renderable static maps"
         );
-        Ok(Self { scenes })
+        Ok(Self {
+            scenes,
+            developer_startpoint_pose: context.source_spawn_plan().pose(),
+        })
+    }
+
+    pub fn developer_startpoint_camera(&self) -> Result<Option<CameraSnapshot>> {
+        self.developer_startpoint_pose
+            .map(CameraSnapshot::developer_startpoint_probe)
+            .transpose()
     }
 }
 
@@ -96,6 +106,9 @@ pub struct CameraSnapshot {
 }
 
 impl CameraSnapshot {
+    const NEAR: f32 = f32::from_bits(0x3ca3_d70a);
+    const FAR: f32 = f32::from_bits(0x464b_2000);
+
     pub fn view_projection(self, aspect: f32) -> Result<[f32; 16]> {
         Ok(column_major_view_projection(
             &self.view,
@@ -126,11 +139,51 @@ impl CameraSnapshot {
                 up: [0.0, 1.0, 0.0],
                 fov_degrees: values[6],
             },
-            near: f32::from_bits(0x3ca3_d70a),
-            far: f32::from_bits(0x464b_2000),
+            near: Self::NEAR,
+            far: Self::FAR,
             origin: [0.0; 3],
         };
         snapshot.view_projection(1.0)?;
         Ok(Some(snapshot))
+    }
+
+    /// Authored inspection view from the retained StartPoint position and yaw.
+    /// This deliberately does not claim to be the missing phase-21 camera.
+    pub(crate) fn developer_startpoint_probe(pose: ge_core::mission::spawn::Pose) -> Result<Self> {
+        ensure!(
+            pose.rotation_mode == 3,
+            "StartPoint probe requires rotation mode 3"
+        );
+        let position = pose.position_bits.map(f32::from_bits);
+        let yaw = f32::from_bits(pose.rotation_bits[1]);
+        ensure!(
+            position[..3]
+                .iter()
+                .chain([&yaw])
+                .all(|value| value.is_finite()),
+            "StartPoint probe requires a finite position and yaw"
+        );
+        let height = ge_core::camera::HandlerInitGlobals::initial().height;
+        let eye = [position[0], position[1] + height, position[2]];
+        let distance = 10.0;
+        let target = [
+            eye[0] + yaw.sin() * distance,
+            eye[1],
+            eye[2] + yaw.cos() * distance,
+        ];
+        let snapshot = Self {
+            source: CameraSource::DeveloperProbe,
+            view: CameraView {
+                eye,
+                target,
+                up: [0.0, 1.0, 0.0],
+                fov_degrees: 55.0,
+            },
+            near: Self::NEAR,
+            far: Self::FAR,
+            origin: [0.0; 3],
+        };
+        snapshot.view_projection(1.0)?;
+        Ok(snapshot)
     }
 }
