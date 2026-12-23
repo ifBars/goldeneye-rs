@@ -733,6 +733,21 @@ impl Edb {
     ) -> Result<crate::scene::Scene> {
         crate::scene::read_with_placements(&self.data, &self.tables, &self.textures, hash, policy)
     }
+    /// Renderable map geometry with placements. A valid logic-only map is
+    /// `None`; malformed or unsupported reached data remains an error.
+    pub fn renderable_map_scene_with_placements(
+        &self,
+        hash: u32,
+        policy: crate::scene::PlacementPolicy,
+    ) -> Result<Option<crate::scene::Scene>> {
+        crate::scene::read_renderable_with_placements(
+            &self.data,
+            &self.tables,
+            &self.textures,
+            hash,
+            policy,
+        )
+    }
     pub fn map_placements(&self, hash: u32) -> Result<Vec<crate::scene::Placement>> {
         crate::scene::read_placements(&self.data, &self.tables, hash)
     }

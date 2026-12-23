@@ -90,6 +90,22 @@ pub fn layers(assets: &Assets, snapshot: &Snapshot) -> Vec<Layer> {
     out
 }
 
+/// Watermark for the explicit authored-camera render probe. It deliberately
+/// makes captures impossible to mistake for live gameplay.
+pub fn developer_render_probe_layers(assets: &Assets) -> Vec<Layer> {
+    let mut out = Vec::new();
+    sprite(&mut out, 0, [0., 0., 640., 42.], [0.02, 0.03, 0.04, 0.82]);
+    assets.text(
+        &mut out,
+        "DEVELOPER WORLD RENDER PROBE - NOT GAMEPLAY",
+        18.,
+        12.,
+        17.,
+        WHITE,
+    );
+    out
+}
+
 /// Same reference footer target and letterbox mapping as the normal menu.
 pub fn hit_back(position: [f64; 2], size: [u32; 2]) -> bool {
     let scale = (f64::from(size[0]) / 640.).min(f64::from(size[1]) / 480.);

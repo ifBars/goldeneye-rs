@@ -129,6 +129,44 @@ fn zone_split_strip_material_remap_and_independent_attributes_are_preserved() {
 }
 
 #[test]
+fn renderable_map_adapter_distinguishes_an_empty_logic_container_from_corruption() {
+    let (mut data, tables, textures) = fixture();
+    put(&mut data, 0x400, 0x603);
+    put(&mut data, 0x454, 0);
+    // The static graph is already proved empty, so presentation must not
+    // speculate into the independent placement table.
+    put(&mut data, 0x248, u32::MAX);
+    assert!(
+        read_renderable_with_placements(
+            &data,
+            &tables,
+            &textures,
+            0x85000000,
+            PlacementPolicy::AllowUnsupported,
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(
+        read(&data, &tables, &textures, 0x85000000)
+            .unwrap_err()
+            .to_string(),
+        "map contains no supported triangles"
+    );
+    put(&mut data, 0x400, 0xdead_beef);
+    assert!(
+        read_renderable_with_placements(
+            &data,
+            &tables,
+            &textures,
+            0x85000000,
+            PlacementPolicy::AllowUnsupported,
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn malformed_graph_indices_commands_counts_and_floats_are_rejected() {
     let (original, t, tx) = fixture();
     for (at, value) in [

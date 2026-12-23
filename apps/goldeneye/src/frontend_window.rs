@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
+use ge_render::GpuScene;
 use ge_render::frontend::{Frontend, Layer, Quad};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -36,6 +37,9 @@ pub struct Evidence {
     pub frames_presented: u32,
     pub resize_count: u32,
     pub scene_uploads: u32,
+    pub gameplay_scene_uploads: u32,
+    pub gameplay_frames_presented: u32,
+    pub developer_render_probe_frames: u32,
     pub acquisition_attempts: u32,
     pub acquisition_skips: BTreeMap<String, u32>,
     pub final_size: [u32; 2],
@@ -58,14 +62,19 @@ pub struct Viewed {
     pub image: Option<RgbaImage>,
 }
 
+pub struct GameSession {
+    pub developer_camera: Option<crate::game::presentation::CameraSnapshot>,
+    pub menu: Session,
+    pub game: crate::game::Controller,
+}
+
 pub fn run(
     assets: &Assets,
     options: &Options,
     playback: Playback,
     smoke_confirm_title: bool,
     title_aspect: ge_core::frontend_projection::Aspect,
-    menu: Session,
-    game: crate::game::Controller,
+    session: GameSession,
 ) -> Result<Viewed> {
     options.validate()?;
     let size = match options.capture_size.as_slice() {
@@ -80,12 +89,13 @@ pub fn run(
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App {
         assets,
-        menu,
-        game,
+        menu: session.menu,
+        game: session.game,
         playback,
         title: super::frontend_title::Scene::with_aspect(assets.title.clone(), title_aspect)?,
         smoke_confirm_title,
         title_confirmation_accepted: false,
+        developer_camera: session.developer_camera,
         last_tick: Instant::now(),
         size,
         options,
@@ -146,6 +156,9 @@ pub fn run(
                 frames_presented: state.frames,
                 resize_count: state.resize_count,
                 scene_uploads: app.scene_uploads,
+                gameplay_scene_uploads: state.gameplay_scene_uploads,
+                gameplay_frames_presented: state.gameplay_frames_presented,
+                developer_render_probe_frames: state.developer_render_probe_frames,
                 acquisition_attempts: state.acquisition_attempts,
                 acquisition_skips: state.acquisition_skips,
                 final_size: [state.config.width, state.config.height],
@@ -161,7 +174,7 @@ pub fn run(
                 textures: assets.images.len(),
                 capture_rgba_sha256,
                 capture_non_background_pixels,
-                scope: "Native startup media and animated frontend with local textures/fonts and PCM output. Host keyboard/mouse/probe inputs share one command boundary. Source difficulty selection can admit a host-local one-user session and retain mission resources in its CPU worker, with world/player/camera readiness separate. Session music suspension is a host transition; accepted effect tails remain audible. Visible session evidence precedes unconditional post-window worker cleanup. Saves, controller configuration, cheat activation, gameplay and original reference synchronization remain incomplete.",
+                scope: "Native startup media and animated frontend with local textures/fonts and PCM output. Host keyboard/mouse/probe inputs share one command boundary. Source difficulty selection can admit a host-local one-user session and retain mission resources in its CPU worker, with world/player/camera readiness separate. A detached retained-world payload can upload on the same device, but presentation remains camera-gated. Developer camera frames are render checks, not gameplay. Session music suspension is a host transition; accepted effect tails remain audible. Visible session evidence precedes unconditional post-window worker cleanup. Saves, controller configuration, cheat activation, gameplay and original reference synchronization remain incomplete.",
             },
             image: state.capture,
         })
@@ -184,6 +197,8 @@ struct Native {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     gpu: Frontend,
+    depth: wgpu::Texture,
+    gameplay: Option<GameplayGpu>,
     adapter: String,
     backend: String,
     frames: u32,
@@ -192,7 +207,20 @@ struct Native {
     zero_size: bool,
     acquisition_attempts: u32,
     acquisition_skips: BTreeMap<String, u32>,
+    gameplay_scene_uploads: u32,
+    gameplay_frames_presented: u32,
+    developer_render_probe_frames: u32,
 }
+
+struct GameplayGpu {
+    scenes: Vec<GpuScene>,
+}
+
+struct GameplayPresentation<'a> {
+    snapshot: Option<&'a crate::game::Snapshot>,
+    camera: Option<crate::game::presentation::CameraSnapshot>,
+}
+
 impl Native {
     async fn new(window: Arc<Window>, assets: &Assets, capture: bool) -> Result<Self> {
         let instance = wgpu::Instance::default();
@@ -238,6 +266,7 @@ impl Native {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         let gpu = Frontend::upload(&device, &queue, &assets.images, config.format)?;
+        let depth = ge_render::depth_texture(&device, config.width, config.height)?;
         surface.configure(&device, &config);
         if let Some(error) = validation.pop().await {
             bail!("native initialization validation: {error}");
@@ -250,6 +279,8 @@ impl Native {
             queue,
             config,
             gpu,
+            depth,
+            gameplay: None,
             adapter: info.name,
             backend: format!("{:?}", info.backend),
             frames: 0,
@@ -258,7 +289,27 @@ impl Native {
             zero_size: false,
             acquisition_attempts: 0,
             acquisition_skips: BTreeMap::new(),
+            gameplay_scene_uploads: 0,
+            gameplay_frames_presented: 0,
+            developer_render_probe_frames: 0,
         })
+    }
+    fn upload_gameplay_world(&mut self, world: crate::game::presentation::World) -> Result<usize> {
+        let mut scenes = Vec::with_capacity(world.scenes.len());
+        for payload in world.scenes {
+            scenes.push(GpuScene::upload(
+                &self.device,
+                &self.queue,
+                &payload.scene,
+                &payload.materials,
+                self.config.format,
+            )?);
+        }
+        ensure!(!scenes.is_empty(), "gameplay render payload is empty");
+        let count = scenes.len();
+        self.gameplay = Some(GameplayGpu { scenes });
+        self.gameplay_scene_uploads += u32::try_from(count)?;
+        Ok(count)
     }
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<()> {
         self.zero_size = size.width == 0 || size.height == 0;
@@ -268,9 +319,11 @@ impl Native {
         if self.config.width == size.width && self.config.height == size.height {
             return Ok(());
         }
+        let depth = ge_render::depth_texture(&self.device, size.width, size.height)?;
         self.config.width = size.width;
         self.config.height = size.height;
         self.surface.configure(&self.device, &self.config);
+        self.depth = depth;
         self.resize_count += 1;
         Ok(())
     }
@@ -281,7 +334,7 @@ impl Native {
         playback: &mut Playback,
         capture: bool,
         title: &mut super::frontend_title::Scene,
-        game: Option<&crate::game::Snapshot>,
+        gameplay: GameplayPresentation<'_>,
     ) -> Result<bool> {
         if self.zero_size {
             return Ok(false);
@@ -313,7 +366,16 @@ impl Native {
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let color = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let mut layers = if let Some(snapshot) = game {
+        let present_gameplay =
+            gameplay.snapshot.is_some() && self.gameplay.is_some() && gameplay.camera.is_some();
+        let mut layers = if present_gameplay {
+            match gameplay.camera.expect("checked gameplay camera").source {
+                crate::game::presentation::CameraSource::DeveloperProbe => {
+                    crate::game::view::developer_render_probe_layers(assets)
+                }
+                crate::game::presentation::CameraSource::Live => Vec::new(),
+            }
+        } else if let Some(snapshot) = gameplay.snapshot {
             crate::game::view::layers(assets, snapshot)
         } else {
             assets.layers(
@@ -327,23 +389,54 @@ impl Native {
         for cue in title.take_cues() {
             playback.play_intro_cue(&cue)?;
         }
-        crate::menu::view::brightness(&mut layers, menu.state.settings().brightness());
-        let rgba = playback.sequence.overlay_rgba();
-        if rgba[3] != 0 {
-            layers.push(Layer::Quad(Quad {
-                texture: 0,
-                rect: [0., 0., 640., 480.],
-                uv: [0., 0., 1., 1.],
-                color: rgba.map(|byte| f32::from(byte) / 255.),
-            }));
+        if present_gameplay {
+            let camera = gameplay.camera.expect("checked gameplay camera");
+            let matrix =
+                camera.view_projection(self.config.width as f32 / self.config.height as f32)?;
+            let gameplay = self.gameplay.as_ref().expect("checked gameplay payload");
+            for scene in &gameplay.scenes {
+                scene.update_view_projection(&self.queue, matrix)?;
+            }
+            let depth = self.depth.create_view(&Default::default());
+            for (index, scene) in gameplay.scenes.iter().enumerate() {
+                if index == 0 {
+                    scene.encode(&mut encoder, &color, &depth);
+                } else {
+                    scene.encode_continuation(&mut encoder, &color, &depth);
+                }
+            }
+            if !layers.is_empty() {
+                self.gpu.encode_layers_overlay(
+                    &self.device,
+                    &mut encoder,
+                    &color,
+                    [self.config.width, self.config.height],
+                    &layers,
+                )?;
+            }
+            self.gameplay_frames_presented += 1;
+            if camera.source == crate::game::presentation::CameraSource::DeveloperProbe {
+                self.developer_render_probe_frames += 1;
+            }
+        } else {
+            crate::menu::view::brightness(&mut layers, menu.state.settings().brightness());
+            let rgba = playback.sequence.overlay_rgba();
+            if rgba[3] != 0 {
+                layers.push(Layer::Quad(Quad {
+                    texture: 0,
+                    rect: [0., 0., 640., 480.],
+                    uv: [0., 0., 1., 1.],
+                    color: rgba.map(|byte| f32::from(byte) / 255.),
+                }));
+            }
+            self.gpu.encode_layers(
+                &self.device,
+                &mut encoder,
+                &color,
+                [self.config.width, self.config.height],
+                &layers,
+            )?;
         }
-        self.gpu.encode_layers(
-            &self.device,
-            &mut encoder,
-            &color,
-            [self.config.width, self.config.height],
-            &layers,
-        )?;
         self.queue.submit(Some(encoder.finish()));
         if capture {
             self.capture = Some(ge_render::readback(
@@ -374,6 +467,7 @@ struct App<'a> {
     title: super::frontend_title::Scene,
     smoke_confirm_title: bool,
     title_confirmation_accepted: bool,
+    developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     last_tick: Instant,
     size: [u32; 2],
     options: &'a Options,
@@ -453,6 +547,7 @@ impl App<'_> {
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
+        self.game.request_frame(now)?;
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted
@@ -465,9 +560,14 @@ impl App<'_> {
             let effect = self.input(input.into())?;
             self.menu.record_probe(frames, input, effect);
         }
+        let render_world = self.game.take_render_world();
+        let gameplay_camera = self.game.camera_snapshot().or(self.developer_camera);
         let Some(state) = self.native.as_mut() else {
             return Ok(());
         };
+        if let Some(world) = render_world {
+            self.scene_uploads += u32::try_from(state.upload_gameplay_world(world)?)?;
+        }
         if let Some(image) = image {
             state.gpu.update_image(&state.queue, 1, &image)?;
         }
@@ -495,7 +595,10 @@ impl App<'_> {
                 &mut self.playback,
                 capture,
                 &mut self.title,
-                self.game.snapshot(),
+                GameplayPresentation {
+                    snapshot: self.game.snapshot(),
+                    camera: gameplay_camera,
+                },
             )?;
         if self.playback.stage() == Stage::Title && self.title.complete() {
             self.playback.confirm()?;

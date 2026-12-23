@@ -69,24 +69,38 @@ Visiting an unbound slot records `Pending`. A frame is complete only when no
 slot was pending, stopped or unknown. Hook errors stop the frame and keep the
 partial trace.
 
-## Host driver design (not wired)
+## Host driver seam
 
 `driver::Driver` combines the pacer, rate setter and scheduler. The native
-host should:
+window now submits at most one nonblocking frame request to the worker-owned
+session at a time. The worker owns `driver::Driver`, its monotonic epoch and
+`Scheduler`; the second tick read happens there after the frame body. Receipts
+return typed scheduling evidence and an optional camera snapshot. The current
+worker supplies no camera.
 
-1. Create one `Pacer` with `ticks_per_second = 1_000_000_000`. Read ticks from
-   a monotonic `Instant` as nanoseconds since a controller-owned epoch, outside
-   `ge-core`.
-2. Call `Driver::iterate(now, …)` from the window's redraw/idle loop and pass a
-   closure for the second tick read. On `NotDue`, simulate nothing and present
-   the last frame.
-3. Supply `FrameInput` from retained owners: the application mode from the
-   session, physics-manager presence from the world, and `Gate::Unknown` for any
-   predicate not reconstructed. The native host has no system suspend menu.
-   Passing `Gate::Open` there is a labeled host adaptation.
+Every non-owned scheduler slot still uses its default `Pending` binding with
+`PendingPolicy::Continue`. The host declares the absent system suspend menu
+open, selects the retained single-player mission application mode and closes
+both physics gates because no live manager predicate is bound. This exercises
+the pacing/order seam without claiming that phase 22, physics or a gameplay
+frame has completed.
+
+Further integration should:
+
+1. Keep the existing `Pacer` with `ticks_per_second = 1_000_000_000` and its
+   worker-owned monotonic `Instant` epoch outside `ge-core`.
+2. Bind reconstructed slots on the worker-owned scheduler. On `NotDue`,
+   simulate nothing and present the last frame.
+3. Replace the current application-mode and closed-physics host adaptations
+   with `FrameInput` from retained owners. Use `Gate::Unknown` for a reached
+   predicate whose value is unavailable. The native host has no system suspend
+   menu; passing `Gate::Open` there remains a labeled host adaptation.
 4. Bind slots only for systems that are actually implemented. Keep the engine
    clock words (`EngineClocks`) as the single owner, replacing the separate
    world-hook `Clock` once the scheduler is live.
+
+The seam itself is live host plumbing, not live gameplay: a receipt with
+pending visits is deliberately incomplete.
 
 On a host that keeps up, the rate settles at 60 and every frame advances 1/60
 s. That is a consequence of the source rule, not an invented fixed step.

@@ -9,6 +9,11 @@ use ge_core::mission::Difficulty;
 
 use super::{loading::Counts, *};
 
+#[path = "frame.rs"]
+mod frame_seam;
+#[path = "presentation.rs"]
+mod presentation_path;
+
 struct NonSendMission {
     _local: Rc<()>,
     dropped: Sender<bool>,
@@ -249,10 +254,12 @@ fn unexpected_worker_exit_is_generic_failure_and_never_ready() {
     controller
         .start_with(request(), |_, _, _| {
             let (sender, events) = mpsc::sync_channel(1);
+            let (frames, _frame_requests) = mpsc::sync_channel(1);
             let (cancel, _cancelled) = mpsc::sync_channel(1);
             let handle = thread::spawn(move || drop(sender));
             Ok(loading::Worker {
                 events,
+                frames,
                 cancel: Some(cancel),
                 handle,
             })

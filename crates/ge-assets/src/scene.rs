@@ -190,14 +190,45 @@ pub(crate) fn read_with_placements(
     policy: PlacementPolicy,
 ) -> Result<Scene> {
     let mut scene = read(data, tables, textures, hash)?;
+    append_placements(data, tables, textures, hash, policy, &mut scene)?;
+    Ok(scene)
+}
+
+/// Decode a map for static-world presentation while preserving a valid
+/// logic-only map as `None`. Placement rows are outside that empty render
+/// graph and are not addressed. Malformed map data, or malformed placements
+/// on a renderable map, still returns an error.
+pub(crate) fn read_renderable_with_placements(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    hash: u32,
+    policy: PlacementPolicy,
+) -> Result<Option<Scene>> {
+    let mut scene = read_allow_empty(data, tables, textures, hash)?;
+    if scene.geometry.indices.is_empty() {
+        return Ok(None);
+    }
+    append_placements(data, tables, textures, hash, policy, &mut scene)?;
+    Ok(Some(scene))
+}
+
+fn append_placements(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    hash: u32,
+    policy: PlacementPolicy,
+    scene: &mut Scene,
+) -> Result<()> {
     if policy == PlacementPolicy::StaticOnly {
-        return Ok(scene);
+        return Ok(());
     }
     let mut placements = read_placements(data, tables, hash)?;
     let mut cache = BTreeMap::<u32, std::result::Result<CachedEntity, UnsupportedEntity>>::new();
     for (index, p) in placements.iter_mut().enumerate() {
         if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(p.object_hash) {
-            let prototype = read_placed_entity(data, tables, textures, p.object_hash, &mut scene);
+            let prototype = read_placed_entity(data, tables, textures, p.object_hash, scene);
             let entry = match prototype {
                 Ok(prototype) => Ok(prototype),
                 Err(error) => {
@@ -265,7 +296,7 @@ pub(crate) fn read_with_placements(
     }
     scene.placements_not_loaded = placements.len() as u32 - scene.placements_loaded as u32;
     scene.placements = placements;
-    Ok(scene)
+    Ok(())
 }
 
 struct CachedPrototype {
@@ -435,6 +466,20 @@ pub(crate) fn read(
     textures: &[Texture],
     hash: u32,
 ) -> Result<Scene> {
+    let scene = read_allow_empty(data, tables, textures, hash)?;
+    ensure!(
+        !scene.geometry.indices.is_empty(),
+        "map contains no supported triangles"
+    );
+    Ok(scene)
+}
+
+fn read_allow_empty(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    hash: u32,
+) -> Result<Scene> {
     ensure!(tables.len() == 16, "invalid EDB directory count");
     let b = Bytes(data);
     let maps = &tables[6];
@@ -486,10 +531,6 @@ pub(crate) fn read(
             .visit(target, 0)
             .with_context(|| format!("map zone {i}, entity {target:#x}"))?;
     }
-    ensure!(
-        !scene.geometry.indices.is_empty(),
-        "map contains no supported triangles"
-    );
     Ok(scene)
 }
 

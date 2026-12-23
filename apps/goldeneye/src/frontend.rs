@@ -42,6 +42,14 @@ pub struct PlayOptions {
     /// Original title projection setting; independent of the host capture canvas.
     #[arg(long, value_enum, default_value = "wide")]
     pub title_aspect: TitleAspect,
+    /// Developer-only bounded render probe: authored eye, target and FOV. This is not a gameplay camera.
+    #[arg(
+        long,
+        num_args = 7,
+        value_names = ["EYE_X", "EYE_Y", "EYE_Z", "TARGET_X", "TARGET_Y", "TARGET_Z", "FOV"],
+        requires_all = ["frames", "mute"]
+    )]
+    pub dev_gameplay_camera: Vec<f32>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -290,6 +298,8 @@ pub fn run(options: PlayOptions) -> Result<()> {
                     .is_some_and(|n| u64::from(n) > options.menu_inputs.len() as u64 * 6)),
         "--frames must exceed six times the menu input count (maximum 256 inputs)"
     );
+    let developer_camera =
+        crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let session = crate::menu::session::Session::open(options.settings_file, options.menu_inputs)?;
     let path = disc_path(options.disc)?;
     let mut source = GameAssets::open(&path, "Filelist.bin")?;
@@ -321,8 +331,11 @@ pub fn run(options: PlayOptions) -> Result<()> {
         playback,
         options.smoke_confirm_title,
         options.title_aspect.into(),
-        session,
-        crate::game::Controller::new(path, profile),
+        super::frontend_window::GameSession {
+            developer_camera,
+            menu: session,
+            game: crate::game::Controller::new(path, profile),
+        },
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {
         super::write_new(path, &super::encode_png(image)?)?;

@@ -3,15 +3,22 @@
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
 mod evidence;
+mod frame;
 mod loading;
 mod player;
+pub(crate) mod presentation;
 pub(crate) mod profile;
 mod resource_states;
 pub mod view;
 mod world;
 mod world_hooks;
 
-use std::{path::PathBuf, sync::mpsc::TryRecvError, thread::JoinHandle};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{TryRecvError, TrySendError},
+    thread::JoinHandle,
+    time::Instant,
+};
 
 use anyhow::{Result, ensure};
 use ge_core::mission::session::NewGameRequest;
@@ -38,6 +45,9 @@ pub struct Controller {
     current: Option<loading::Worker>,
     retired: Vec<JoinHandle<()>>,
     snapshot: Option<Snapshot>,
+    render_world: Option<presentation::World>,
+    camera: Option<presentation::CameraSnapshot>,
+    frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
     loaded: u64,
@@ -56,6 +66,9 @@ impl Controller {
             current: None,
             retired: Vec::new(),
             snapshot: None,
+            render_world: None,
+            camera: None,
+            frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
             loaded: 0,
@@ -109,6 +122,9 @@ impl Controller {
             !self.is_active(),
             "a game session attempt is already active"
         );
+        self.render_world = None;
+        self.camera = None;
+        self.frame.cancelled();
         self.reap_finished();
         ensure!(
             self.retired.len() < MAX_RETIRED,
@@ -147,7 +163,10 @@ impl Controller {
                         self.fail(FailureCategory::Worker);
                     }
                 }
-                Ok(loading::Event::Loaded(counts)) => {
+                Ok(loading::Event::Loaded {
+                    counts,
+                    render_world,
+                }) => {
                     if let Some(snapshot) = self
                         .snapshot
                         .as_mut()
@@ -157,7 +176,10 @@ impl Controller {
                         snapshot.resources_retained = counts.resources;
                         snapshot.map_instances = counts.maps;
                         snapshot.source_start_points = counts.start_points;
+                        snapshot.static_render_scenes =
+                            render_world.as_ref().map_or(0, |world| world.scenes.len());
                         snapshot.world_initialization = counts.world;
+                        self.render_world = render_world;
                         self.loaded += 1;
                     } else {
                         self.fail(FailureCategory::Worker);
@@ -188,6 +210,23 @@ impl Controller {
                         snapshot.user_ready_flags_raw = user_flags;
                     } else {
                         self.fail(FailureCategory::Worker);
+                    }
+                }
+                Ok(loading::Event::Frame(receipt)) => {
+                    if !self.frame.in_flight {
+                        self.fail(FailureCategory::Worker);
+                        continue;
+                    }
+                    self.frame.completed(&receipt);
+                    if let Some(camera) = receipt.camera {
+                        ensure!(
+                            camera.source == presentation::CameraSource::Live,
+                            "worker supplied a non-live gameplay camera"
+                        );
+                        self.camera = Some(camera);
+                        if let Some(snapshot) = self.snapshot.as_mut() {
+                            snapshot.camera_ready = true;
+                        }
                     }
                 }
                 Ok(loading::Event::Failed(category)) => self.fail(category),
@@ -223,6 +262,7 @@ impl Controller {
             snapshot.resources_retained = 0;
             snapshot.map_instances = 0;
             snapshot.source_start_points = 0;
+            snapshot.static_render_scenes = 0;
             snapshot.world_initialization = None;
             snapshot.world_registered = false;
             snapshot.player_created = false;
@@ -230,6 +270,9 @@ impl Controller {
             snapshot.manager_ready_flags_raw = 0;
             snapshot.user_ready_flags_raw = 0;
         }
+        self.render_world = None;
+        self.camera = None;
+        self.frame.cancelled();
     }
 
     /// Signal/drop channels and retire the handle only. No join, disc read or
@@ -239,6 +282,9 @@ impl Controller {
             return false;
         }
         self.world_hooks.invalidate();
+        self.render_world = None;
+        self.camera = None;
+        self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
             worker.cancel.take();
@@ -255,6 +301,42 @@ impl Controller {
         self.snapshot.as_ref()
     }
 
+    /// Queue at most one frame request without blocking the native window.
+    /// The worker retains the session used as the scheduler context.
+    pub fn request_frame(&mut self, requested_at: Instant) -> Result<bool> {
+        if self.frame.in_flight
+            || !self.snapshot.as_ref().is_some_and(|snapshot| {
+                matches!(
+                    snapshot.stage,
+                    SessionStage::AwaitingPlayer | SessionStage::AwaitingCamera
+                )
+            })
+        {
+            return Ok(false);
+        }
+        let Some(worker) = self.current.as_ref() else {
+            return Ok(false);
+        };
+        match worker.frames.try_send(frame::Request { requested_at }) {
+            Ok(()) => {
+                self.frame.requested();
+                Ok(true)
+            }
+            Err(TrySendError::Full(_)) => Ok(false),
+            Err(TrySendError::Disconnected(_)) => {
+                anyhow::bail!("mission frame worker disconnected")
+            }
+        }
+    }
+
+    pub(crate) fn take_render_world(&mut self) -> Option<presentation::World> {
+        self.render_world.take()
+    }
+
+    pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
+        self.camera
+    }
+
     pub fn evidence(&self) -> Evidence {
         Evidence {
             requested: self.requested,
@@ -264,6 +346,9 @@ impl Controller {
             retired_workers: self.retired.len(),
             retired_worker_failures: self.retired_worker_failures,
             active: self.snapshot.clone(),
+            frame: self.frame.clone(),
+            render_world_available: self.render_world.is_some(),
+            camera_snapshot_available: self.camera.is_some(),
             provider: "host_local_semantic",
             native_provider_timing_verified: false,
             scope: "Owned fresh one-user session admission, retained CPU mission resources and partial live trigger initialization. Original ordinal slots, supported StartPoint/generic/common-BE objects and required fresh base animators remain on the session worker. Inactive membership and active objects are reported separately. Unsupported classes/references block catalog completion and readiness. Mode3/backend2 and semantic session selection are retained; native provider/event scheduling, host zone arithmetic parity and profile history are unverified. AwaitingWorld is not completed world/catalog initialization, player creation, a camera or gameplay readiness.",

@@ -264,6 +264,28 @@ impl GpuScene {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
+        self.encode_pass(encoder, color, depth, true);
+    }
+
+    /// Append another static map to the same color/depth targets. The first
+    /// scene must have been encoded with [`Self::encode`] in this command
+    /// buffer so both attachments contain initialized values.
+    pub fn encode_continuation(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+    ) {
+        self.encode_pass(encoder, color, depth, false);
+    }
+
+    fn encode_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        clear: bool,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Map inspection"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -271,20 +293,28 @@ impl GpuScene {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: BACKGROUND[0] as f64 / 255.,
-                        g: BACKGROUND[1] as f64 / 255.,
-                        b: BACKGROUND[2] as f64 / 255.,
-                        a: 1.,
-                    }),
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color {
+                            r: BACKGROUND[0] as f64 / 255.,
+                            g: BACKGROUND[1] as f64 / 255.,
+                            b: BACKGROUND[2] as f64 / 255.,
+                            a: 1.,
+                        })
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.),
-                    store: wgpu::StoreOp::Discard,
+                    load: if clear {
+                        wgpu::LoadOp::Clear(1.)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),

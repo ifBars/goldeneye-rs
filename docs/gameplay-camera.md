@@ -34,6 +34,19 @@ renderer's right-handed zero-to-one depth matrix, which
 `ge_render::GpuScene::update_view_projection` uploads. Aspect and the view
 origin are explicit inputs.
 
+The native game window now has a camera-gated static-world presentation path.
+The worker decodes detached render payloads from the retained registered maps;
+the window uploads them to its existing device, owns depth across all map
+passes and recreates depth on resize. It draws nothing from that payload until
+a typed camera snapshot supplies this projection. No current gameplay owner
+supplies one, so normal New Game behavior remains the loading checkpoint.
+
+For bounded graphics checks only, `play --dev-gameplay-camera` accepts an
+authored eye, target and FOV and requires both `--frames` and `--mute`. Captures
+carry a visible `DEVELOPER WORLD RENDER PROBE - NOT GAMEPLAY` label. This verifies
+upload, depth, resize and presentation plumbing; it is not a player camera,
+first in-mission frame or gameplay evidence.
+
 ## Producers and creation
 
 These pure rules exist with synthetic tests. None of them is wired into live

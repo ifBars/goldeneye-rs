@@ -1,9 +1,11 @@
-//! CPU ownership never crosses the worker boundary. In particular GameAssets'
-//! non-Send disc partition is created, retained and dropped on this thread.
+//! Mission CPU ownership never crosses the worker boundary. In particular
+//! GameAssets' non-Send disc partition is created, retained and dropped on this
+//! thread. A detached static render payload may cross after it is decoded.
 use std::{
     path::PathBuf,
-    sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use anyhow::{Result, ensure};
@@ -14,8 +16,8 @@ use ge_core::mission::session::{
 };
 
 use super::{
-    FailureCategory, SessionStage, Snapshot, WorldEvidence, profile::FreshCampaignProfile,
-    world::OwnedWorld,
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, presentation,
+    profile::FreshCampaignProfile, world::OwnedWorld,
 };
 use crate::mission::MissionContext;
 
@@ -29,6 +31,12 @@ pub(super) struct Counts {
 
 pub(super) trait Retained {
     fn counts(&self) -> Counts;
+    fn take_render_world(&mut self) -> Option<presentation::World> {
+        None
+    }
+    fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
+        None
+    }
     fn finish_session_load(
         &mut self,
         _session: &mut Session,
@@ -42,6 +50,7 @@ struct LoadedMission {
     _assets: GameAssets,
     context: MissionContext,
     world: OwnedWorld,
+    render_world: Option<presentation::World>,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -62,6 +71,9 @@ impl Retained for LoadedMission {
             world: Some(self.world.evidence().clone()),
         }
     }
+    fn take_render_world(&mut self) -> Option<presentation::World> {
+        self.render_world.take()
+    }
     fn finish_session_load(
         &mut self,
         session: &mut Session,
@@ -74,17 +86,22 @@ impl Retained for LoadedMission {
 
 pub(super) enum Event {
     Loading(Snapshot),
-    Loaded(Counts),
+    Loaded {
+        counts: Counts,
+        render_world: Option<presentation::World>,
+    },
     Ready {
         manager_flags: u32,
         user_flags: u32,
         player_created: bool,
     },
+    Frame(frame::Receipt),
     Failed(FailureCategory),
 }
 
 pub(super) struct Worker {
     pub events: Receiver<Event>,
+    pub frames: SyncSender<frame::Request>,
     pub cancel: Option<SyncSender<()>>,
     pub handle: JoinHandle<()>,
 }
@@ -141,10 +158,12 @@ pub(super) fn spawn(
             world_hooks,
             work,
         )?;
+        let render_world = presentation::World::prepare(&context)?;
         Ok(LoadedMission {
             _assets: assets,
             context,
             world,
+            render_world: Some(render_world),
         })
     })
 }
@@ -162,6 +181,7 @@ where
     R: Retained + 'static,
 {
     let (events_tx, events) = mpsc::sync_channel(4);
+    let (frames, frame_requests) = mpsc::sync_channel(1);
     let (cancel, cancelled) = mpsc::sync_channel(1);
     let handle = thread::Builder::new()
         .name("goldeneye-game-session".to_owned())
@@ -224,7 +244,14 @@ where
                 return;
             }
             let counts = retained.counts();
-            if events_tx.send(Event::Loaded(counts)).is_err() {
+            let render_world = retained.take_render_world();
+            if events_tx
+                .send(Event::Loaded {
+                    counts,
+                    render_world,
+                })
+                .is_err()
+            {
                 return;
             }
             if ready {
@@ -242,15 +269,42 @@ where
                 {
                     return;
                 }
+                let mut frame_loop = match frame::WorkerLoop::<R>::new(Instant::now()) {
+                    Ok(frame_loop) => frame_loop,
+                    Err(error) => {
+                        eprintln!("mission frame driver failed: {error:#}");
+                        let _ = events_tx.send(Event::Failed(FailureCategory::Worker));
+                        return;
+                    }
+                };
+                loop {
+                    if stopped(&cancelled) {
+                        break;
+                    }
+                    match frame_requests.recv_timeout(Duration::from_millis(16)) {
+                        Ok(request) => {
+                            let mut receipt = frame_loop.iterate(&mut retained, request);
+                            receipt.camera = retained.camera_snapshot();
+                            if events_tx.send(Event::Frame(receipt)).is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            } else {
+                // Hold the actual session, partition and mission until
+                // cancellation or controller shutdown; no JSON reconstruction
+                // or detached owner.
+                let _ = cancelled.recv();
             }
-            // Hold the actual session, partition and mission until cancellation
-            // or controller shutdown; no JSON reconstruction or detached owner.
-            let _ = cancelled.recv();
             drop(retained);
             drop(session);
         })?;
     Ok(Worker {
         events,
+        frames,
         cancel: Some(cancel),
         handle,
     })

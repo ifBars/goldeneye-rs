@@ -307,6 +307,7 @@ impl Frontend {
             target,
             size,
             quads.iter().map(LayerRef::Quad),
+            true,
         )
     }
     /// Submit quads and triangle meshes in precisely their supplied layer order.
@@ -327,6 +328,29 @@ impl Frontend {
                 Layer::Quad(quad) => LayerRef::Quad(quad),
                 Layer::Mesh(mesh) => LayerRef::Mesh(mesh),
             }),
+            true,
+        )
+    }
+    /// Composite frontend layers over an initialized color target without
+    /// clearing the gameplay render beneath them.
+    pub fn encode_layers_overlay(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+        layers: &[Layer],
+    ) -> Result<()> {
+        self.encode_iter(
+            device,
+            encoder,
+            target,
+            size,
+            layers.iter().map(|layer| match layer {
+                Layer::Quad(quad) => LayerRef::Quad(quad),
+                Layer::Mesh(mesh) => LayerRef::Mesh(mesh),
+            }),
+            false,
         )
     }
     fn encode_iter<'a>(
@@ -336,6 +360,7 @@ impl Frontend {
         target: &wgpu::TextureView,
         size: [u32; 2],
         layers: impl IntoIterator<Item = LayerRef<'a>>,
+        clear: bool,
     ) -> Result<()> {
         ensure!(size[0] > 0 && size[1] > 0, "empty frontend target");
         let mut bytes = Vec::new();
@@ -418,7 +443,11 @@ impl Frontend {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })],
