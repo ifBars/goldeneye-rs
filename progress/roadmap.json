@@ -183,7 +183,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Broad static collision kernels are reconstructed and zone queries run at load; no player contact is live."
+      "basis": "Static floor and wall contact resolves in the native game; dynamic objects, other shapes and projectiles are missing."
     },
     {
       "id": "sim.camera",
@@ -193,7 +193,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 25,
-      "basis": "The first camera update drives a live view; the eye stays at floor height until the skeleton is posed."
+      "basis": "New Game shows a live view at standing eye height; look input, view bob and recoil are missing."
     },
     {
       "id": "sim.interactions",
@@ -223,7 +223,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Initialization and preload sample real frames; nothing is posed on screen."
+      "basis": "The first-person skeleton is posed and ticked each frame; blending, third person and visible characters are missing."
     },
     {
       "id": "sim.player",

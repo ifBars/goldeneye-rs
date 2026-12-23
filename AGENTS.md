@@ -117,11 +117,11 @@ object, links it at user+10 and stores user+38. The player virtual
 returns, and the created byte is set. Loader phase 21 binds the user to the
 player and item, refreshes the user snapshots, attaches the StartPoint and
 creates the camera item, runs the view tail and first camera update, and
-in-mission frames drive phases 22 to 25. The window draws the world from that
-camera, with the eye at floor height because the per-frame player update
-801312c0 does not pose the skeleton yet. Keyboard and
-mouse reach movement and static contact queries, but ordinary input waits
-for posed root motion and contact response is not yet applied. Destroyed temporaries' sampled locals do
+in-mission frames drive phases 22 to 25. The per-frame player update poses the
+first-person skeleton, and the window draws the world from that camera at
+standing height. Static floor and wall contact resolves. Keyboard and mouse
+reach movement, but ordinary input waits for posed root motion and the
+two-clip movement blend; only a hidden probe moves the player. Destroyed temporaries' sampled locals do
 not supply a player pose. No matrix work is implied by copying locals.
 Cancellation leases bind actual arena/context
 instances and are reaped before later scratch use; shutdown cleans them after
