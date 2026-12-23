@@ -6,6 +6,15 @@ evidence. It is pure and not wired into the game. Builds and unit tests on
 synthetic geometry are the only claims; no reference trajectory has been
 compared.
 
+The source kernel dispatch now includes sphere/triangle (`802dc330`) and
+capsule/triangle (`802d90c0`) distance. The capsule rule checks a bounded
+segment against the triangle plane, then visits the three triangle edges and
+the two capsule-segment endpoints in source order. Candidate replacement is
+strict, so the first equal-distance edge remains selected. Collapsed edges,
+duplicate vertices and zero-length capsule segments stay bounded and produce
+finite closest points. Host square root and reciprocal behavior remain
+provisional relative to Broadway estimates and floating-point state.
+
 ## Contact pass
 
 Physics virtual +0x60 (`800f12d0`) runs these steps in order:
@@ -48,9 +57,17 @@ projection (`802ac4b0`) to set the inside-column bit 0x40. Floors are marked
 
 For each enabled, eligible record and iteration, the resolver re-reads the
 current triangle and moves the shape by the push accumulated so far. Shape
-kinds 0, 1 and 2 are then re-evaluated by a distance kernel. Other kinds keep
-their gathered depth and witnesses, because the source returns before writing.
-Box contacts therefore push again in the second iteration.
+kinds 0 and 1 are then re-evaluated by the reconstructed source kernel. Kind 2
+reaches its still-pending `802db040` kernel and fails explicitly. Other kinds
+keep their gathered depth and witnesses, because the source returns before
+writing. Box contacts therefore push again in the second iteration.
+
+The kernel writes depth before witnesses: a negative sphere/capsule depth is a
+normal separated result and leaves the record's gathered witnesses intact.
+Nonnegative depth reconstructs shape witness A and triangle witness B with W
+cleared. Capsule and sphere kernels use the same point/triangle helper; the
+capsule also uses the reconstructed bounded segment/segment helper for edge
+candidates.
 
 On the first iteration a record must align with its triangle normal above
 0.99999, unless it is a floor. Floors need 0.9999 unless the inside-column bit
@@ -105,19 +122,20 @@ unresolved.
   records, and a `PassEnvironment` whose `collect` wraps the initialized world
   request adapter (`collision-world-box` path) with the request's origin,
   radius and flags. Map each `BoundContact` with `ContactRecord::from_bound`.
+  `pass::run` dispatches sphere/capsule refresh through `kernel::SourceKernel`;
+  focused tests can use `pass::run_with_kernel` to inject another provider.
 - Physics step: `PathBody::step` is the integrator. Its zone probe point goes
   to `zone::zone_word`.
 - Manager order: implement `manager::ManagerHooks` over the world's body array.
 
 ## Blockers and unknowns
 
-- The player shape is a capsule (kind 1). The capsule/triangle kernel
-  (`802d90c0`, about 2,000 instructions) is not reconstructed, so
-  `PendingKernel` reports an error. The mesh consumer uses the same kernel
-  family (`802ccdd0`). The existing collision path collects only kind-3 boxes,
-  so it cannot yet gather player contacts.
-- The sphere and kind-two kernels, and the kind-2/3 resolver transforms, are
-  not reconstructed.
+- Capsule (`802d90c0`) and sphere (`802dc330`) refresh are reconstructed and
+  used by the contact pass. The existing concrete static-mesh adapter still
+  gathers only kind-3 boxes; its `802ccdd0` sphere/capsule gather binding must
+  be added before native world collection can produce player records.
+- The kind-two kernel (`802db040`) and kind-2/3 resolver transforms are not
+  reconstructed.
 - Not yet resolved:
   - the actor collector `8027f410` and the world collector's live membership;
   - the engine list scan, the component class and world +0x348;

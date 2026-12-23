@@ -1,5 +1,5 @@
-//! Synthetic geometry only. `PlaneKernel` is a test fixture (capsule against
-//! the infinite plane of a triangle), not the unreconstructed 802d90c0.
+//! Synthetic geometry only. Capsule and sphere contacts use the reconstructed
+//! source kernels; none of these fixtures are extracted game geometry.
 use super::{body, identity, item};
 use crate::collision::world::{BspNode, MapBsp, StoredBounds};
 use crate::mission::player::physics::Owner;
@@ -7,6 +7,7 @@ use crate::movement::body::{
     CONTACT_GROUND, CONTACT_TOUCH, FLAG_NO_HORIZONTAL_CLAMP, FrameTiming, ItemPose, PathBody,
 };
 use crate::movement::contact::classify::{classify, column_contains};
+use crate::movement::contact::kernel::SourceKernel;
 use crate::movement::contact::manager::{self, BodyGate, ManagerCall, ManagerHooks};
 use crate::movement::contact::pass::{self, ItemComponent, PassEnvironment};
 use crate::movement::contact::record::{
@@ -135,7 +136,7 @@ fn floor_triangle(y: f32) -> [[f32; 3]; 3] {
 }
 /// Wall in the plane x = `x`, facing -X.
 fn wall_triangle(x: f32) -> [[f32; 3]; 3] {
-    [[x, -50., -50.], [x, 50., -50.], [x, -50., 50.]]
+    [[x, -100., -100.], [x, 0., 100.], [x, 100., -100.]]
 }
 
 fn record(normal: Vec4, a: Vec4, b: Vec4, depth: f32, key: u32) -> ContactRecord {
@@ -186,60 +187,8 @@ fn classifier_sorts_floors_walls_ceilings_and_back_faces() {
     assert_eq!(flipped[0].flags, ENABLED | CEILING);
 }
 
-/// Test fixture only: capsule against the infinite plane of the triangle.
-/// Witness A is the deepest segment endpoint, B its plane projection.
-struct PlaneKernel;
-impl ShapeKernel for PlaneKernel {
-    fn evaluate(&mut self, shape: &PhysicsShape, tri: &ResolveTriangle) -> Result<KernelResult> {
-        let PhysicsShape::Capsule {
-            point,
-            segment,
-            radius,
-        } = *shape
-        else {
-            bail!("fixture handles capsules only");
-        };
-        let [e0, e1] = tri.edges;
-        let n = [
-            e0[1] * e1[2] - e0[2] * e1[1],
-            e0[2] * e1[0] - e0[0] * e1[2],
-            e0[0] * e1[1] - e0[1] * e1[0],
-        ];
-        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-        let n = n.map(|v| v / len);
-        let signed = |p: Vec4| (0..3).map(|i| (p[i] - tri.origin[i]) * n[i]).sum::<f32>();
-        let end = [
-            point[0] + segment[0],
-            point[1] + segment[1],
-            point[2] + segment[2],
-            0.,
-        ];
-        let a = if signed(point).abs() <= signed(end).abs() {
-            point
-        } else {
-            end
-        };
-        let distance = signed(a);
-        let depth = radius - distance.abs();
-        if depth < 0. {
-            return Ok(KernelResult::Separated { depth });
-        }
-        let b = [
-            a[0] - n[0] * distance,
-            a[1] - n[1] * distance,
-            a[2] - n[2] * distance,
-            0.,
-        ];
-        Ok(KernelResult::Contact {
-            depth,
-            witness_a: [a[0], a[1], a[2], 0.],
-            witness_b: b,
-        })
-    }
-}
-
 /// Fixture environment: collects one record per penetrated triangle with the
-/// fixture kernel and records the provider call order.
+/// reconstructed kernel and records the provider call order.
 struct World {
     triangles: Vec<([[f32; 3]; 3], Vec4)>,
     calls: Vec<&'static str>,
@@ -270,7 +219,7 @@ impl PassEnvironment for World {
                 depth,
                 witness_a,
                 witness_b,
-            } = PlaneKernel.evaluate(&shape, &tri)?
+            } = SourceKernel.evaluate(&shape, &tri)?
                 && depth > 0.
             {
                 let mut r = record(*normal, witness_a, witness_b, depth, key as u32);
@@ -310,7 +259,7 @@ fn player_body() -> PathBody {
 
 fn run_pass(b: &mut PathBody, pose: &mut ItemPose, w: &mut World) -> Result<pass::PassOutcome> {
     let mut tris = Triangles(w.triangles.iter().map(|t| t.0).collect());
-    pass::run(b, pose, 0, player_shape(), w, &mut tris, &mut PlaneKernel)
+    pass::run(b, pose, 0, player_shape(), w, &mut tris)
 }
 
 #[test]
@@ -435,7 +384,7 @@ fn pending_kernel_fails_without_writes() {
     pose.position = [1., -0.1, 1., 0.];
     let start = pose.clone();
     let mut tris = Triangles(vec![floor_triangle(0.)]);
-    let err = pass::run(
+    let err = pass::run_with_kernel(
         &mut b,
         &mut pose,
         0,

@@ -1,4 +1,5 @@
-//! Native type-three oriented boxes and mesh-local triangle contact construction.
+//! Native collision rules: type-three boxes, mesh-local contact construction,
+//! and closest-point distance queries used by physics shapes.
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 pub mod actor_frame;
@@ -12,6 +13,7 @@ pub mod coarse;
 pub mod collector;
 mod contact;
 pub mod dispatch;
+pub mod distance;
 pub mod frame;
 pub mod line_bounds;
 pub mod line_coarse;

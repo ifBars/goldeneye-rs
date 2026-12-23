@@ -2,6 +2,7 @@
 //! collection, classification, the item-class filter, the two-iteration
 //! resolver and the existing epilogue, in source order.
 use super::classify::classify;
+use super::kernel::SourceKernel;
 use super::record::{ContactRecord, ENABLED, EXCLUDED, TRIANGLE_SPECIAL, TriangleSource};
 use super::request::{self, ContactRequest};
 use super::resolve::{self, CONTACT_PASS_ITERATIONS, ResolveOutcome, ResolveState, ShapeKernel};
@@ -44,6 +45,27 @@ pub struct PassOutcome {
 
 /// Runs the contact pass. On error the body and item are left unchanged.
 pub fn run(
+    body: &mut PathBody,
+    item: &mut ItemPose,
+    euler_order: u8,
+    shape: PhysicsShape,
+    env: &mut impl PassEnvironment,
+    triangles: &mut impl TriangleSource,
+) -> Result<PassOutcome> {
+    run_with_kernel(
+        body,
+        item,
+        euler_order,
+        shape,
+        env,
+        triangles,
+        &mut SourceKernel,
+    )
+}
+
+/// Same source pass with an injectable kernel provider for focused tests and
+/// unreconstructed shape kinds. Normal callers use [`run`].
+pub fn run_with_kernel(
     body: &mut PathBody,
     item: &mut ItemPose,
     euler_order: u8,

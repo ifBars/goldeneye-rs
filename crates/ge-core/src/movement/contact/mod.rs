@@ -8,10 +8,8 @@
 //! - [`shape::PhysicsShape::extent`] is 802cd5d0; [`zone::zone_word`] is
 //!   8032ac70.
 //! - [`manager::step`] is the physics manager pass order (80364b20).
-//!
-//! Shape/triangle distance kernels for spheres, capsules and kind two are not
-//! reconstructed; [`resolve::PendingKernel`] reports them as errors.
 pub mod classify;
+pub mod kernel;
 pub mod manager;
 pub mod pass;
 pub mod record;

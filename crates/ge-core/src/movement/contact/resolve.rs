@@ -39,9 +39,9 @@ pub enum KernelResult {
     Separated { depth: f32 },
 }
 
-/// Distance kernels for shape kinds 0 (802dc330), 1 (802d90c0) and 2
-/// (802db040). None is reconstructed yet; implementations must not invent a
-/// result for unsupported geometry.
+/// Distance-kernel dispatch used by 802cc880. The source provider reconstructs
+/// kinds zero (802dc330) and one (802d90c0); implementations must not invent a
+/// result for unsupported geometry such as kind two (802db040).
 pub trait ShapeKernel {
     fn evaluate(
         &mut self,
@@ -50,7 +50,8 @@ pub trait ShapeKernel {
     ) -> Result<KernelResult>;
 }
 
-/// Kernel provider that reports every request as not reconstructed.
+/// Kernel provider used only when a test or caller intentionally wants every
+/// reached shape evaluation to remain pending.
 pub struct PendingKernel;
 impl ShapeKernel for PendingKernel {
     fn evaluate(&mut self, shape: &PhysicsShape, _: &ResolveTriangle) -> Result<KernelResult> {

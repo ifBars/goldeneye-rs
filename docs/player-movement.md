@@ -97,7 +97,8 @@ constants (`806e94f8..806e9508`), not stick values.
   [locomotion root motion](locomotion-root-motion.md). The fractional-frame
   decoder (`8029ca30`) is reconstructed in pure code but is not wired into a
   live player tick.
-- The capsule/triangle kernel and the integrator's frame position (see
+- The static-mesh capsule gather binding and the integrator's frame position
+  (the capsule refresh kernel itself is reconstructed; see
   [player contacts](player-contacts.md)).
 - How the move magnitude reaches the locomotion script's blend coordinate
   (child +0x60 pointee) and the mode hash at player +0x710. Crouch and lean
