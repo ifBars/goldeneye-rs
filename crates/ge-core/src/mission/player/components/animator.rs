@@ -19,6 +19,8 @@ mod pose;
 pub use pose::EnableWrite;
 mod repeat;
 pub use repeat::AnimationPosition;
+mod slot_flush;
+pub use slot_flush::SlotFlush;
 mod temporary;
 #[cfg(test)]
 pub(crate) use temporary::fixtures;

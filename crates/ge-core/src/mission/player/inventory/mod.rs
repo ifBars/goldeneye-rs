@@ -2,6 +2,7 @@
 //! Remaining PlayerNew reset operations, components and publication are separate.
 mod components;
 mod pose;
+mod reset;
 use anyhow::{Context, Result, ensure};
 pub use pose::PoseInputs;
 

@@ -24,6 +24,7 @@ mod mask;
 mod pose_setup;
 mod postbind;
 mod preload;
+mod publication_reset;
 mod refresh;
 mod repeat;
 mod selector;
@@ -127,6 +128,7 @@ pub struct ComponentInitialization {
     pub publication_user_player_stored: bool,
     /// Always false: the link's replication notice has no transport here.
     pub publication_link_notice_delivered: bool,
+    pub publication_reset: Option<publication_reset::PublicationReset>,
     pub scope: &'static str,
 }
 pub(super) fn build(
@@ -324,6 +326,7 @@ pub(super) fn build(
             .as_ref()
             .is_some_and(|prefix| prefix.cursor().canonical_user_found() == Some(true)),
         publication_link_notice_delivered: false,
+        publication_reset: publication_reset::build(player),
         scope: "TP selection and command effects use the same resident component base. Returned class-four factories copy the old head position, insert typed list members and apply scalar/post-word writes in source order. Only returned bodies are acknowledged before selector continuation. The setter preserves its actual tracked/untracked history gates. TP dispatch applies reached blend-coordinate writes and re-enters existing scripts with initflag1, retaining their file/cache/clip owners and separate update traces. Other factory classes, wrapper allocation and cleanup remain explicit dependencies when reached. The first action receipt stays immutable while the repeated action records its own setters, captured seek, override stores and second suffix. Callback return comes only from its separate tail receipt. Constructor continuation, pose postprocessing, scheduling, completed player and camera remain incomplete.",
     }))
 }

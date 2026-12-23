@@ -13,7 +13,7 @@
 mod completion;
 mod fresh;
 pub use completion::OwnedCompletion;
-pub use fresh::{FreshPrefix, LinkNotice, advance_fresh_prefix};
+pub use fresh::{FreshPrefix, LinkNotice, PlayerVirtual, advance_fresh_prefix};
 
 use anyhow::{Result, ensure};
 
@@ -59,7 +59,7 @@ pub trait Target {
     fn publish_user_player(&mut self) -> Result<()>;
     /// Canonical user lookup; stores +38 when the user exists. Returns found.
     fn publish_canonical_user(&mut self) -> Result<Step<bool>>;
-    /// Player virtual +13c (inventory reset path; body still unmapped).
+    /// Player virtual +13c (80139d90, the weapon and animation reset).
     fn post_publication_virtual(&mut self) -> Result<Step<()>>;
     /// Mode 1/2 tail call (not reached in mode 3).
     fn apply_mode_tail(&mut self) -> Result<Step<()>>;

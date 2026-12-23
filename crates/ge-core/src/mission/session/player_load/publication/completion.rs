@@ -30,6 +30,11 @@ impl OwnedCompletion {
         self.dirty_mask |= 1;
     }
 
+    /// 803f3150: OR into the object's dirty word through the linked interface.
+    pub fn mark_dirty(&mut self, mask: u32) {
+        self.dirty_mask |= mask;
+    }
+
     pub const fn id(self) -> CompletionId {
         self.id
     }

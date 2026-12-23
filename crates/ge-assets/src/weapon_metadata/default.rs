@@ -12,6 +12,41 @@ pub struct DefaultMetadata {
     pub modifier_bits: [u32; 4],
 }
 
+/// Whether any registered row shares `key` and carries a nonzero byte +9.
+/// 8014b460 grants each such row through 8014b9f0.
+pub fn has_alternate_forms(edb: &Edb, key: u32, maximum_rows: usize) -> Result<bool> {
+    let sheet = edb
+        .spreadsheet(SHEET)?
+        .context("weapon metadata sheet absent")?;
+    let budget = spreadsheet::Budget {
+        group_fields: 5,
+        rows: maximum_rows,
+        row_bytes: 0x44,
+    };
+    let primary = sheet
+        .group(0, 0x44, budget)?
+        .context("weapon primary group absent")?;
+    let inventory = sheet
+        .group(4, 0x24, budget)?
+        .context("weapon inventory group absent")?;
+    ensure!(
+        primary.row_count == inventory.row_count,
+        "weapon metadata group row counts differ"
+    );
+    let mut registered = BTreeMap::new();
+    for index in 0..primary.row_count {
+        registered
+            .entry(primary.words::<17>(index)?[0])
+            .or_insert(index);
+    }
+    for index in registered.into_values() {
+        if inventory.words::<9>(index)?[1] == key && primary.row(index)?[9] != 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn find_default_inventory(
     edb: &Edb,
     key: u32,

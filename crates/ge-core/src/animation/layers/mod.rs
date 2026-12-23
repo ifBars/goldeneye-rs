@@ -76,6 +76,16 @@ impl State {
         self.slots[slot].flags_raw |= bits;
         Ok(())
     }
+    /// Removes the head member of one physical slot (8033cc10). Identity
+    /// history stays retained; node owners are released by the caller.
+    pub(crate) fn remove_head(&mut self, slot: usize) -> Option<NodeId> {
+        let nodes = &mut self.slots.get_mut(slot)?.nodes;
+        (!nodes.is_empty()).then(|| nodes.remove(0))
+    }
+    #[cfg(test)]
+    pub(crate) fn insert_head_fixture(&mut self, slot: usize, id: NodeId) {
+        self.slots[slot].nodes.insert(0, id);
+    }
     pub fn active_count(&self) -> u8 {
         self.active_count
     }

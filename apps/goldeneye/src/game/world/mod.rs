@@ -358,7 +358,13 @@ impl OwnedWorld {
                         &mut actors.world,
                         hook,
                     )?;
-                    player.advance_creation_publication(session, binding, hook)?;
+                    player.advance_creation_publication(
+                        session,
+                        binding,
+                        context,
+                        &actors.world,
+                        hook,
+                    )?;
                     let evidence = player.evidence(
                         &actors.world,
                         &actors.registry,

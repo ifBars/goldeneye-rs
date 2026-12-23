@@ -57,6 +57,20 @@ impl PendingReset {
             self.stage == Stage::SelectingInventory,
             "inventory selection is out of order"
         );
+        self.store_selection(inventory)?;
+        self.stage = Stage::InventorySelected;
+        Ok(())
+    }
+    /// The same field stores when the post-publication reset reselects, after
+    /// the constructor reset has completed.
+    pub fn record_reselection(&mut self, inventory: &Inventory) -> Result<()> {
+        ensure!(
+            self.stage == Stage::Complete,
+            "reselection precedes the completed reset"
+        );
+        self.store_selection(inventory)
+    }
+    fn store_selection(&mut self, inventory: &Inventory) -> Result<()> {
         let selected = inventory
             .selection()
             .ok_or_else(|| anyhow::anyhow!("inventory selector has not completed"))?;
@@ -78,7 +92,6 @@ impl PendingReset {
         for (index, bits) in selected.pose_bits.into_iter().enumerate() {
             self.word_store(0xcb4 + index as u16 * 4, bits);
         }
-        self.stage = Stage::InventorySelected;
         Ok(())
     }
 }

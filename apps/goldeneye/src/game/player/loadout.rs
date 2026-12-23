@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 const DEFAULT_ITEM: u32 = 0x0200_0830;
 const ROW_LIMIT: usize = 4096;
 const ORDER_LIMIT: usize = 1024;
-const INVENTORY_BUDGET: Budget = Budget {
+pub(super) const INVENTORY_BUDGET: Budget = Budget {
     records: 32,
     order_words: 2 * ORDER_LIMIT,
 };
@@ -172,6 +172,29 @@ impl Sources {
             self.provenance.weapon_registry_keys
         );
         &self.provenance
+    }
+
+    /// Whether 8014b460 for `key` is one plain append: the retained default row
+    /// with no ammunition or magazine keys and no alternate forms.
+    pub fn grants_single_weapon(&self, key: u32) -> Result<bool> {
+        Ok(self.metadata.inventory_key == key
+            && self.metadata.category_key == 0x4b10_0001
+            && self.metadata.ammunition_raw == [0; 2]
+            && !weapon_metadata::has_alternate_forms(&self.guns, key, ROW_LIMIT)?)
+    }
+    /// 80139ed0 on the caller's container with the retained rows and orders.
+    pub fn reselect_inventory(
+        &self,
+        inventory: &mut Inventory,
+        inputs: PoseInputs,
+    ) -> Result<Selection> {
+        inventory.reselect(
+            self.primary.keys(),
+            self.secondary.keys(),
+            &self.metadata,
+            inputs,
+            INVENTORY_BUDGET,
+        )
     }
 
     /// Source reset -> admission -> slot selection on the caller's actual C40

@@ -5,7 +5,25 @@ use crate::mission::{
     spawn,
 };
 use anyhow::Result;
-use publication::{Stage, Step, advance_fresh_prefix};
+use publication::{OwnedCompletion, PlayerVirtual, Stage, Step, advance_fresh_prefix};
+
+#[derive(Default)]
+struct Virtual {
+    returns: bool,
+    calls: usize,
+}
+impl PlayerVirtual for Virtual {
+    fn run(&mut self, _: &mut Owner, completion: Option<&mut OwnedCompletion>) -> Result<Step<()>> {
+        self.calls += 1;
+        let completion = completion.expect("linked completion");
+        completion.mark_dirty(0x20);
+        Ok(if self.returns {
+            Step::Done(())
+        } else {
+            Step::Pending("authored_virtual_provider")
+        })
+    }
+}
 
 struct ConstructorTarget;
 impl final_tail::Target for ConstructorTarget {
@@ -61,6 +79,7 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
         &mut session,
         &binding,
         &request,
+        &mut Virtual::default(),
     )
     .unwrap();
     assert!(cursor.is_none());
@@ -75,6 +94,7 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
             &mut session,
             &binding,
             &request,
+            &mut Virtual::default(),
         )
         .unwrap();
         let prefix = cursor.as_ref().unwrap();
@@ -83,7 +103,7 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
         let completion = prefix.completion().unwrap();
         assert_eq!(completion.player(), base.player());
         assert_eq!(completion.kind(), 4);
-        assert_eq!(completion.dirty_mask(), 1);
+        assert_eq!(completion.dirty_mask(), 0x21);
         assert_eq!(completion.status_bytes(), [1; 8]);
         assert_eq!(base.completion(), Some(completion.id()));
         assert_eq!(base.word(0x4f8), None);
@@ -93,10 +113,7 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
         );
         assert!(prefix.completion_registered());
         assert_eq!(state.slot(), Some(Some(1)));
-        assert_eq!(
-            state.pending(),
-            Some("player_creation_post_publication_virtual")
-        );
+        assert_eq!(state.pending(), Some("authored_virtual_provider"));
         assert_eq!(state.canonical_user_found(), Some(true));
         assert_eq!(
             session.managers().unwrap().user_completion,
@@ -129,7 +146,8 @@ fn live_prefix_requires_return_and_retains_an_owner_bound_pause() {
             &mut base,
             &mut session,
             &binding,
-            &request
+            &request,
+            &mut Virtual::default()
         )
         .is_err()
     );
@@ -154,6 +172,7 @@ fn unknown_and_bound_interfaces_hold_before_member_metadata() {
             &mut session,
             &binding,
             &request,
+            &mut Virtual::default(),
         )
         .unwrap();
         assert_eq!(cursor.unwrap().cursor().pending(), Some(dependency));
@@ -179,7 +198,8 @@ fn foreign_player_and_full_table_do_not_claim_a_slot() {
             &mut foreign,
             &mut session,
             &binding,
-            &request
+            &request,
+            &mut Virtual::default()
         )
         .is_err()
     );
@@ -194,6 +214,7 @@ fn foreign_player_and_full_table_do_not_claim_a_slot() {
         &mut session,
         &binding,
         &request,
+        &mut Virtual::default(),
     )
     .unwrap();
     assert_eq!(cursor.unwrap().cursor().slot(), Some(None));
@@ -219,6 +240,7 @@ fn completion_without_known_embedded_interface_stays_pending() {
         &mut session,
         &binding,
         &request,
+        &mut Virtual::default(),
     )
     .unwrap();
     assert_eq!(
@@ -227,4 +249,38 @@ fn completion_without_known_embedded_interface_stays_pending() {
     );
     assert_eq!(base.word(0x4f8), Some(0));
     assert!(session.managers().unwrap().completion.is_none());
+}
+
+#[test]
+fn created_byte_follows_the_returned_virtual_once() {
+    let (mut session, binding, request) = fixture();
+    let mut base =
+        Owner::publication_fixture(PlayerId::new(binding.attempt().get()).unwrap(), Some(0));
+    let mut returned = final_tail::Pending::begin(Some(1), request.pose()).unwrap();
+    returned.advance(&mut ConstructorTarget).unwrap();
+    let mut cursor = None;
+    let mut virtual_13c = Virtual::default();
+    let mut advance = |cursor: &mut _, session: &mut Session, virtual_13c: &mut Virtual| {
+        advance_fresh_prefix(
+            cursor,
+            &returned,
+            &mut base,
+            session,
+            &binding,
+            &request,
+            virtual_13c,
+        )
+        .unwrap();
+    };
+    advance(&mut cursor, &mut session, &mut virtual_13c);
+    assert_eq!(session.managers().unwrap().user.created_byte_raw, 0);
+    virtual_13c.returns = true;
+    for _ in 0..2 {
+        advance(&mut cursor, &mut session, &mut virtual_13c);
+        let state = cursor.as_ref().unwrap().cursor();
+        assert!(state.returned());
+        assert_eq!(state.dependency(), "phase21_completion_poll");
+        assert_eq!(session.managers().unwrap().user.created_byte_raw, 1);
+    }
+    assert_eq!(virtual_13c.calls, 2);
 }

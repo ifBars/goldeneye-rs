@@ -3,6 +3,9 @@ fn put(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_be_bytes());
 }
 fn fixture(normal_count: u32) -> Edb {
+    Edb::parse(fixture_bytes(normal_count)).unwrap()
+}
+fn fixture_bytes(normal_count: u32) -> Vec<u8> {
     let mut b = vec![0; 0x900];
     for (at, v) in [
         (0, 0x47454f4d),
@@ -41,7 +44,7 @@ fn fixture(normal_count: u32) -> Edb {
             put(&mut b, n + off, v + i as u32 * 100);
         }
     }
-    Edb::parse(b).unwrap()
+    b
 }
 #[test]
 fn selected_source_row_firstwins_and_runtime_sorted_index_are_separate() {
@@ -63,4 +66,18 @@ fn normal_group_reached_only_after_inventory_match_and_bad_counts_fail() {
     assert!(find_default_inventory(&e, 0x020000a5, 3).unwrap().is_none());
     assert!(find_default_inventory(&e, 0x02000830, 3).is_err());
     assert!(find_default_inventory(&fixture(3), 0x02000830, 2).is_err());
+}
+#[test]
+fn alternate_forms_need_a_registered_row_with_byte_nine() {
+    let plain = fixture(3);
+    assert!(!has_alternate_forms(&plain, 0x02000830, 3).unwrap());
+    let with_form = |row: usize| {
+        let mut data = fixture_bytes(3);
+        data[0x204 + row * 0x44 + 9] = 1;
+        Edb::parse(data).unwrap()
+    };
+    // Row 1 is the registered row of its primary key; row 2 repeats that key.
+    assert!(has_alternate_forms(&with_form(1), 0x02000830, 3).unwrap());
+    assert!(!has_alternate_forms(&with_form(2), 0x02000830, 3).unwrap());
+    assert!(!has_alternate_forms(&with_form(1), 0x02000551, 3).unwrap());
 }

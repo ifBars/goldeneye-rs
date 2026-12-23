@@ -122,6 +122,14 @@ impl Store {
         target.auxiliary = Some(auxiliary);
         Ok(id)
     }
+    /// SnapShot destructor (80328a20): releases the captured backing and the
+    /// header. It reads no other state.
+    pub(crate) fn destroy(&mut self, id: NodeId) -> Result<()> {
+        self.controls
+            .remove(&id)
+            .context("destroyed control owner is absent")?;
+        Ok(())
+    }
     pub fn get(&self, id: NodeId) -> Option<&Control> {
         self.controls.get(&id)
     }

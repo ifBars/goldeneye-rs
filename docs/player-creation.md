@@ -453,10 +453,41 @@ channel reset and the replication notice are not reconstructed. The notice is
 retained and reported as undelivered.
 
 Both user `+38` stores then run, for the passed user and for the canonical
-lookup, which is the same record in the one-user list. The cursor stops at the
-player's post-publication virtual `+13c` (`80139d90`), **before** the caller's
-created byte. Phase 21 remains gated. A hidden, muted New Game run on the
-supported image reached this boundary.
+lookup, which is the same record in the one-user list. The cursor then enters the
+player's post-publication virtual `+13c` (`80139d90`).
+
+### Post-publication reset
+
+`mission::player::publication_reset` owns the order of the single-player path.
+A nonzero shared multiplayer byte takes a separate loadout that is not
+reconstructed.
+
+1. `8010b650` empties the inventory.
+2. `800c0030` reads word `+80` of the current level row (resource `01090006`,
+   sheet `14000011`). The Tutorial code is `45400015`: `8014b460` grants the
+   default weapon `02000830` (one record; no ammunition keys and no alternate
+   forms, both checked), and `8014bc00` adds item `02000551`. A linked
+   completion object gets dirty mask `20`. Code `45400013` is the same. Codes
+   `45400007` and `45400014`, and words outside `4540xxxx`, stay pending.
+3. `80139ed0` reselects. `02000551` is in neither supplied weapon order, so
+   the current slot is the default weapon again. The selected metadata row and
+   weapon values are stored as in the constructor, then dirty masks `40`, `80`
+   and `100`.
+4. The item's FP and then TP components run `80101c90`: every node in all four
+   slots is unlinked and destroyed (`80320e40`). A SnapShot control releases
+   its backing; a script runs the class-four destructor, which pauses on
+   unknown or populated state.
+5. Player word `+704` becomes 2.
+
+The next call, `8010d450`, replays action `09000765` through `80132e00`. The
+reconstructed action pipeline covers only the constructor's two invocations, so
+New Game stops at `player_reset_action_80132e00`. After it come player virtual
+`+134` (`8010d4f0`) and the script selection `8015df90` / `801536c0`.
+
+The caller sets the user's created byte only when the virtual returns. That
+store is implemented and tested with a synthetic virtual; New Game does not
+reach it, so the byte stays 0 and phase 21 remains gated. A hidden, muted New
+Game run on the supported image reached this boundary.
 
 The controller arena retains actual player, item and physics objects, their
 registry rows and actor memberships across cancellation. Worker teardown leaves

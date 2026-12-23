@@ -1,8 +1,16 @@
 use super::*;
 use serde_json::json;
 
+pub(in super::super) fn reset() -> Value {
+    json!({"stage":"reset_action","level_code":0x4540_0015,"inventory_records":2,
+        "current_slot":0,"metadata_slot":23,"first_person_scripts":1,
+        "first_person_controls":1,"third_person_scripts":1,"third_person_controls":1,
+        "completion_dirty_mask":0x1e1})
+}
+
 fn published() -> Value {
-    json!({"final_tail":{"stage":"returned"},"stage":STAGE,"pending_dependency":VIRTUAL,
+    json!({"final_tail":{"stage":"returned"},"stage":STAGE,"pending_dependency":ACTION,
+        "publication_reset":reset(),
         "publication_member_slot":0,"publication_completion_kind":4,
         "publication_completion_registered":true,"publication_user_linked":true,
         "publication_user_player_stored":true,"publication_link_notice_delivered":false})
@@ -15,7 +23,7 @@ fn published_and_unreached_states_pass() {
     validate(&json!({"final_tail":null,"publication_member_slot":null,
         "publication_completion_kind":null,"publication_completion_registered":false,
         "publication_user_linked":false,"publication_user_player_stored":false,
-        "publication_link_notice_delivered":false}))
+        "publication_link_notice_delivered":false,"publication_reset":null}))
     .unwrap();
 }
 
@@ -37,4 +45,25 @@ fn skipped_or_early_effects_fail() {
         c[field] = value;
         assert!(validate(&c).is_err(), "{field}");
     }
+}
+
+#[test]
+fn partial_reset_effects_fail() {
+    for (field, value) in [
+        ("stage", json!("returned")),
+        ("level_code", json!(0x4540_0007)),
+        ("inventory_records", json!(1)),
+        ("current_slot", json!(1)),
+        ("completion_dirty_mask", json!(0x1c1)),
+        ("first_person_controls", json!(0)),
+        ("third_person_scripts", json!(0)),
+        ("payload", json!(1)),
+    ] {
+        let mut c = published();
+        c["publication_reset"][field] = value;
+        assert!(validate(&c).is_err(), "{field}");
+    }
+    let mut missing = published();
+    missing["publication_reset"] = Value::Null;
+    assert!(validate(&missing).is_err());
 }

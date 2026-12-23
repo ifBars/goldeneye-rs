@@ -1062,6 +1062,7 @@ fn validate_player_components(component: &Value, reached: bool) -> Result<()> {
             "publication_user_linked",
             "publication_user_player_stored",
             "publication_link_notice_delivered",
+            "publication_reset",
             "scope",
         ],
     )?;
@@ -1257,7 +1258,14 @@ fn validate_player_initialization(player: &Value, world: &Value, snapshot: &Valu
             && count(player, "requested_start_point_after")? <= u64::from(u32::MAX)
             && count(player, "actor_registrations")? <= count(player, "world_items")?
             && player["inventory_growth"] == 16
-            && player["inventory_records"] == 1
+            // The post-publication reset adds the level gadget to the live
+            // inventory; its own evidence is checked with the component.
+            && player["inventory_records"]
+                == if player["component_initialization"]["publication_reset"].is_null() {
+                    1
+                } else {
+                    2
+                }
             && player["inventory_capacity"] == 16
             && player["inventory_selected_record"] == 0
             && player["inventory_interface_callbacks"] == 0
@@ -3876,6 +3884,7 @@ mod tests {
             "callbacks":player_callbacks::tests::fixture(),
             "first_person":player_first_person::tests::fixture(),
             "initial_action":player_action::tests::fixture(),"repeat_action":null,"callback_tail":null,"constructor_tail":null,"pose_setup":null,"component_tail":null,"initializer_prefix":null,"preload":null,"initializer_tail":null,"final_tail":null,
+            "publication_reset":null,
             "scope":"Authored TP control capture; TP mode selector remains pending"});
         let component = &mut world["player_initialization"]["component_initialization"];
         for field in &player_publication::FIELDS[..2] {

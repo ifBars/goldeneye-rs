@@ -12,6 +12,7 @@ mod loadout;
 mod pose;
 mod preload;
 mod providers;
+mod publication_reset;
 mod virtual_init;
 use super::{actors::Definitions, resource_states, world_hooks};
 use anyhow::{Result, ensure};
@@ -63,6 +64,7 @@ pub(super) struct Owned {
     initializer_tail: Option<ge_core::mission::player::constructor::initializer_tail::Pending>,
     final_tail: Option<ge_core::mission::player::constructor::final_tail::Pending>,
     publication: Option<publication::FreshPrefix>,
+    publication_reset: publication_reset::Retained,
     final_name: Option<ge_core::mission::player::constructor::final_tail::name::Application>,
     operations: usize,
     catalog_entries: usize,
@@ -182,6 +184,7 @@ impl Owned {
             initializer_tail: None,
             final_tail: None,
             publication: None,
+            publication_reset: publication_reset::Retained::default(),
             final_name: None,
             operations,
             catalog_entries,
@@ -205,18 +208,30 @@ impl Owned {
         &mut self,
         session: &mut Session,
         binding: &LoadBinding,
+        context: &crate::mission::MissionContext,
+        world: &World,
         hook: &world_hooks::Attempt,
     ) -> Result<()> {
         hook.ensure_current()?;
-        if let Some(tail) = &self.final_tail {
-            publication::advance_fresh_prefix(
-                &mut self.publication,
-                tail,
-                &mut self.base,
-                session,
-                binding,
-                &self.request,
-            )?;
+        if let Some(tail) = self.final_tail.take() {
+            let mut cursor = self.publication.take();
+            let result = publication_reset::virtual_13c(self, world, context, hook).and_then(
+                |(mut virtual_13c, base, request)| {
+                    publication::advance_fresh_prefix(
+                        &mut cursor,
+                        &tail,
+                        base,
+                        session,
+                        binding,
+                        request,
+                        &mut virtual_13c,
+                    )
+                },
+            );
+            // The reached prefix stays retained when a provider fails.
+            self.final_tail = Some(tail);
+            self.publication = cursor;
+            result?;
         }
         hook.ensure_current()
     }

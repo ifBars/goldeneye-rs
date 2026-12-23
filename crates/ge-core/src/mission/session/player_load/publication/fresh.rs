@@ -1,6 +1,7 @@
-//! Live adapter for the single-local-user mode-3 publication prefix.
-//! Runs through the user link and both user+38 stores, up to the player's
-//! post-publication virtual, whose body is not reconstructed.
+//! Live adapter for the single-local-user mode-3 publication.
+//! Runs through the user link and both user+38 stores, then the player's
+//! post-publication virtual through [`PlayerVirtual`]. Only after that returns
+//! does the caller set the user's created byte.
 use anyhow::{Context, Result, bail, ensure};
 
 use super::{MEMBER_SLOTS, OwnedCompletion, Pending, Step, Target};
@@ -17,6 +18,16 @@ use crate::mission::{
 pub struct LinkNotice {
     pub user: UserId,
     pub completion: crate::mission::player::identity::CompletionId,
+}
+
+/// The player's virtual +13c, owned by whoever holds the player's inventory and
+/// components. It resumes its own cursor and reports the first absent provider.
+pub trait PlayerVirtual {
+    fn run(
+        &mut self,
+        base: &mut base_handler::Owner,
+        completion: Option<&mut OwnedCompletion>,
+    ) -> Result<Step<()>>;
 }
 
 /// Cursor tied to the session, user and generation that consumed the return.
@@ -52,6 +63,7 @@ pub fn advance_fresh_prefix(
     session: &mut Session,
     binding: &LoadBinding,
     request: &PlayerRequest,
+    virtual_13c: &mut dyn PlayerVirtual,
 ) -> Result<()> {
     if !returned.constructor_returned() {
         ensure!(
@@ -61,6 +73,13 @@ pub fn advance_fresh_prefix(
         return Ok(());
     }
     session.require_player_binding(binding)?;
+    // The returned operation has already stored the created byte.
+    if cursor
+        .as_ref()
+        .is_some_and(|prefix| prefix.cursor.returned())
+    {
+        return Ok(());
+    }
     ensure!(
         session.mode() == 3
             && session.backend() == 2
@@ -102,7 +121,18 @@ pub fn advance_fresh_prefix(
         completion: &mut cursor.completion,
         completion_registered: &mut cursor.completion_registered,
         link_notice: &mut cursor.link_notice,
-    })
+        virtual_13c,
+    })?;
+    if cursor.cursor.returned() {
+        // The caller of the creation operation, after it returns.
+        session
+            .managers
+            .as_mut()
+            .context("creation manager absent")?
+            .user
+            .created_byte_raw = 1;
+    }
+    Ok(())
 }
 
 struct Owners<'a> {
@@ -111,6 +141,7 @@ struct Owners<'a> {
     completion: &'a mut Option<OwnedCompletion>,
     completion_registered: &'a mut bool,
     link_notice: &'a mut Option<LinkNotice>,
+    virtual_13c: &'a mut dyn PlayerVirtual,
 }
 
 impl Target for Owners<'_> {
@@ -274,7 +305,11 @@ impl Target for Owners<'_> {
         Ok(Step::Done(true))
     }
     fn post_publication_virtual(&mut self) -> Result<Step<()>> {
-        Ok(Step::Pending("player_creation_post_publication_virtual"))
+        ensure!(
+            self.base.completion() == self.completion.map(OwnedCompletion::id),
+            "post-publication virtual lacks the linked completion"
+        );
+        self.virtual_13c.run(self.base, self.completion.as_mut())
     }
     fn apply_mode_tail(&mut self) -> Result<Step<()>> {
         bail!("unexpected mode tail")

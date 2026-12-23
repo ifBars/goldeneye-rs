@@ -9,7 +9,7 @@ mod registry;
 mod skeleton;
 pub mod temporary;
 mod visual;
-pub use animator::{AnimationPosition, Animator, EnableWrite};
+pub use animator::{AnimationPosition, Animator, EnableWrite, SlotFlush};
 pub use preparation::{Attachment, BindReturn, ThirdPersonReturn, VisualPostbind};
 pub use preparation::{
     Bindings, Preparation, Provider, Stage, TextureEnumeration, TextureOutcome,

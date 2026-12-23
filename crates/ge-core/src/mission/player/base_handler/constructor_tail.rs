@@ -8,6 +8,13 @@ impl Owner {
         Ok(())
     }
 
+    /// 80139e78..7c: the post-publication reset's +704 store.
+    pub fn store_publication_reset_mode(&mut self, word: u32) -> Result<()> {
+        self.require(Stage::VirtualBasicComplete)?;
+        self.w(0x704, word);
+        Ok(())
+    }
+
     /// The removal helper reads only this signed count before its empty exit.
     pub(crate) fn constructor_override_count(&self) -> Result<u32> {
         self.require(Stage::VirtualBasicComplete)?;
