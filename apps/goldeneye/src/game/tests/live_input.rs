@@ -1,7 +1,7 @@
 use super::*;
 use crate::gameplay_input::{
     bindings::Bindings,
-    devices::{Family, Mapper, PadSnapshot},
+    devices::{Family, Mapper, PadSnapshot, WiiAttachment},
 };
 use ge_core::input::{
     DeviceType, PROFILE_DEFAULT_SETTINGS_BYTE, ProfileControlFloats, RemoteExtension, RemoteStatus,
@@ -29,6 +29,7 @@ fn pad(family: Family, left: [i16; 2], right: [i16; 2]) -> PlayerInput {
     };
     PlayerInput {
         source: Source::Pad(if family.gamecube() { 4 } else { 0 }),
+        instance: Some(1),
         device: family.control_device(),
         sample: Mapper::new(family, &Bindings::default().gamepad).sample(&snapshot),
     }
@@ -107,4 +108,15 @@ fn switching_devices_drops_held_input() {
     // Returning to the pad at rest starts from its own neutral state.
     let rest = pad(Family::ClassicLayout, [0, 0], [0, 0]);
     assert_eq!(run(&mut live, &rest, 1).look, [0.; 2]);
+}
+
+#[test]
+fn a_replacement_on_the_same_channel_starts_neutral() {
+    let mut live = LiveInput::new();
+    let nunchuk = Family::WiiRemote(WiiAttachment::Nunchuk);
+    run(&mut live, &pad(nunchuk, [0, -32_767], [0, 0]), 30);
+    // A bare Remote carries no stick, so the reader would keep the old axes.
+    let mut bare = pad(Family::WiiRemote(WiiAttachment::None), [0, 0], [0, 0]);
+    bare.instance = Some(2);
+    assert_eq!(run(&mut live, &bare, 1).command.raw_move, [0.; 2]);
 }

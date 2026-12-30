@@ -47,7 +47,7 @@ pub(super) fn dual_analog(device: ControlDevice) -> bool {
 
 pub(super) struct LiveInput {
     channel: HostChannel,
-    source: Option<(Source, ControlDevice)>,
+    source: Option<(Source, Option<u32>, ControlDevice)>,
     previous_move: [f32; 2],
     /// Player +0x50/+0x54.
     cursor: [f32; 2],
@@ -91,12 +91,15 @@ impl LiveInput {
     ) -> Result<Frame> {
         let device = input.device;
         let dual = dual_analog(device);
-        if self.source != Some((input.source, device)) {
+        let source = Some((input.source, input.instance, device));
+        if self.source != source {
             // Another physical device must not inherit held input, and a change
             // of the dual-analog flag requests a smoothing reset.
             self.channel.frame(false, None, FRAME_CONTEXT);
-            self.reset_smoothing |= self.source.is_none_or(|(_, old)| dual_analog(old) != dual);
-            self.source = Some((input.source, device));
+            self.reset_smoothing |= self
+                .source
+                .is_none_or(|(_, _, old)| dual_analog(old) != dual);
+            self.source = source;
         }
         self.channel
             .frame_device(true, Some(&input.sample), FRAME_CONTEXT);

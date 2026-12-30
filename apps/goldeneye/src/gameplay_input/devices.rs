@@ -258,6 +258,9 @@ pub struct ChannelFrame {
     pub samples: [Option<ChannelInput>; 8],
     /// The family on each assigned channel.
     pub families: [Option<Family>; 8],
+    /// SDL's instance id for each assigned device. A reconnect gets a new one,
+    /// even when it reuses the channel within one pump.
+    pub instances: [Option<u32>; 8],
     /// The device state each sample was made from, for the host menus.
     pub snapshots: [Option<PadSnapshot>; 8],
     pub hotplug: Vec<Hotplug>,

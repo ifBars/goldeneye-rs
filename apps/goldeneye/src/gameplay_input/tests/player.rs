@@ -13,6 +13,7 @@ fn pump(pads: &[(u8, Family, PadSnapshot)]) -> ChannelFrame {
         let index = channel as usize;
         frame.samples[index] = Some(Mapper::new(family, &bindings).sample(&snapshot));
         frame.families[index] = Some(family);
+        frame.instances[index] = Some(u32::from(channel));
         frame.snapshots[index] = Some(snapshot);
     }
     frame
@@ -118,7 +119,9 @@ fn a_wii_remote_aims_with_the_mouse() {
     let family = Family::WiiRemote(WiiAttachment::Nunchuk);
     let frame = pump(&[(0, family, idle().with(&[button::EAST]))]);
     active.update(&frame, Activity::None);
-    active.update(&frame, Activity::Cursor);
+    // No fresh press here, so only the cursor could change the device.
+    let idle = pump(&[(0, family, idle())]);
+    active.update(&idle, Activity::Cursor);
     assert_eq!(active.source(), Source::Pad(0));
     let input = active.player_input(&frame, mouse_at([0.5, -0.25]));
     let ChannelInput::Remote(remote) = input.sample else {
@@ -190,4 +193,32 @@ fn directions_press_once_then_repeat() {
     let held = pump(&[(0, Family::ClassicLayout, idle().with(&[button::SOUTH]))]);
     assert!(menu.frame(&held, PUMP).is_some());
     assert_eq!(menu.frame(&held, Duration::from_secs(2)), None);
+}
+
+#[test]
+fn a_replacement_pad_holding_a_button_presses_afresh() {
+    let mut active = ActiveDevice::default();
+    let mut held = pump(&[(4, Family::GameCube, idle().with(&[button::SOUTH]))]);
+    active.update(&held, Activity::None);
+    active.update(&held, Activity::Press);
+    assert_eq!(active.source(), Source::KeyboardMouse);
+    held.instances[4] = Some(99);
+    active.update(&held, Activity::None);
+    assert_eq!(active.source(), Source::Pad(4));
+}
+
+#[test]
+fn one_pad_holding_confirm_does_not_mask_another() {
+    let mut menu = MenuPad::default();
+    let xbox = Family::ClassicLayout;
+    let south = idle().with(&[button::SOUTH]);
+    let confirm = Some(MenuPress::Menu(MenuInput::Confirm));
+    assert_eq!(
+        menu.frame(&pump(&[(0, xbox, south), (1, xbox, idle())]), PUMP),
+        confirm
+    );
+    assert_eq!(
+        menu.frame(&pump(&[(0, xbox, south), (1, xbox, south)]), PUMP),
+        confirm
+    );
 }

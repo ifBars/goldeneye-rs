@@ -33,6 +33,8 @@ pub enum Source {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerInput {
     pub source: Source,
+    /// The gamepad's connection; `None` for the keyboard and mouse.
+    pub instance: Option<u32>,
     /// The class the player's preset, layout and turn rates key on.
     pub device: ControlDevice,
     pub sample: ChannelInput,
@@ -42,6 +44,7 @@ impl PlayerInput {
     pub fn keyboard_mouse(sample: RemoteStatus) -> Self {
         Self {
             source: Source::KeyboardMouse,
+            instance: None,
             device: ControlDevice::Remote,
             sample: ChannelInput::Remote(sample),
         }
@@ -54,6 +57,7 @@ impl PlayerInput {
 pub struct ActiveDevice {
     source: Source,
     channels: [HostChannel; 8],
+    instances: [Option<u32>; 8],
 }
 
 impl Default for ActiveDevice {
@@ -61,6 +65,7 @@ impl Default for ActiveDevice {
         Self {
             source: Source::KeyboardMouse,
             channels: std::array::from_fn(|_| HostChannel::new(DEFAULT_AXIS_REMAP)),
+            instances: [None; 8],
         }
     }
 }
@@ -72,6 +77,11 @@ impl ActiveDevice {
         let mut pressed = None;
         for (index, channel) in self.channels.iter_mut().enumerate() {
             let sample = pads.samples[index].as_ref();
+            if self.instances[index] != pads.instances[index] {
+                // A replacement must not inherit the old device's held state.
+                *channel = HostChannel::new(DEFAULT_AXIS_REMAP);
+                self.instances[index] = pads.instances[index];
+            }
             channel.frame_device(sample.is_some(), sample, FRAME_CONTEXT);
             if channel.state().pressed[0] != Buttons::NONE && pressed.is_none() {
                 pressed = Some(index as u8);
@@ -119,6 +129,7 @@ impl ActiveDevice {
         }
         PlayerInput {
             source: self.source,
+            instance: pads.instances[channel as usize],
             device,
             sample,
         }
@@ -165,7 +176,8 @@ const fn face_buttons(family: Family) -> (u8, u8) {
 /// Gamepad navigation for the host menus. Every connected pad navigates.
 #[derive(Default)]
 pub struct MenuPad {
-    held: u8,
+    /// Per pad, so one pad's held button cannot mask another's press.
+    held: [u8; 8],
     stick: [u8; 8],
     repeat: Duration,
 }
@@ -173,18 +185,21 @@ pub struct MenuPad {
 impl MenuPad {
     /// Call once per gamepad pump. At most one press is reported per pump.
     pub fn frame(&mut self, pads: &ChannelFrame, elapsed: Duration) -> Option<MenuPress> {
-        let mut held = 0;
+        let (mut held, mut pressed) = (0, 0);
+        let before = self.held.iter().fold(0, |all, pad| all | pad);
         for (index, stick) in self.stick.iter_mut().enumerate() {
             let (Some(pad), Some(family)) = (&pads.snapshots[index], pads.families[index]) else {
                 *stick = 0;
+                self.held[index] = 0;
                 continue;
             };
             *stick = stick_direction(pad, *stick);
-            held |= *stick | buttons(pad, family);
+            let now = *stick | buttons(pad, family);
+            pressed |= now & !self.held[index];
+            self.held[index] = now;
+            held |= now;
         }
-        let pressed = held & !self.held;
-        let same_direction = held & DIRECTIONS == self.held & DIRECTIONS;
-        self.held = held;
+        let same_direction = held & DIRECTIONS == before & DIRECTIONS;
         if held & DIRECTIONS == 0 || !same_direction {
             self.repeat = REPEAT_DELAY;
         } else {
