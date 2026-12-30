@@ -493,7 +493,7 @@
       "state": "in_progress",
       "weight": 2,
       "progress": 50,
-      "basis": "Keyboard and mouse drive menus, walking and looking; actions are unbound and gamepads are unwired."
+      "basis": "Keyboard, mouse and gamepads drive menus, walking and looking; actions are unbound and no gamepad has been tested on real hardware."
     },
     {
       "id": "platform.save",

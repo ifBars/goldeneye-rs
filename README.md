@@ -79,8 +79,9 @@ and the gamepad backend.
 **Latest checkpoint:** New Game shows the Tutorial from the player's eyes, and
 keyboard and mouse walk and turn the view, with floor and wall collision.
 Automated hidden probes cover this; nobody has played through it by hand, and
-nothing has been compared with the original game. Lighting is a preview.
-Development is paused at this point.
+nothing has been compared with the original game. Gamepads navigate the menus
+and drive the same walking and looking, covered by synthetic tests only.
+Lighting is a preview.
 
 Details: [animation preload](docs/animation-preload.md) ·
 [player creation](docs/player-creation.md).
@@ -126,19 +127,19 @@ saves. See the [developer guide](docs/development.md) for other commands.
 
 ## Controls
 
-| Action | Keyboard / mouse |
-| --- | --- |
-| Navigate menus | Up / Down, or point with the mouse |
-| Select | Enter, or click |
-| Back | Esc |
+| Action | Keyboard / mouse | Gamepad (Xbox layout) |
+| --- | --- | --- |
+| Navigate menus | Up / Down, or point with the mouse | D-pad or left stick |
+| Select | Enter, or click | A or Start |
+| Back | Esc | B |
 
-| In the Tutorial | Keyboard / mouse |
-| --- | --- |
-| Walk forward / back | W / S |
-| Strafe left / right | A / D |
-| Turn | Move the cursor toward the left or right edge |
-| Look up / down | Move the cursor toward the top or bottom edge |
-| Return to menu | Esc |
+| In the Tutorial | Keyboard / mouse | Gamepad |
+| --- | --- | --- |
+| Walk forward / back | W / S | Left stick |
+| Strafe left / right | A / D | Left stick |
+| Turn | Move the cursor toward the left or right edge | Right stick |
+| Look up / down | Move the cursor toward the top or bottom edge | Right stick |
+| Return to menu | Esc | Start |
 
 The mouse works like the Wii pointer, not PC mouse-look: distance from the
 centre sets the turn speed, and the cursor is not captured. Turning ramps up
@@ -146,7 +147,8 @@ over the first four seconds. `--aim-mode 1` uses the original fresh-profile
 setting, which levels the view unless aiming; aiming is not built yet, so the
 default is `0`. Keyboard and mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)
 maps Xbox, PlayStation, Switch Pro, GameCube adapter and Wii Remote devices.
-Gameplay does not use it yet, and no device has been tested on real hardware.
+The last device used drives the player. No device has been tested on real
+hardware.
 
 ## Development
 

@@ -73,7 +73,11 @@ struct LoadedMission {
     world: OwnedWorld,
     render_world: Option<presentation::World>,
     movement: super::live_movement::LiveMovement,
-    frame_input: Option<(ge_core::input::RemoteStatus, Option<[f32; 2]>, u8)>,
+    frame_input: Option<(
+        crate::gameplay_input::player::PlayerInput,
+        Option<[f32; 2]>,
+        u8,
+    )>,
 }
 
 /// Every exit path releases the admitted host session, including load failures

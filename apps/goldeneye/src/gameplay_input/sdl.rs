@@ -139,6 +139,7 @@ impl SdlInput {
             let channel = device.channel as usize;
             frame.samples[channel] = Some(device.mapper.sample(&snapshot));
             frame.families[channel] = Some(device.family);
+            frame.snapshots[channel] = Some(snapshot);
         }
         self.frame = frame;
         &self.frame

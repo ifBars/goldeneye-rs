@@ -7,10 +7,11 @@ when code and receipts land.
 
 ## Where things stand
 
-Development is paused. New Game creates the player and camera, runs in-mission
+New Game creates the player and camera, runs in-mission
 frames and draws the Tutorial from the player's eyes. Keyboard and mouse walk,
 turn and pitch, with static floor and wall contact. Hidden probes cover this;
-it has not been played by hand or compared with the original. See
+it has not been played by hand or compared with the original. Gamepads drive the
+same path, covered only by synthetic tests. See
 [player update](player-update.md) and [player creation](player-creation.md).
 
 Resume here, roughly in this order:
@@ -109,9 +110,11 @@ Native evidence keeps using the hidden, muted New Game probes and exact gates.
 
 ## Track 2: gamepad backend
 
-**Status:** the backend, mapping and synthetic tests are in place; see
-[gamepad backend](gamepad-backend.md). Gameplay does not consume it yet, and no
-family has been tested on real hardware.
+**Status:** the backend, mapping and synthetic tests are in place, and gamepads
+navigate the menus and walk and look in the Tutorial; see
+[gamepad backend](gamepad-backend.md). Player actions are not bound for any
+device, bindings are not per profile, and no family has been tested on real
+hardware.
 
 ### Backend choice
 

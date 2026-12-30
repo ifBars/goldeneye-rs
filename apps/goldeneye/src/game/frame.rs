@@ -11,7 +11,6 @@ use ge_core::frame::{
     schedule::{FrameInput, Gate, Hook, PendingPolicy, Scheduler, Slot, UpdateGate},
     step::StepGlobals,
 };
-use ge_core::input::RemoteStatus;
 use serde::Serialize;
 
 use super::{
@@ -23,7 +22,7 @@ const TICKS_PER_SECOND: u64 = 1_000_000_000;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Request {
     pub requested_at: Instant,
-    pub input: RemoteStatus,
+    pub input: crate::gameplay_input::player::PlayerInput,
     pub movement_probe: Option<[f32; 2]>,
     /// The aim option value the pointer turn settings use.
     pub aim_mode: u8,

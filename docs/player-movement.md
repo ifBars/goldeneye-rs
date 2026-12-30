@@ -16,7 +16,8 @@ compared.
    (`80109120`) turns its distance from the screen centre into the look pair.
    Turning is a rate, not a motion delta: a dead zone (0.4 horizontal, 0.5
    vertical), a response curve and a four-second ramp after the reset
-   (`+0x748`).
+   (`+0x748`). A gamepad record skips the filter and the ramp; see
+   [dual-analog movement and look](gamepad-backend.md#dual-analog-movement-and-look).
 3. `8010c880`: the velocity, the yaw rate at `+0x97c` and the pitch at `+0xc64`
    (clamped to a quarter turn either way).
 4. `8010cec0` animation parameters, the `8010d2a0` mode pick and the standing

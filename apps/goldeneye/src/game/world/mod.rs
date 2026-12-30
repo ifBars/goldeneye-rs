@@ -45,7 +45,7 @@ impl OwnedWorld {
         &mut self,
         context: &crate::mission::MissionContext,
         movement: &mut super::live_movement::LiveMovement,
-        input: ge_core::input::RemoteStatus,
+        input: crate::gameplay_input::player::PlayerInput,
         probe: Option<[f32; 2]>,
         aim_mode: u8,
         elapsed: std::time::Duration,

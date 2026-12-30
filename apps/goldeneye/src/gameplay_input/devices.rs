@@ -222,7 +222,7 @@ pub enum ChannelInput {
 /// A hot-plug change seen while pumping.
 #[cfg_attr(
     all(test, not(windows)),
-    expect(
+    allow(
         dead_code,
         reason = "Only the Windows SDL backend emits hot-plug events; tests share the frame type."
     )
@@ -258,6 +258,8 @@ pub struct ChannelFrame {
     pub samples: [Option<ChannelInput>; 8],
     /// The family on each assigned channel.
     pub families: [Option<Family>; 8],
+    /// The device state each sample was made from, for the host menus.
+    pub snapshots: [Option<PadSnapshot>; 8],
     pub hotplug: Vec<Hotplug>,
 }
 

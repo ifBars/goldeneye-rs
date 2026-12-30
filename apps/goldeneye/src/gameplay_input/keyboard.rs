@@ -4,6 +4,18 @@ use ge_core::input::{DeviceType, RemoteExtension, RemoteStatus};
 use std::collections::HashSet;
 use winit::{event::MouseButton, keyboard::KeyCode};
 
+/// Fraction of the window the cursor must travel to count as deliberate use.
+const CURSOR_TRAVEL: f64 = 0.05;
+
+/// Use of the keyboard and mouse since the last query.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Activity {
+    #[default]
+    None,
+    Cursor,
+    Press,
+}
+
 /// Accumulates window events between frames and emits one KPAD-shaped
 /// sample per frame.
 pub struct KeyboardMouse {
@@ -13,6 +25,9 @@ pub struct KeyboardMouse {
     cursor: Option<([f64; 2], [u32; 2])>,
     focused: bool,
     previous_hold: u32,
+    activity: Activity,
+    /// Window fraction where the cursor last counted as used.
+    cursor_anchor: Option<[f64; 2]>,
 }
 
 impl KeyboardMouse {
@@ -23,6 +38,8 @@ impl KeyboardMouse {
             cursor: None,
             focused: true,
             previous_hold: 0,
+            activity: Activity::None,
+            cursor_anchor: None,
         }
     }
 
@@ -37,6 +54,12 @@ impl KeyboardMouse {
     pub fn cursor_moved(&mut self, position: [f64; 2], window_size: [u32; 2]) {
         if self.focused {
             self.cursor = Some((position, window_size));
+            let at = std::array::from_fn(|i| position[i] / f64::from(window_size[i].max(1)));
+            let anchor = *self.cursor_anchor.get_or_insert(at);
+            if (0..2).any(|i| (at[i] - anchor[i]).abs() >= CURSOR_TRAVEL) {
+                self.cursor_anchor = Some(at);
+                self.activity = self.activity.max(Activity::Cursor);
+            }
         }
     }
 
@@ -56,10 +79,18 @@ impl KeyboardMouse {
 
     fn set(&mut self, input: Input, pressed: bool) {
         if pressed && self.focused {
-            self.down.insert(input);
+            // Key repeats are not fresh presses.
+            if self.down.insert(input) {
+                self.activity = Activity::Press;
+            }
         } else {
             self.down.remove(&input);
         }
+    }
+
+    /// Reports and clears the activity since the last call.
+    pub fn take_activity(&mut self) -> Activity {
+        std::mem::take(&mut self.activity)
     }
 
     fn any(&self, inputs: &[Input]) -> bool {

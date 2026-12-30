@@ -1,4 +1,5 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
+use crate::gameplay_input::player::MenuPress;
 use crate::menu::{
     session::Session,
     view::{Hit, hit},
@@ -122,6 +123,10 @@ pub fn run(
         retry_at: None,
         #[cfg(windows)]
         gamepads: start_gamepads(options),
+        pads: Default::default(),
+        active_device: Default::default(),
+        menu_pad: Default::default(),
+        last_pump: Instant::now(),
     };
     let window_result = event_loop.run_app(&mut app);
     let result = (|| -> Result<Viewed> {
@@ -498,6 +503,11 @@ struct App<'a> {
     /// means no gamepad input.
     #[cfg(windows)]
     gamepads: Option<crate::gameplay_input::sdl::SdlInput>,
+    /// The latest pumped gamepad frame; empty without a backend.
+    pads: crate::gameplay_input::devices::ChannelFrame,
+    active_device: crate::gameplay_input::player::ActiveDevice,
+    menu_pad: crate::gameplay_input::player::MenuPad,
+    last_pump: Instant,
 }
 
 /// Bounded and hidden probes must not depend on host devices, so they never
@@ -543,6 +553,41 @@ impl App<'_> {
         self.title_confirmation_accepted |= self.title.request_outro(self.playback.elapsed())?;
         Ok(())
     }
+    /// Applies the latest gamepad pump: which device drives the player, and
+    /// any menu press.
+    fn gamepad_frame(&mut self) -> Result<()> {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_pump);
+        self.last_pump = now;
+        self.active_device
+            .update(&self.pads, self.keyboard_mouse.take_activity());
+        let Some(press) = self.menu_pad.frame(&self.pads, elapsed) else {
+            return Ok(());
+        };
+        match (self.playback.stage(), press) {
+            (Stage::Title, MenuPress::Start | MenuPress::Menu(Input::Confirm)) => {
+                self.confirm_title()?;
+            }
+            (Stage::Title, _) => {}
+            (Stage::MainMenu, _) if self.game.is_active() => {
+                // The other buttons belong to the mission.
+                if press == MenuPress::Start {
+                    self.input(Input::Back)?;
+                }
+            }
+            (Stage::MainMenu, MenuPress::Start) => {
+                self.input(Input::Confirm)?;
+            }
+            (Stage::MainMenu, MenuPress::Menu(input)) => {
+                self.input(input)?;
+            }
+            (_, MenuPress::Start | MenuPress::Menu(Input::Confirm)) => {
+                self.playback.confirm()?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
         self.error = Some(error);
         event_loop.exit();
@@ -573,7 +618,9 @@ impl App<'_> {
                 &mut self.keyboard_mouse,
             );
         }
-        let input = self.keyboard_mouse.sample();
+        let input = self
+            .active_device
+            .player_input(&self.pads, self.keyboard_mouse.sample());
         self.game
             .request_frame(now, input, self.movement_probe, self.aim_mode)?;
         let image = self.playback.tick(elapsed)?;
@@ -837,12 +884,15 @@ impl ApplicationHandler for App<'_> {
         }
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // Gamepad frames are read here but not yet consumed by gameplay. An
-        // inactive window still pumps, so devices read as neutral and
+        // An inactive window still pumps, so devices read as neutral and
         // hot-plug stays current.
         #[cfg(windows)]
         if let Some(gamepads) = &mut self.gamepads {
-            gamepads.pump(self.active);
+            self.pads = gamepads.pump(self.active).clone();
+        }
+        if let Err(error) = self.gamepad_frame() {
+            self.fail(event_loop, error);
+            return;
         }
         if !self.active && self.options.frames.is_none() {
             event_loop.set_control_flow(ControlFlow::Wait);
