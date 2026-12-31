@@ -184,6 +184,17 @@ pub(super) enum Loaded {
     Bank(Command, ResidentBank),
 }
 
+/// A level's effects are in the common archive. Its speech, the third bank it
+/// names, is in the one for its language, except in the Tutorial.
+fn locate(mut find: impl FnMut(&'static str) -> Result<Option<Origin>>) -> Result<Origin> {
+    for index in ["File_COM.bin", "File_USA.bin"] {
+        if let Some(origin) = find(index)? {
+            return Ok(origin);
+        }
+    }
+    anyhow::bail!("requested bank is absent from both archive indexes")
+}
+
 pub(super) fn load(
     task: &Task,
     sources: &mut Sources<'_>,
@@ -210,9 +221,7 @@ pub(super) fn load(
         Task::Bank(command) => {
             ensure!(command.flags == 0, "host bank flag branch is unsupported");
             let metadata = metadata.context("bank finalizer requires retained shared SoundInfo")?;
-            let origin = sources
-                .locate("File_COM.bin", command.token, 64 * 1024 * 1024)?
-                .context("requested bank is absent from its actual archive index")?;
+            let origin = locate(|index| sources.locate(index, command.token, 64 * 1024 * 1024))?;
             let bytes = match cached_bank {
                 Some(bytes) => bytes,
                 None => Arc::new(sources.read(&origin)?),
