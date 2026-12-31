@@ -75,25 +75,19 @@ impl Ground {
     /// A death: the gun in hand falls with its exact contents and the rest of
     /// what the player carried is lost.
     pub fn drop_on_death(&mut self, arsenal: &mut Arsenal, position: [f32; 3]) {
-        if let Some(held) = arsenal.drop_all().into_iter().next() {
+        if let Some(held) = arsenal.die() {
             self.drop_gun(held, position);
         }
     }
 
-    /// The nearest gun in reach. A tie keeps the older one.
-    fn nearest(&self, position: [f32; 3]) -> Option<usize> {
-        let mut best: Option<(usize, f32)> = None;
-        for (index, dropped) in self.dropped.iter().enumerate() {
+    /// The gun a player at `position` can reach. The original takes the last of
+    /// several in its object list, which here is the one dropped last.
+    fn in_reach(&self, position: [f32; 3]) -> Option<usize> {
+        self.dropped.iter().rposition(|dropped| {
             let away: [f32; 3] = std::array::from_fn(|i| dropped.position[i] - position[i]);
             let squared: f32 = away.iter().map(|v| v * v).sum();
-            if squared < DROPPED_REACH * DROPPED_REACH
-                && away[1].abs() < DROPPED_REACH
-                && best.is_none_or(|(_, nearest)| squared < nearest)
-            {
-                best = Some((index, squared));
-            }
-        }
-        best.map(|(index, _)| index)
+            squared < DROPPED_REACH * DROPPED_REACH && away[1].abs() < DROPPED_REACH
+        })
     }
 
     /// One player's frame at the dropped guns. A gun they carry gives its
@@ -101,7 +95,7 @@ impl Ground {
     /// changes nothing: no automatic grant was found for dropped guns.
     pub fn reach(&mut self, arsenal: &mut Arsenal, reach: Reach) -> Taken {
         let Some(index) = self
-            .nearest(reach.position)
+            .in_reach(reach.position)
             .filter(|_| !arsenal.switching())
         else {
             return Taken::Nothing;

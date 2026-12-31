@@ -89,11 +89,11 @@ fn a_dropped_gun_with_other_attachments_stays_for_a_swap() {
 }
 
 #[test]
-fn the_nearest_gun_in_reach_wins_and_the_edge_is_outside() {
+fn the_last_dropped_gun_in_reach_wins_and_the_edge_is_outside() {
     let at = |x: f32, y: f32| [HERE[0] + x, HERE[1] + y, HERE[2]];
     let mut ground = Ground::default();
-    ground.drop_gun(gun(1, 0), at(1., 0.));
-    ground.drop_gun(gun(2, 0), at(-0.5, 0.));
+    ground.drop_gun(gun(1, 0), at(0., 0.));
+    ground.drop_gun(gun(2, 0), at(-1., 0.));
     let mut arsenal = Arsenal::default();
     let prompt = ground.reach(&mut arsenal, reach(false));
     assert_eq!(prompt, Taken::Prompt(id(2, 0)));

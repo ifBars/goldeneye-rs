@@ -32,7 +32,7 @@ the heights that divide the body are authored.
 routines.
 
 - A dropped gun is in reach below 1.5 units of distance and of height; the
-  nearest wins. If the player owns that gun, its rounds go to their reserve up to
+  one dropped last wins. If the player owns that gun, its rounds go to their reserve up to
   the limit, and it disappears if the attachments match too. Otherwise Use swaps
   it for the gun in hand, which drops with its exact contents.
 - A gun placed in a level is granted without a button while fewer than three
