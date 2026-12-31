@@ -74,6 +74,18 @@ pub struct SoundReport {
     pub skipped_layers: Vec<String>,
     /// Events that called for it, ready or not.
     pub triggered: u64,
+    /// Voices started at no volume at all. More than a few point to a misread
+    /// volume.
+    #[serde(skip_serializing_if = "no_voices")]
+    pub inaudible: u64,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Serde passes the field by reference."
+)]
+fn no_voices(count: &u64) -> bool {
+    *count == 0
 }
 
 const STAND_IN_TIMES: usize = 32;
@@ -179,10 +191,11 @@ impl GameAudio {
         let mut ready = false;
         let mut loading = false;
         for (delay, sound) in self.choices.timed(event.cue) {
-            self.reports.entry(sound).or_default().triggered += 1;
+            let report = self.reports.entry(sound).or_default();
+            report.triggered += 1;
             match request(&mut self.sounds, &mut self.library, sound) {
                 Slot::Ready(program) => {
-                    stage.start(sound, program, delay);
+                    report.inaudible += stage.start(sound, program, delay);
                     ready = true;
                 }
                 Slot::Loading => loading = true,
@@ -318,17 +331,20 @@ struct Stage<'a, 'o> {
 }
 
 impl Stage<'_, '_> {
-    fn start(&mut self, sound: u32, program: &mut Program, delay: f32) {
+    /// Returns how many of the voices have no volume at all.
+    fn start(&mut self, sound: u32, program: &mut Program, delay: f32) -> u64 {
         let heard = match (program.range, self.event.at) {
             (Some(range), Some(at)) => hear(self.ears, at, range),
             _ => Some(Heard::CENTRE),
         };
         let Some(heard) = heard else {
             self.evidence.out_of_hearing += 1;
-            return;
+            return 0;
         };
         let distance = (1. - heard.level) * 100.;
+        let mut inaudible = 0;
         for voice in program.play(heard.gains(), distance, self.random) {
+            inaudible += u64::from(voice.gains == [0.; 2]);
             let started = self.output.as_mut().is_none_or(|output| {
                 output.play_placed(sound, voice.pcm, voice.gains, delay + voice.delay)
             });
@@ -338,6 +354,7 @@ impl Stage<'_, '_> {
                 self.evidence.no_free_voice += 1;
             }
         }
+        inaudible
     }
 }
 

@@ -466,3 +466,27 @@ fn a_full_mixer_gives_up_its_quietest_sound_and_rejects_quieter_ones() {
     mixer.clear();
     assert!(mixer.placed.iter().all(Option::is_none));
 }
+
+#[test]
+fn loud_overlapping_game_sounds_stay_under_full_scale() {
+    let mut mixer = Mixer::default();
+    // Half level alone passes unchanged; four at once reach twice full scale.
+    assert!(mixer.play_placed(1, pcm(1, &[16384; 2]), [1.; 2], 0.));
+    assert_eq!(mixer.next_frame(48_000), [0.5; 2]);
+    mixer.stop_placed(None);
+    for sound in 0..4 {
+        assert!(mixer.play_placed(sound, pcm(1, &[16384; 48]), [1., 0.5], 0.));
+    }
+    for _ in 0..48 {
+        let [left, right] = mixer.next_frame(48_000);
+        assert!((0.9..1.).contains(&left), "{left}");
+        // Both sides are turned down alike, so the sound stays in its place.
+        assert!((right * 2. - left).abs() < 1e-5);
+    }
+    // It lets go again once the burst is over.
+    for _ in 0..48_000 {
+        mixer.next_frame(48_000);
+    }
+    assert!(mixer.play_placed(1, pcm(1, &[16384; 2]), [1.; 2], 0.));
+    assert_eq!(mixer.next_frame(48_000), [0.5; 2]);
+}

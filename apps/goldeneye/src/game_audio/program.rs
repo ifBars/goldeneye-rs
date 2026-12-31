@@ -129,7 +129,12 @@ impl Program {
                         f32::from(layer.pitch) / 5.,
                         f32::from(layer.pitch_random) / 10.,
                     ],
-                    channel_volumes: layer.channel_volumes.clone(),
+                    channel_volumes: match source {
+                        Source::Wave(_) => layer.channel_volumes.clone(),
+                        // Layers that name another sound store a volume of
+                        // zero, yet are meant to be heard.
+                        Source::Sound(_) => Vec::new(),
+                    },
                     source,
                 }),
                 Err(error) => skipped.push(format!("{error:#}")),
