@@ -30,7 +30,8 @@ compared.
 The host uses aim option 0 by default, in which the pointer pitches the view and
 a lost pointer levels it. The fresh profile stores option 1 (`play --aim-mode
 1`): virtual `+0x1d4` then removes pointer pitch while not aiming, and
-`80167c30` levels the pitch. Aiming is not bound.
+`80167c30` levels the pitch. Aiming is not bound. The optional host
+[aiming styles](aiming.md) replace the pointer as the source of yaw and pitch.
 
 Not bound: the player actions (`8010a260`), the action change `80132e00` when
 `8010d2a0` picks another walking mode, the third-person pose writes

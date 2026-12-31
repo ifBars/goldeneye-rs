@@ -139,6 +139,8 @@ Two points are inferred, not read from the original:
 - The pointer aim option is assumed to be zero for a dual-analog player, as both
   readers gate it that way. `--aim-mode 1` therefore has no effect on a pad.
 
+The optional [aiming styles](aiming.md) reuse this look pair and its rates.
+
 ## Integration seam
 
 `SdlInput::pump(focused)` returns a `ChannelFrame` with eight optional
