@@ -1,7 +1,19 @@
-//! The local players' character models on the GPU.
-use super::{Animator, Model, Placement, Stance};
+//! The local players' characters and first-person arms on the GPU.
+use super::{Animator, Arms, Model, Placement, Rig, Stance};
 use anyhow::{Context, Result};
-use ge_render::{GpuScene, ViewTarget};
+use ge_core::camera::CameraView;
+use ge_render::{Clear, GpuScene, ViewTarget};
+
+impl Rig {
+    fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuScene> {
+        GpuScene::upload(device, queue, &self.scene, &self.materials, format)
+    }
+}
 
 pub(super) struct Player {
     scene: GpuScene,
@@ -28,7 +40,7 @@ impl DrawnPlayers {
         let players = (0..players)
             .map(|_| {
                 Ok(Player {
-                    scene: GpuScene::upload(device, queue, &model.scene, &model.materials, format)?,
+                    scene: model.rig.upload(device, queue, format)?,
                     animator: Animator::default(),
                     placement: None,
                     present: false,
@@ -80,7 +92,55 @@ impl DrawnPlayers {
             return Ok(false);
         };
         player.scene.update_view(queue, view.index, matrix)?;
-        player.scene.encode_view(encoder, color, depth, false, view);
+        player
+            .scene
+            .encode_view(encoder, color, depth, Clear::Nothing, view);
         Ok(true)
+    }
+}
+
+/// One posed copy of the arms for each local player's view.
+pub struct DrawnArms {
+    arms: Box<Arms>,
+    /// Each player's copy, and the time since it was first drawn.
+    players: Vec<(GpuScene, f32)>,
+}
+
+impl DrawnArms {
+    pub fn upload(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        arms: Box<Arms>,
+        format: wgpu::TextureFormat,
+        players: usize,
+    ) -> Result<Self> {
+        let players = (0..players)
+            .map(|_| Ok((arms.rig.upload(device, queue, format)?, 0.)))
+            .collect::<Result<_>>()?;
+        Ok(Self { arms, players })
+    }
+
+    /// Draw a player's own arms over their finished view, `seconds` after the
+    /// last frame. They ignore the level's depth, so that a wall cannot cut
+    /// the pistol off. Whether the original does so is not known. Call it at
+    /// most once a frame for each player: the view is its player's.
+    pub fn encode(
+        &mut self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        [color, depth]: [&wgpu::TextureView; 2],
+        (camera, matrix): (&CameraView, [f32; 16]),
+        view: ViewTarget,
+        seconds: f32,
+    ) -> Result<()> {
+        let (scene, time) = self
+            .players
+            .get_mut(view.index)
+            .context("drawn arms index is out of range")?;
+        *time += seconds;
+        scene.update_vertices(queue, &self.arms.corners(*time, camera)?)?;
+        scene.update_view(queue, view.index, matrix)?;
+        scene.encode_view(encoder, color, depth, Clear::Depth, view);
+        Ok(())
     }
 }

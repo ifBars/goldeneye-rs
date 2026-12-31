@@ -66,19 +66,26 @@ pose, shot marks and the health, ammunition and score its half shows.
 ## Characters
 
 Each half shows the other player as James Bond holding a pistol, posed on the CPU
-from decoded clips (`character.rs`). They stand, crouch, run at the speed they
-really move, step backwards when they back away, and fall where they died. If the
-model cannot load, a plain box figure (`ge-render/src/figure.rs`) stands in.
+from decoded clips (`character/player.rs`). The legs step in one of eight
+directions, running, walking or crouched, at the speed the player really moves.
+The upper body keeps the pistol stance. A dead player falls where they last
+stood. If the model cannot load, a plain box figure (`ge-render/src/figure.rs`)
+stands in.
 
-Several choices here are stand-ins:
+A living player with a weapon also sees their own arms and pistol
+(`character/arms.rs`), in split screen and alone.
 
-- The clips were picked by looking at them. The original chooses them through its
-  script and layer system, which does not drive drawn characters yet.
-- The forward run was made for a rifle, so the upper body holds the pistol stance.
-  Sideways movement also uses the run.
-- Aiming up or down does not move the arms.
+The clips, their speeds and the bones each one moves come from the disc's
+animation tables. The rest is a stand-in:
+
+- The original chooses and mixes clips through its script and layer system, which
+  does not drive drawn characters yet. The speeds that switch between running and
+  walking, and the fades, are authored.
+- Aiming up or down does not move the other player's arms.
+- A player's own arms play one idle clip, fixed to the view. Firing, reloading and
+  aiming do not move them. They draw over walls.
 - Lighting is missing. Vertex colors are doubled instead.
-- The pistol has no muzzle flash, and every weapon looks like it.
+- There is no muzzle flash, and every weapon looks like the pistol.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second
 player itself needs the disc image to run.

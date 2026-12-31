@@ -509,14 +509,17 @@ pub(super) fn spawn(
         };
         // Only another player's view shows a player's character.
         if local.players > 1 {
-            render_world.character =
-                crate::character::Model::load(&mut assets, crate::character::PLAYER)
-                    .inspect_err(|error| {
-                        eprintln!("player character unavailable; drawing box figures: {error:#}");
-                    })
-                    .ok()
-                    .map(Box::new);
+            render_world.character = crate::character::Model::load(&mut assets)
+                .inspect_err(|error| {
+                    eprintln!("player character unavailable; drawing box figures: {error:#}");
+                })
+                .ok()
+                .map(Box::new);
         }
+        render_world.arms = crate::character::Arms::load(&mut assets)
+            .inspect_err(|error| eprintln!("first-person arms unavailable: {error:#}"))
+            .ok()
+            .map(Box::new);
         let stage = stage(&context, versus.as_ref());
         let movement = super::live_movement::LiveMovement::build(stage)?;
         let second = (local.players > 1)

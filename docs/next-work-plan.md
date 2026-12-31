@@ -19,8 +19,8 @@ Resume here, roughly in this order:
 1. Play New Game by hand and record what feels or looks wrong.
 2. Bind the trigger runtime, handlers and scripts to the live world, then
    objectives and hints, through to the Tutorial's level change.
-3. Draw the first-person arms and weapon, then the Tutorial's characters. Split
-   screen already draws the other player from
+3. Draw the Tutorial's characters, then make the first-person arms fire, reload
+   and aim. Split screen already draws the other player from
    [skinned meshes](asset-formats.md#skinned-meshes-observed-wii-v263). Hint and
    notice text draws once something requests it.
 4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground

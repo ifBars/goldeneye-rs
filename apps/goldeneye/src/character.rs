@@ -1,17 +1,17 @@
-//! Skinned models for the live game: loading a character with its clips, and
+//! Skinned models for the live game: loading a mesh with its clips, and
 //! posing it on the CPU for `GpuScene::update_vertices`.
-//!
-//! Choosing and mixing clips here is a native stand-in. The original selects
-//! third-person animation through its script and layer system, which does not
-//! run for drawn characters yet.
+mod arms;
 mod drawn;
+mod player;
 
 use anyhow::{Context, Result, ensure};
-pub use drawn::DrawnPlayers;
+pub use arms::Arms;
+pub use drawn::{DrawnArms, DrawnPlayers};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
     scene::{Geometry, Scene, Vertex},
+    skeletal_animation::Animation,
     skin::{self, Skin, parts::Influence},
 };
 use ge_core::animation::{
@@ -20,33 +20,28 @@ use ge_core::animation::{
     skinning::{self, BoneMatrix},
 };
 use ge_render::MaterialImage;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::RangeInclusive,
-};
+pub use player::{Animator, Model, Placement, Stance};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAXIMUM_BONES: usize = 128;
 const MAXIMUM_FRAMES: u16 = 1024;
 
-/// Where a model stands: its position between the feet, and its yaw in
-/// radians. Zero faces +Z.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Placement {
-    pub position: [f32; 3],
-    pub yaw: f32,
-}
-
-/// A clip decoded to one bone palette per frame.
+/// A clip decoded to local bone poses, one list per frame.
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub frames_per_second: f32,
-    pub frames: Vec<Vec<BoneMatrix>>,
+    pub frames: Vec<Vec<LocalPose>>,
 }
 
 impl Clip {
+    /// The time between the first and the last frame.
+    fn seconds(&self) -> f32 {
+        (self.frames.len() - 1) as f32 / self.frames_per_second
+    }
+
     /// The pose at `seconds`, between its two nearest frames. A looping clip
     /// repeats its first frame as its last; any other holds its last.
-    fn at(&self, seconds: f32, looping: bool) -> Vec<BoneMatrix> {
+    fn at(&self, seconds: f32, looping: bool) -> Vec<LocalPose> {
         let last = self.frames.len() - 1;
         let position = seconds * self.frames_per_second;
         let position = if looping && last > 0 {
@@ -63,70 +58,50 @@ impl Clip {
     }
 }
 
-fn blend(from: &[BoneMatrix], to: &[BoneMatrix], amount: f32) -> Vec<BoneMatrix> {
+fn blend(from: &[LocalPose], to: &[LocalPose], amount: f32) -> Vec<LocalPose> {
+    let mix = |a: [u32; 4], b: [u32; 4], sign: f32| -> [f32; 4] {
+        std::array::from_fn(|i| {
+            f32::from_bits(a[i]) * (1. - amount) + f32::from_bits(b[i]) * sign * amount
+        })
+    };
     from.iter()
         .zip(to)
         .map(|(a, b)| {
-            BoneMatrix(std::array::from_fn(|row| {
-                std::array::from_fn(|lane| {
-                    a.0[row][lane] + (b.0[row][lane] - a.0[row][lane]) * amount
-                })
-            }))
+            let (qa, qb) = (a.quaternion_bits, b.quaternion_bits);
+            let dot: f32 = (0..4)
+                .map(|i| f32::from_bits(qa[i]) * f32::from_bits(qb[i]))
+                .sum();
+            // A quaternion and its negative turn the same way: take the near one.
+            let turn = mix(qa, qb, if dot < 0. { -1. } else { 1. });
+            let length = turn.iter().map(|v| v * v).sum::<f32>().sqrt();
+            LocalPose {
+                translation_bits: mix(a.translation_bits, b.translation_bits, 1.).map(f32::to_bits),
+                quaternion_bits: if length > 0. {
+                    turn.map(|v| (v / length).to_bits())
+                } else {
+                    qa
+                },
+            }
         })
         .collect()
 }
 
-/// What a character does, and its clip's place in [`Model::clips`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Stand,
-    Run,
-    Crouch,
-    Die,
-}
-
-/// What the game says about a drawn character, beyond where it is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Stance {
-    #[default]
-    Standing,
-    Crouched,
-    Dead,
-}
-
-pub struct Model {
+/// A skinned mesh, what it carries, and the skeleton that moves both.
+pub struct Rig {
     /// All parts in the bind pose.
     pub scene: Scene,
     influences: Vec<Influence>,
     pub materials: BTreeMap<usize, MaterialImage>,
-    /// The source's motions, in order.
-    clips: Vec<Clip>,
-}
-
-/// One clip, with some bones optionally taken from another.
-#[derive(Debug, Clone)]
-pub struct Motion {
-    animation: u32,
-    /// Holds these bones in the first frame of another clip.
-    held: Option<(RangeInclusive<usize>, u32)>,
+    skeleton: Skeleton,
+    joints: Vec<[f32; 3]>,
 }
 
 /// A rigid mesh carried by a tagged bone.
 #[derive(Debug, Clone, Copy)]
-pub struct Carried {
+struct Carried {
     resource: u32,
     entity: u32,
     tag: u32,
-}
-
-/// The resources and references that make up an animated model.
-#[derive(Debug, Clone, Copy)]
-pub struct Source {
-    skin_resource: u32,
-    skin: u32,
-    animation_resource: u32,
-    motions: &'static [Motion],
-    carried: Carried,
 }
 
 const PISTOL: Carried = Carried {
@@ -134,58 +109,23 @@ const PISTOL: Carried = Carried {
     entity: 0x0200_016e,
     tag: 0x70,
 };
-const PISTOL_STANCE: u32 = 0x0300_01b3;
 
-/// James Bond as the Tutorial dresses him, holding a pistol, with a motion for
-/// each [`Action`] in order. The clips were picked by looking at them rendered;
-/// which ones the original plays for each weapon and state is not
-/// reconstructed. The run was made for a rifle, so the upper body keeps the
-/// pistol stance.
-pub const PLAYER: Source = Source {
-    skin_resource: 0x010a_003e,
-    skin: 0x0d00_025d,
-    animation_resource: 0x0102_0017,
-    motions: &[
-        Motion {
-            animation: PISTOL_STANCE,
-            held: None,
-        },
-        Motion {
-            animation: 0x0300_0165,
-            held: Some((2..=26, PISTOL_STANCE)),
-        },
-        Motion {
-            animation: 0x0300_01ed,
-            held: None,
-        },
-        Motion {
-            animation: 0x8300_0118,
-            held: None,
-        },
-    ],
-    carried: PISTOL,
-};
-
-impl Model {
-    pub fn load(assets: &mut GameAssets, source: Source) -> Result<Self> {
-        let edb = assets.load_edb(&format!("0x{:08x}", source.skin_resource))?;
-        let owner = assets.load_edb(&format!("0x{:08x}", source.animation_resource))?;
-        let skin = select(&edb, source.skin)?;
-        let joints = skin.bind_joints(&edb, MAXIMUM_BONES)?;
+impl Rig {
+    fn load(assets: &mut GameAssets, edb: &Edb, skin: &Skin, carried: Carried) -> Result<Self> {
+        let joints = skin.bind_joints(edb, MAXIMUM_BONES)?;
         let mut geometry = None;
         let mut influences = Vec::new();
-        for part in edb.skin_parts(&skin, Default::default())? {
+        for part in edb.skin_parts(skin, Default::default())? {
             let mesh = edb.skinned_mesh(&part)?;
             influences.extend(mesh.influences);
             join(&mut geometry, mesh.geometry)?;
         }
-        let mut geometry = geometry.context("character has no parts")?;
-        let mut materials = materials(assets, &edb, &geometry)?;
+        let mut geometry = geometry.context("skin has no parts")?;
+        let mut materials = materials(assets, edb, &geometry)?;
 
-        let carried = source.carried;
         let bone = skin
-            .find_tag(&edb, carried.tag, 4096)?
-            .context("character has no bone for its weapon")?
+            .find_tag(edb, carried.tag, 4096)?
+            .context("skin has no bone for its weapon")?
             .bone_index;
         let joint = *joints
             .get(usize::from(bone))
@@ -196,9 +136,8 @@ impl Model {
             .context("carried weapon is absent")?;
         let mut weapon = guns.entity_geometry_at(entity)?;
         let first_binding = geometry.texture_bindings.len();
-        let weapon_materials = self::materials(assets, &guns, &weapon)?;
         materials.extend(
-            weapon_materials
+            self::materials(assets, &guns, &weapon)?
                 .into_iter()
                 .map(|(binding, image)| (binding + first_binding, image)),
         );
@@ -214,152 +153,54 @@ impl Model {
             .append(&mut weapon.texture_bindings);
         let mut target = Some(geometry);
         join(&mut target, weapon)?;
-        let mut geometry = target.context("character geometry was lost")?;
+        let mut geometry = target.context("skin geometry was lost")?;
 
         ensure!(
             geometry.vertices.len() == influences.len(),
-            "character corners and influences differ"
+            "skin corners and influences differ"
         );
         for vertex in &mut geometry.vertices {
             brighten(&mut vertex.color);
         }
-        let clips = source
-            .motions
-            .iter()
-            .map(|motion| {
-                load_clip(&edb, &skin, &joints, &owner, motion)
-                    .with_context(|| format!("character animation {:#010x}", motion.animation))
-            })
-            .collect::<Result<_>>()?;
         Ok(Self {
-            clips,
-            materials,
             scene: scene(geometry),
             influences,
+            materials,
+            skeleton: skeleton(skin, &bind_locals(edb, skin)?)?,
+            joints,
         })
     }
 
-    /// The model's corners in the world.
-    fn pose(&self, palette: &[BoneMatrix], placement: Placement) -> Result<Vec<Vertex>> {
-        let (sin, cos) = placement.yaw.sin_cos();
-        let [px, py, pz] = placement.position;
+    fn palette(&self, locals: &[LocalPose]) -> Result<Vec<BoneMatrix>> {
+        let mut skeleton = self.skeleton.clone();
+        skeleton.commit_local_pose(locals, None, MAXIMUM_BONES)?;
+        skinning::palette(&skeleton, &self.joints)
+    }
+
+    /// The posed corners, each moved on from model space by `place`.
+    fn corners(
+        &self,
+        palette: &[BoneMatrix],
+        place: impl Fn([f32; 3]) -> [f32; 3],
+    ) -> Result<Vec<Vertex>> {
         self.scene
             .geometry
             .vertices
             .iter()
             .zip(&self.influences)
             .map(|(vertex, influence)| {
-                let [x, y, z] = skinning::position(
+                let position = skinning::position(
                     palette,
                     influence.bones,
                     influence.weights(),
                     vertex.position,
                 )?;
                 Ok(Vertex {
-                    position: [px + x * cos + z * sin, py + y, pz - x * sin + z * cos],
+                    position: place(position),
                     ..*vertex
                 })
             })
             .collect()
-    }
-}
-
-/// Speed above which a character's legs move, in units per second.
-const MOVING_SPEED: f32 = 0.4;
-/// Speed at which the running clip's planted foot stays still.
-const RUN_CLIP_SPEED: f32 = 3.7;
-/// How fast the smoothed velocity follows the real one, per second.
-const SMOOTHING: f32 = 12.;
-/// Seconds a change of clip takes.
-const FADE_SECONDS: f32 = 0.15;
-/// A longer gap between two positions than this is a spawn, not a step.
-const STEP_LIMIT: f32 = 2.;
-
-/// One drawn character's place in its clips.
-#[derive(Debug, Clone)]
-pub struct Animator {
-    action: Action,
-    seconds: f32,
-    /// The pose a change of clip fades from, and the seconds since it began.
-    fade: Option<(Vec<BoneMatrix>, f32)>,
-    last: Option<[f32; 3]>,
-    /// Ground velocity in the world, smoothed because a view can be drawn more
-    /// often than players move.
-    velocity: [f32; 2],
-}
-
-impl Default for Animator {
-    fn default() -> Self {
-        Self {
-            action: Action::Stand,
-            seconds: 0.,
-            fade: None,
-            last: None,
-            velocity: [0.; 2],
-        }
-    }
-}
-
-impl Animator {
-    /// Advance by `seconds` to `placement` and return the model's corners.
-    pub fn step(
-        &mut self,
-        model: &Model,
-        placement: Placement,
-        stance: Stance,
-        seconds: f32,
-    ) -> Result<Vec<Vertex>> {
-        if seconds > 0. {
-            let [x, _, z] = placement.position;
-            let last = self.last.replace(placement.position);
-            let moved = last.map_or([0.; 2], |last| [x - last[0], z - last[2]]);
-            if moved[0].hypot(moved[1]) > STEP_LIMIT {
-                self.velocity = [0.; 2];
-            } else {
-                let follow = (seconds * SMOOTHING).min(1.);
-                for (velocity, moved) in self.velocity.iter_mut().zip(moved) {
-                    *velocity += (moved / seconds - *velocity) * follow;
-                }
-            }
-            let speed = self.velocity[0].hypot(self.velocity[1]);
-            let action = match stance {
-                Stance::Dead => Action::Die,
-                Stance::Crouched => Action::Crouch,
-                Stance::Standing if speed > MOVING_SPEED => Action::Run,
-                Stance::Standing => Action::Stand,
-            };
-            if action != self.action {
-                self.fade = Some((self.palette(model), 0.));
-                self.action = action;
-                self.seconds = 0.;
-            }
-            // Feet follow the ground: slower steps when slow, reversed steps
-            // when walking backwards.
-            self.seconds += seconds
-                * if action == Action::Run {
-                    let (sin, cos) = placement.yaw.sin_cos();
-                    let ahead = self.velocity[0] * sin + self.velocity[1] * cos;
-                    let backwards = ahead < -0.5 * speed;
-                    speed / RUN_CLIP_SPEED * if backwards { -1. } else { 1. }
-                } else {
-                    1.
-                };
-            self.fade = self
-                .fade
-                .take()
-                .map(|(from, time)| (from, time + seconds))
-                .filter(|(_, time)| *time < FADE_SECONDS);
-        }
-        model.pose(&self.palette(model), placement)
-    }
-
-    fn palette(&self, model: &Model) -> Vec<BoneMatrix> {
-        let palette =
-            model.clips[self.action as usize].at(self.seconds, self.action != Action::Die);
-        match &self.fade {
-            Some((from, time)) => blend(from, &palette, time / FADE_SECONDS),
-            None => palette,
-        }
     }
 }
 
@@ -395,45 +236,30 @@ fn brighten(color: &mut [u8; 4]) {
     }
 }
 
-fn load_clip(
-    edb: &Edb,
-    skin: &Skin,
-    joints: &[[f32; 3]],
-    owner: &Edb,
-    motion: &Motion,
-) -> Result<Clip> {
-    let reference = motion.animation;
-    let header = animation(owner, reference)?.header().clone();
-    ensure!(
-        (1..=MAXIMUM_FRAMES).contains(&header.frame_count) && header.frames_per_second > 0,
-        "animation has {} frames at {} per second",
-        header.frame_count,
-        header.frames_per_second
-    );
-    let held = motion
-        .held
-        .as_ref()
-        .map(|(bones, animation)| {
-            let mut locals = bind_locals(edb, skin)?;
-            sample(owner, *animation, 0, &mut locals)?;
-            ensure!(*bones.end() < locals.len(), "held bones are out of range");
-            Ok((bones.clone(), locals))
+fn load_clip(edb: &Edb, skin: &Skin, owner: &Edb, reference: u32) -> Result<Clip> {
+    let load = || -> Result<Clip> {
+        let clip = animation(owner, reference)?;
+        let header = clip.header();
+        ensure!(
+            (1..=MAXIMUM_FRAMES).contains(&header.frame_count) && header.frames_per_second > 0,
+            "animation has {} frames at {} per second",
+            header.frame_count,
+            header.frames_per_second
+        );
+        let bind = bind_locals(edb, skin)?;
+        let frames = (0..u32::from(header.frame_count))
+            .map(|index| {
+                let mut locals = bind.clone();
+                sample(owner, &clip, index, &mut locals)?;
+                Ok(locals)
+            })
+            .collect::<Result<_>>()?;
+        Ok(Clip {
+            frames_per_second: f32::from(header.frames_per_second),
+            frames,
         })
-        .transpose()?;
-    let frames = (0..u32::from(header.frame_count))
-        .map(|index| {
-            let mut locals = bind_locals(edb, skin)?;
-            sample(owner, reference, index, &mut locals)?;
-            if let Some((bones, from)) = &held {
-                locals[bones.clone()].copy_from_slice(&from[bones.clone()]);
-            }
-            skinning::palette(&skeleton(skin, &locals)?, joints)
-        })
-        .collect::<Result<_>>()?;
-    Ok(Clip {
-        frames_per_second: f32::from(header.frames_per_second),
-        frames,
-    })
+    };
+    load().with_context(|| format!("animation {reference:#010x}"))
 }
 
 pub fn select(edb: &Edb, reference: u32) -> Result<Skin> {
@@ -451,7 +277,7 @@ pub fn select(edb: &Edb, reference: u32) -> Result<Skin> {
 pub fn pose(edb: &Edb, skin: &Skin, clip: Option<(&Edb, u32, u32)>) -> Result<Skeleton> {
     let mut locals = bind_locals(edb, skin)?;
     if let Some((owner, reference, index)) = clip {
-        sample(owner, reference, index, &mut locals)?;
+        sample(owner, &animation(owner, reference)?, index, &mut locals)?;
     }
     skeleton(skin, &locals)
 }
@@ -489,7 +315,7 @@ fn skeleton(skin: &Skin, locals: &[LocalPose]) -> Result<Skeleton> {
     Ok(skeleton)
 }
 
-fn animation(owner: &Edb, reference: u32) -> Result<ge_assets::skeletal_animation::Animation> {
+fn animation(owner: &Edb, reference: u32) -> Result<Animation> {
     owner
         .skeletal_animation(
             reference,
@@ -504,8 +330,7 @@ fn animation(owner: &Edb, reference: u32) -> Result<ge_assets::skeletal_animatio
         .context("animation reference is absent")
 }
 
-fn sample(owner: &Edb, reference: u32, index: u32, locals: &mut [LocalPose]) -> Result<()> {
-    let clip = animation(owner, reference)?;
+fn sample(owner: &Edb, clip: &Animation, index: u32, locals: &mut [LocalPose]) -> Result<()> {
     let header = clip.header();
     ensure!(
         usize::from(header.rotation_channels) == locals.len(),

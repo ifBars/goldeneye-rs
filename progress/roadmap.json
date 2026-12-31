@@ -113,7 +113,7 @@
       "state": "in_progress",
       "weight": 4,
       "progress": 10,
-      "basis": "Split screen poses the other player's skinned model with a pistol from hand-picked clips; no first-person arms, enemies, original clip selection or lighting. Not yet seen in the real game."
+      "basis": "Split screen poses the other player's skinned model from the game's movement clips, and a player sees their own arms with a pistol in one idle clip; no enemies, other weapons, original clip selection or lighting. Not yet seen in the real game."
     },
     {
       "id": "render.ui",

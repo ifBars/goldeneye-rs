@@ -1,5 +1,5 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::character::{DrawnPlayers, Placement, Stance};
+use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
 use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
 use crate::menu::{
@@ -13,7 +13,7 @@ use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
-    GpuScene, ViewTarget,
+    Clear, GpuScene, ViewTarget,
     figure::{Figure, Figures},
 };
 use serde::Serialize;
@@ -246,6 +246,7 @@ struct GameplayGpu {
     /// Drawn for a player without a character model.
     figures: Figures,
     characters: Option<DrawnPlayers>,
+    arms: Option<DrawnArms>,
     last_encode: Instant,
 }
 
@@ -290,7 +291,7 @@ impl GameplayGpu {
                 characters.update(queue, player, pose, seconds)?;
             }
         }
-        let mut clear = true;
+        let mut clear = Clear::ColorAndDepth;
         for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
             // The second player can appear a frame after the first.
             let Some(camera) = view.camera else {
@@ -301,7 +302,7 @@ impl GameplayGpu {
             for scene in &self.scenes {
                 scene.update_view(queue, index, matrix)?;
                 scene.encode_view(encoder, color, depth, clear, target);
-                clear = false;
+                clear = Clear::Nothing;
             }
             let mut others = Vec::new();
             for (other, view) in views.iter().enumerate().filter(|&(i, _)| i != index) {
@@ -317,6 +318,12 @@ impl GameplayGpu {
             }
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);
+            // A living player with a weapon sees their own hands.
+            let armed = view.status.ammo.is_some() && view.pose.is_some();
+            if let Some(arms) = self.arms.as_mut().filter(|_| armed) {
+                let view = (&camera.view, matrix);
+                arms.encode(queue, encoder, [color, depth], view, target, seconds)?;
+            }
         }
         Ok(())
     }
@@ -446,10 +453,23 @@ impl Native {
                 )
             })
             .transpose()?;
+        let arms = world
+            .arms
+            .map(|arms| {
+                DrawnArms::upload(
+                    &self.device,
+                    &self.queue,
+                    arms,
+                    self.config.format,
+                    split::MAX_PLAYERS,
+                )
+            })
+            .transpose()?;
         self.gameplay = Some(GameplayGpu {
             scenes,
             figures: Figures::new(&self.device, self.config.format),
             characters,
+            arms,
             last_encode: Instant::now(),
         });
         self.gameplay_scene_uploads += u32::try_from(count)?;
