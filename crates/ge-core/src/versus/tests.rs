@@ -83,6 +83,13 @@ fn a_kill_scores_and_the_victim_returns_after_the_delay() {
 }
 
 #[test]
+fn almost_no_health_is_death() {
+    let mut game = started(rules());
+    assert_eq!(game.apply_hits(&[shot(0, 1, 0.9995)]).unwrap().len(), 1);
+    assert_eq!(game.health(1), Some(0.));
+}
+
+#[test]
 fn simultaneous_kills_both_score_and_can_draw() {
     let mut game = started(Rules {
         target_score: 1,
@@ -162,10 +169,14 @@ fn protection_blocks_damage_and_then_expires() {
 fn health_returns_only_after_the_delay() {
     let mut game = started(rules());
     game.apply_hits(&[shot(0, 1, 0.5)]).unwrap();
-    game.step(5., &AWAY).unwrap();
+    game.step(4., &AWAY).unwrap();
     assert_eq!(game.health(1), Some(0.5));
     game.step(1., &AWAY).unwrap();
-    assert_eq!(game.health(1), Some(0.75));
+    assert_eq!(game.health(1), Some(0.68));
+    // Another hit starts the wait again.
+    game.apply_hits(&[shot(0, 1, 0.18)]).unwrap();
+    game.step(3.9, &AWAY).unwrap();
+    assert_eq!(game.health(1), Some(0.5));
     game.step(5., &AWAY).unwrap();
     assert_eq!(game.health(1), Some(1.));
 }

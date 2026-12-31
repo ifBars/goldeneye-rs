@@ -673,7 +673,10 @@ impl App<'_> {
         let effect = self.menu.input(input, &mut self.playback)?;
         let start = match self.menu.state.take_command() {
             Some(Command::NewGame(request)) => Some((request, 1)),
-            Some(Command::SplitScreen(request)) => Some((request, 2)),
+            Some(Command::SplitScreen(request, map)) => {
+                self.game.choose_versus_map(map);
+                Some((request, 2))
+            }
             None => None,
         };
         if let Some((request, players)) = start {

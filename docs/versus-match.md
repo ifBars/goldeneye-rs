@@ -6,10 +6,10 @@ before the original's multiplayer flow is reconstructed. It adds nothing to the
 parity estimate.
 
 These follow the original's default mode, from static reading only: 10 points or
-10 minutes, a score of kills minus suicides, the 4.5 second respawn and the
+10 minutes, a score of kills minus suicides, the 4.5 second respawn, health
+that returns at 18% a second from 4 seconds after the last damage, and the
 free-for-all spawn choice in `versus/spawn.rs`. These are authored: a tie is a
-draw, 1.5 seconds of protection after a spawn, and health that returns 5 seconds
-after the last damage.
+draw, and 1.5 seconds of protection after a spawn.
 
 The caller owns everything outside the rules:
 

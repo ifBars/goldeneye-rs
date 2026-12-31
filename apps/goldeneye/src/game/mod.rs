@@ -69,6 +69,8 @@ pub struct Controller {
     /// The gun split-screen players carry when no other is chosen.
     versus_weapon: Option<ge_core::combat::WeaponSpec>,
     duel_probe: bool,
+    /// The command line chose the level, so the menu does not.
+    versus_level_fixed: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -91,12 +93,13 @@ impl Controller {
             render_world: None,
             views: Default::default(),
             players: 1,
-            versus_level: versus::DEFAULT_LEVEL,
             hud: Vec::new(),
             hud_probe: Default::default(),
             weapon: None,
             versus_weapon: None,
             duel_probe: false,
+            versus_level: ge_core::versus::VersusMap::Facility.level(),
+            versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -115,6 +118,14 @@ impl Controller {
 
     pub fn set_versus_level(&mut self, level: u32) {
         self.versus_level = level;
+        self.versus_level_fixed = true;
+    }
+
+    /// The menu's map, unless [`Self::set_versus_level`] already decided.
+    pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
+        if !self.versus_level_fixed {
+            self.versus_level = map.level();
+        }
     }
 
     /// `players` is one, or two for a split screen.

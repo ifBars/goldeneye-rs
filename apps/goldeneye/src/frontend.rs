@@ -98,7 +98,7 @@ pub struct PlayOptions {
     /// Mouse speed for the centred style; 1 by default.
     #[arg(long, value_name = "SCALE", value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: Option<f64>,
-    /// Multiplayer level resource the split screen plays on; Facility by default.
+    /// Multiplayer level resource the split screen plays on, in place of the menu's choice.
     #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
     pub versus_level: Option<u32>,
     /// Start missions with a gun, the P99 unless another is named. Its numbers
