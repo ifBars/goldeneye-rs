@@ -732,6 +732,7 @@ fn a_guns_parts_move_with_what_it_does() {
     hanging.parent = Some(1);
     let silencer = Some(0x1500_00cd);
     let look = GunLook {
+        mesh: 9,
         attachments: 0x8,
         idle: script(vec![part(1, None, &[]), part(2, silencer, &[(0., 5.)])]),
         empty: Some(script(vec![part(1, None, &[(0., -1.)])])),
@@ -755,6 +756,30 @@ fn a_guns_parts_move_with_what_it_does() {
         let places = gun.places(grip, shots).unwrap();
         places.iter().map(|place| place.map(|m| m[12])).collect()
     };
+    look.check().unwrap();
+    let alone = |parts| {
+        let mut gun = gun(0);
+        gun.look.as_mut().unwrap().idle = script(parts);
+        gun
+    };
+    // Keys count from when a part appears, here before the script began.
+    let mut early = part(1, None, &[(0., 0.), (10., 10.)]);
+    early.start = -5;
+    // Of two parts that take a slot at once, the last one stays.
+    let mut last = part(2, None, &[]);
+    last.slot = 1;
+    let still = guns::Shots::default();
+    let shared = alone(vec![early.clone()]);
+    assert_eq!(x(&shared, &HELD, &still), [Some(5.), None, None]);
+    last.start = -5;
+    let shared = alone(vec![early, last]);
+    assert_eq!(x(&shared, &HELD, &still), [None, Some(0.), None]);
+    // A damaged script is found before it is drawn.
+    let mut circle = part(1, None, &[]);
+    circle.parent = Some(1);
+    for damaged in [circle, part(1, None, &[(0., f32::NAN)])] {
+        assert!(alone(vec![damaged]).look.unwrap().check().is_err());
+    }
     let mut shots = guns::Shots::default();
     assert_eq!(x(&gun(0x8), &HELD, &shots), [Some(0.), Some(5.), None]);
     assert_eq!(x(&gun(0), &HELD, &shots), [Some(0.), None, None]);
@@ -785,4 +810,41 @@ fn a_reload_remembers_that_it_began_empty() {
     shots.step(&HELD, 0.1);
     shots.step(&reload(false), 0.1);
     assert!(!shots.emptied);
+}
+
+#[test]
+fn a_gun_just_picked_up_has_not_fired() {
+    let mut shots = guns::Shots::default();
+    let fired = Grip { shots: 1, ..HELD };
+    shots.step(&fired, 0.1);
+    shots.step(&fired, 0.1);
+    assert_eq!(shots.since, Some(0.1));
+    let other = Grip {
+        gun: Some(GunId {
+            inventory_key: 0x77,
+            attachments: 0,
+        }),
+        ..fired
+    };
+    shots.step(&other, 0.1);
+    assert_eq!(shots.since, None);
+}
+
+#[test]
+fn a_shot_shows_at_once_in_the_middle_of_a_crouch() {
+    let model = model();
+    let fired = Grip { shots: 1, ..HELD };
+    let step = |animator: &mut Animator, stance, grip, seconds| {
+        let corners = animator.step(&model, at(0., 0.), stance, grip, seconds);
+        corners.unwrap()[0].position
+    };
+    let mut settled = Animator::default();
+    step(&mut settled, Stance::Crouched, HELD, 9.);
+    let mut moving = Animator::default();
+    step(&mut moving, Stance::Standing, HELD, 9.);
+    step(&mut moving, Stance::Crouched, HELD, 0.01);
+    near(
+        step(&mut moving, Stance::Crouched, fired, 0.01),
+        step(&mut settled, Stance::Crouched, fired, 0.01),
+    );
 }

@@ -177,7 +177,7 @@ impl DrawnArms {
             .get_mut(view.index)
             .context("drawn arms index is out of range")?;
         motion.step(arms, hands.grip, hands.position, hands.seconds)?;
-        let scene = &scenes[arms.held(hands.grip.gun)?];
+        let scene = &scenes[arms.held(motion.gun())?];
         scene.update_vertices(queue, &arms.corners(motion, hands.camera)?)?;
         scene.update_view(queue, view.index, hands.matrix)?;
         scene.encode_view(encoder, color, depth, Clear::Depth, view);

@@ -160,8 +160,13 @@ impl ArmsMotion {
         if grip.gun != before.grip.gun {
             // Another gun comes up on its own; there is nothing to fade from.
             self.fade = Fade::default();
-        } else if busy != before.busy(set) && busy != Busy::Firing {
-            self.fade.begin(before.locals(set));
+        } else if busy != before.busy(set) {
+            if busy == Busy::Firing {
+                // A shot shows at once.
+                self.fade = Fade::default();
+            } else {
+                self.fade.begin(before.locals(set));
+            }
         }
         self.fade.step(seconds, FADE_SECONDS);
         let (slow, fast, amount) = self.pace(set);
@@ -170,17 +175,24 @@ impl ArmsMotion {
         Ok(())
     }
 
-    #[cfg(test)]
+    /// The gun the arms hold.
     pub(super) fn gun(&self) -> Option<GunId> {
         self.grip.gun
     }
 
     fn busy(&self, set: &ArmsSet) -> Busy {
+        // As long as the longer of the clips that show.
+        let [hip, aimed] = &set.fire;
+        let fire = match self.grip.raised {
+            raised if raised <= 0. => hip.seconds(),
+            raised if raised >= 1. => aimed.seconds(),
+            _ => hip.seconds().max(aimed.seconds()),
+        };
         match (self.grip.switch, self.grip.reload, self.shots.since) {
             (Some(SwitchProgress::Lowering(_)), ..) => Busy::Lowering,
             (Some(SwitchProgress::Raising(_)), ..) => Busy::Raising,
             (_, Some(_), _) => Busy::Reloading,
-            (_, _, Some(since)) if since < set.fire[0].seconds() => Busy::Firing,
+            (_, _, Some(since)) if since < fire => Busy::Firing,
             _ => Busy::Holding,
         }
     }

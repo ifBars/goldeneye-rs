@@ -37,6 +37,7 @@ pub struct Grip {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Shots {
     seen: u64,
+    gun: Option<GunId>,
     pub since: Option<f32>,
     reloading: bool,
     /// The running or last reload began without rounds in the magazine.
@@ -48,8 +49,11 @@ impl Shots {
         self.since = if grip.shots > self.seen {
             Some(0.)
         } else {
-            self.since.map(|since| since + seconds)
+            // Another gun has not fired yet.
+            let since = self.since.filter(|_| grip.gun == self.gun);
+            since.map(|since| since + seconds)
         };
+        self.gun = grip.gun;
         self.seen = grip.shots;
         if grip.reload.is_some() && !self.reloading {
             self.emptied = grip.empty;
@@ -106,6 +110,7 @@ impl GunFiles {
                     .transpose()
             };
             Ok(GunLook {
+                mesh: gun.inventory_key,
                 attachments: gun.attachments,
                 idle: script(parts::PARTS_IDLE)?.context("the gun has no parts")?,
                 empty: script(parts::PARTS_EMPTY)?,

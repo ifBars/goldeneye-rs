@@ -383,11 +383,13 @@ fn carry(mesh: &mut Geometry, influences: &mut Vec<Influence>, bone: u8, first_b
     }
 }
 
-fn finite(pose: &LocalPose) -> bool {
-    pose.translation_bits
-        .iter()
-        .chain(&pose.quaternion_bits)
-        .all(|&bits| f32::from_bits(bits).is_finite())
+/// No bone is moved this far. Farther ones could add up to infinity later.
+const FARTHEST: f32 = 1e6;
+
+fn usable(pose: &LocalPose) -> bool {
+    let within =
+        |bits: &[u32; 4], limit: f32| bits.iter().all(|&bits| f32::from_bits(bits).abs() <= limit);
+    within(&pose.translation_bits, FARTHEST) && within(&pose.quaternion_bits, FARTHEST)
 }
 
 fn load_clip(edb: &Edb, skin: &Skin, owner: &Edb, reference: u32) -> Result<Clip> {
@@ -406,8 +408,8 @@ fn load_clip(edb: &Edb, skin: &Skin, owner: &Edb, reference: u32) -> Result<Clip
                 let mut locals = bind.clone();
                 sample(owner, &clip, index, &mut locals)?;
                 ensure!(
-                    locals.iter().all(finite),
-                    "frame {index} has a value that is not a number"
+                    locals.iter().all(usable),
+                    "frame {index} has a value that is no number or far too large"
                 );
                 Ok(locals)
             })

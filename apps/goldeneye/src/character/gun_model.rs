@@ -49,6 +49,8 @@ pub(super) fn fitted(tag: Option<u32>, attachments: u32) -> bool {
 /// keeps still.
 #[derive(Debug, Clone)]
 pub(super) struct GunLook {
+    /// The whole gun as a single plain mesh.
+    pub mesh: u32,
     pub attachments: u32,
     pub idle: GunScript,
     pub empty: Option<GunScript>,
@@ -61,6 +63,7 @@ impl GunLook {
     /// A gun of a single mesh, which never moves.
     pub fn plain(mesh: u32) -> Self {
         Self {
+            mesh,
             attachments: 0,
             idle: GunScript {
                 frames_per_second: 30.,
@@ -89,6 +92,27 @@ impl GunLook {
                 .into_iter()
                 .flatten(),
         )
+    }
+
+    /// Whether every part can be placed on every frame.
+    pub fn check(&self) -> Result<()> {
+        for script in self.scripts() {
+            ensure!(
+                script.frames <= MAXIMUM_FRAMES,
+                "a gun script has {} frames",
+                script.frames
+            );
+            for (_, part) in keyed(script, self.attachments) {
+                for frame in u32::try_from(part.start).unwrap_or(0)..=script.frames {
+                    let place = matrix(script, part, frame as f32, 0)?;
+                    ensure!(
+                        place.iter().all(|value| value.is_finite()),
+                        "a gun part has no place on frame {frame}"
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The script for what the hands do, and the seconds into it.
@@ -142,9 +166,26 @@ pub(super) struct GunModel {
 }
 
 impl GunModel {
-    /// The model, with all parts any script needs as one mesh. Their corners
-    /// stay in each part's own space.
+    /// The model of the gun's parts, or of its single plain mesh if a part
+    /// cannot be read or placed.
     pub fn load(
+        assets: &mut GameAssets,
+        guns: &Edb,
+        look: GunLook,
+        joint: [f32; 3],
+    ) -> Result<(Self, Geometry, BTreeMap<usize, MaterialImage>)> {
+        let plain = look.mesh;
+        look.check()
+            .and_then(|()| Self::load_parts(assets, guns, look, joint))
+            .or_else(|error| {
+                eprintln!("gun {plain:#010x} is drawn as one plain mesh: {error:#}");
+                Self::load_parts(assets, guns, GunLook::plain(plain), joint)
+            })
+    }
+
+    /// All parts any script needs as one mesh. Their corners stay in each
+    /// part's own space.
+    fn load_parts(
         assets: &mut GameAssets,
         guns: &Edb,
         look: GunLook,
@@ -194,10 +235,13 @@ impl GunModel {
         let started = |part: &GunPart| f32::from(part.start) <= frame;
         let mut found = BTreeMap::new();
         for (key, part) in keyed(script, look.attachments) {
-            // A later part takes over the slot.
+            // A later part takes over the slot; of two at once, the last does.
+            let mut after = false;
             let replaced = script.parts.iter().any(|other| {
+                let later = other.start > part.start || (after && other.start == part.start);
+                after |= std::ptr::eq(other, part);
                 other.slot == part.slot
-                    && other.start > part.start
+                    && later
                     && started(other)
                     && fitted(other.tag, look.attachments)
             });
@@ -213,19 +257,23 @@ impl GunModel {
     }
 }
 
+/// Far more than any gun's script runs for.
+const MAXIMUM_FRAMES: u32 = 1024;
 const MAXIMUM_DEPTH: usize = 16;
 
 fn matrix(script: &GunScript, part: &GunPart, frame: f32, depth: usize) -> Result<[f32; 16]> {
     ensure!(depth < MAXIMUM_DEPTH, "gun parts hang from each other");
     let mut pose = Pose::default();
+    // Keys count from when the part appears.
+    let at = frame - f32::from(part.start);
     if !part.position.is_empty() {
-        pose.translation = sample_vector(&keys(&part.position), frame, &mut 0)?.0;
+        pose.translation = sample_vector(&keys(&part.position), at, &mut 0)?.0;
     }
     if !part.turn.is_empty() {
-        pose.rotation = sample_quaternion(&keys(&part.turn), frame, &mut 0)?.0;
+        pose.rotation = sample_quaternion(&keys(&part.turn), at, &mut 0)?.0;
     }
     if !part.scale.is_empty() {
-        let scale = sample_vector(&keys(&part.scale), frame, &mut 0)?.0;
+        let scale = sample_vector(&keys(&part.scale), at, &mut 0)?.0;
         pose.scale[..3].copy_from_slice(&scale);
     }
     let own = pose.matrix()?;

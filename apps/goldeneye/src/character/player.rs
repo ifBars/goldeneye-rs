@@ -244,6 +244,8 @@ impl Animator {
                 // A shot shows at once.
                 if action.hands != Hands::Firing || self.action.hands == Hands::Firing {
                     self.fade.begin(before.locals(model, set));
+                } else {
+                    self.fade = Fade::default();
                 }
                 if action.stance != self.action.stance {
                     self.landed = self.action.stance == Stance::Falling;
@@ -265,6 +267,8 @@ impl Animator {
             }
             self.fade.step(seconds, FADE_SECONDS);
         }
+        // The corners are this gun's, even when no time has passed.
+        self.grip.gun = grip.gun;
         let gun = set.rig.gun.places(&self.grip, &self.shots)?;
         corners(&set.rig, &self.locals(model, set), &gun, placement)
     }
