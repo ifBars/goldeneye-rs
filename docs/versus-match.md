@@ -35,6 +35,14 @@ refuses them. `MissionContext::load_maps` loads only the maps, and
 packed like a StartPoint; property 0 is zero for a normal respawn point and one
 for an opening point in team modes. No trigger or script of the level runs.
 
+`mission::props` places the objects that Generic triggers (type 0) name in their
+own file through property 24: two gates in Archives, 20 objects in Memorial and
+six in Facility. Without the gates, players walked off the edge of Archives. They
+stay put, always present, solid to players and shots. That the original makes them
+solid is inferred from their triangles; what its trigger does with them is not
+reconstructed. Type 39 also names meshes, flat sheets that look like a radar plan,
+and those are left out.
+
 Check levels against your own game image without starting the game:
 
 ```powershell
@@ -48,8 +56,8 @@ free-for-all level is `01a2000d`.
 
 `game/versus.rs` holds the map and the match for a split-screen session.
 `LoadedMission` puts the first player on a spawn point before the first movement
-step, then runs the rules at the end of each frame. A player who falls 30 m below
-the lowest spawn dies and loses a point. The result stays up for 10 seconds, and
+step, then runs the rules at the end of each frame. A player who falls 15 m below
+where they last stood dies and loses a point. The result stays up for 10 seconds, and
 then a new match starts. Both numbers are authored. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
 

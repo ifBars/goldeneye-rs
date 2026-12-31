@@ -22,6 +22,8 @@ const RESTART_SECONDS: f32 = 10.;
 pub(crate) struct Evidence {
     pub level: String,
     pub spawn_points: usize,
+    /// The map's trigger objects: placed, solid and left out.
+    pub objects: [usize; 3],
     pub spawns: u32,
     pub deaths: u32,
     /// The least health each player was hurt to without dying.
@@ -57,12 +59,13 @@ impl Versus {
             "match and split-screen player counts differ"
         );
         Ok(Self {
-            map,
             evidence: Evidence {
                 level: format!("{level:08x}"),
                 spawn_points: spawns.len(),
+                objects: map.props().counts(),
                 ..Evidence::default()
             },
+            map,
             game: Match::new(Rules::DEFAULT, spawns, seed)?,
             first_spawn,
             stood: [first_spawn.position[1]; MAX_PLAYERS],

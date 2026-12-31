@@ -65,7 +65,7 @@ pub fn run(options: Options) -> Result<()> {
             } else {
                 let points = options.at.chunks_exact(3);
                 points
-                    .map(|p| describe(&maps, [p[0], p[1], p[2]]))
+                    .map(|p| describe(&context, &maps, [p[0], p[1], p[2]]))
                     .collect::<Result<Vec<_>>>()
                     .map(Value::from)
             }
@@ -93,7 +93,13 @@ fn selected(maps: &[TriggerMap<'_>], origin: [f32; 3]) -> Result<Option<usize>> 
 }
 
 /// Distance to the first static surface along a line, as metres of `delta`.
-fn line(map: &TriggerMap<'_>, origin: [f32; 3], delta: [f32; 3], slot: u32) -> Result<Option<f32>> {
+fn line(
+    context: &MissionContext,
+    map: &TriggerMap<'_>,
+    origin: [f32; 3],
+    delta: [f32; 3],
+    slot: u32,
+) -> Result<Option<f32>> {
     let line = crate::world_line::LineSnapshot {
         origin,
         delta,
@@ -107,13 +113,20 @@ fn line(map: &TriggerMap<'_>, origin: [f32; 3], delta: [f32; 3], slot: u32) -> R
     };
     let length = delta.iter().map(|n| n * n).sum::<f32>().sqrt();
     let hit = crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(hit.map(|parameter| parameter * length))
+    let prop = context.props().line(context, &line)?;
+    let nearest = [hit, prop].into_iter().flatten().reduce(f32::min);
+    Ok(nearest.map(|parameter| parameter * length))
 }
 
 /// Height of the first surface under a player standing at `feet`.
-fn floor(map: &TriggerMap<'_>, [x, y, z]: [f32; 3], slot: u32) -> Result<Option<f32>> {
+fn floor(
+    context: &MissionContext,
+    map: &TriggerMap<'_>,
+    [x, y, z]: [f32; 3],
+    slot: u32,
+) -> Result<Option<f32>> {
     let top = y + STEP_UP;
-    Ok(line(map, [x, top, z], [0., -DEPTH, 0.], slot)?.map(|down| top - down))
+    Ok(line(context, map, [x, top, z], [0., -DEPTH, 0.], slot)?.map(|down| top - down))
 }
 
 struct Standing {
@@ -124,7 +137,11 @@ struct Standing {
 }
 
 /// The contacts of a player-sized capsule with its feet just below `feet`.
-fn standing(map: &TriggerMap<'_>, [x, y, z]: [f32; 3]) -> Result<Standing> {
+fn standing(
+    context: &MissionContext,
+    map: &TriggerMap<'_>,
+    [x, y, z]: [f32; 3],
+) -> Result<Standing> {
     let mut query_frame = [0.; 16];
     for diagonal in [0, 5, 10, 15] {
         query_frame[diagonal] = 1.;
@@ -147,11 +164,14 @@ fn standing(map: &TriggerMap<'_>, [x, y, z]: [f32; 3]) -> Result<Standing> {
         collector_flags: 0,
         actor_pass: false,
     };
-    let contacts = crate::world_query::live_static_contacts(
+    let mut contacts = crate::world_query::live_static_contacts(
         map.source,
         map.data.descriptor.stored_hash,
         &request,
     )?;
+    context
+        .props()
+        .add_contacts(context, &request, &mut contacts)?;
     Ok(Standing {
         zone_origin: [origin[0], origin[1], origin[2]],
         radius,
@@ -196,7 +216,7 @@ fn search(
             if seen.contains(&key(next)) {
                 continue;
             }
-            match cell(maps, from, next) {
+            match cell(context, maps, from, next) {
                 Ok(Cell::Blocked) => {}
                 Ok(Cell::Hole) => {
                     seen.insert(key(next));
@@ -221,11 +241,14 @@ fn search(
         places
             .iter()
             .take(12)
-            .map(|&(point, cells)| Ok(json!({"cells": cells, "place": describe(maps, point)?})))
+            .map(|&(point, cells)| {
+                Ok(json!({"cells": cells, "place": describe(context, maps, point)?}))
+            })
             .collect()
     };
     Ok(json!({
         "spawn_heights": heights,
+        "trigger_objects_placed_solid_skipped": context.props().counts(),
         "cells_visited": visited,
         "cells_left": open.len(),
         "errors": errors,
@@ -256,7 +279,12 @@ enum Cell {
     Floor(f32, bool),
 }
 
-fn cell(maps: &[TriggerMap<'_>], from: [f32; 3], next: [f32; 3]) -> Result<Cell> {
+fn cell(
+    context: &MissionContext,
+    maps: &[TriggerMap<'_>],
+    from: [f32; 3],
+    next: [f32; 3],
+) -> Result<Cell> {
     let chest = [next[0], next[1] + HEIGHT * 0.5, next[2]];
     let Some(index) = selected(maps, chest)? else {
         return Ok(Cell::Hole);
@@ -266,32 +294,37 @@ fn cell(maps: &[TriggerMap<'_>], from: [f32; 3], next: [f32; 3]) -> Result<Cell>
         let origin = [from[0], from[1] + height, from[2]];
         let reach = 1.4;
         let delta = [(next[0] - from[0]) * reach, 0., (next[2] - from[2]) * reach];
-        if line(map, origin, delta, 0)?.is_some() {
+        if line(context, map, origin, delta, 0)?.is_some() {
             return Ok(Cell::Blocked);
         }
     }
-    let Some(height) = floor(map, next, 0)? else {
+    let Some(height) = floor(context, map, next, 0)? else {
         return Ok(Cell::Hole);
     };
-    let supported = standing(map, [next[0], height, next[2]])?.floors > 0;
+    let supported = standing(context, map, [next[0], height, next[2]])?.floors > 0;
     Ok(Cell::Floor(height, supported))
 }
 
 /// What every loaded map holds at one point.
-fn describe(maps: &[TriggerMap<'_>], feet: [f32; 3]) -> Result<Value> {
+fn describe(context: &MissionContext, maps: &[TriggerMap<'_>], feet: [f32; 3]) -> Result<Value> {
     let chest = [feet[0], feet[1] + HEIGHT * 0.5, feet[2]];
     let selected = selected(maps, chest)?;
     let maps = maps
         .iter()
         .map(|map| {
-            describe_map(map, feet, chest)
+            describe_map(context, map, feet, chest)
                 .unwrap_or_else(|error| json!({"error": format!("{error:#}")}))
         })
         .collect::<Vec<_>>();
     Ok(json!({"feet": feet, "selected_map": selected, "maps": maps}))
 }
 
-fn describe_map(map: &TriggerMap<'_>, feet: [f32; 3], chest: [f32; 3]) -> Result<Value> {
+fn describe_map(
+    context: &MissionContext,
+    map: &TriggerMap<'_>,
+    feet: [f32; 3],
+    chest: [f32; 3],
+) -> Result<Value> {
     let hash = map.data.descriptor.stored_hash;
     let contains = bounds(map).contains(chest)?;
     let mut report = json!({
@@ -304,11 +337,11 @@ fn describe_map(map: &TriggerMap<'_>, feet: [f32; 3], chest: [f32; 3]) -> Result
         return Ok(report);
     }
     report["floor_below"] = json!({
-        "slot_0": floor(map, feet, 0)?,
-        "slot_1": floor(map, feet, 1)?,
+        "slot_0": floor(context, map, feet, 0)?,
+        "slot_1": floor(context, map, feet, 1)?,
     });
     report["drawn_floor_below"] = json!(drawn_floor(map, feet)?);
-    let standing = standing(map, feet)?;
+    let standing = standing(context, map, feet)?;
     report["contacts"] = json!({"all": standing.contacts, "floors": standing.floors});
     let zones =
         crate::world_line::bind_zones(&map.data.spatial, standing.zone_origin, [0., -3., 0.])?

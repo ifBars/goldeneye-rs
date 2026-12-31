@@ -165,15 +165,18 @@ impl StaticCollisionWorld {
                     maximum: bits[1].map(f32::from_bits),
                 })
             })?;
-        let Some(index) = selected else {
-            return Ok(crate::mesh_query::LivePhysicsContacts::empty());
+        let mut contacts = match selected.map(|index| &maps[index]) {
+            Some(map) => crate::world_query::live_static_contacts(
+                map.source,
+                map.data.descriptor.stored_hash,
+                request,
+            )?,
+            None => crate::mesh_query::LivePhysicsContacts::empty(),
         };
-        let map = &maps[index];
-        crate::world_query::live_static_contacts(
-            map.source,
-            map.data.descriptor.stored_hash,
-            request,
-        )
+        context
+            .props()
+            .add_contacts(context, request, &mut contacts)?;
+        Ok(contacts)
     }
 }
 

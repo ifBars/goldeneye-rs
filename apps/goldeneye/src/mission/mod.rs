@@ -6,6 +6,7 @@ mod context;
 pub mod floors;
 mod metadata;
 mod player;
+pub(crate) mod props;
 mod registration;
 mod residency;
 pub(crate) mod resource;
