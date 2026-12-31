@@ -195,6 +195,13 @@ Those rows have no trigger, a message to one is reported as a stall, and
 still stops the load. The wait for input that ends the original's loading
 screen is not reconstructed: evidence keeps naming it for Dam, while play goes on.
 
+For the enemies, `LiveTriggers::cover()` gives the cover, open positions and combat
+zones of the level, and what each character's row links to; `cover_enabled()` says
+which count after a pass, and `zone_contains` where an enemy stands. While
+it is enabled, a zone that characters link to is only theirs; the others use the
+zone they are in. The original finds the two ends of a cover on the level's edge lines
+near the row; both have the row's own position here.
+
 A Generic or Object96 row can place an object, which `game/objects.rs` draws. The
 row's `+0x78` names a model, or a sequence whose opcode-3 commands each show a model
 between two frames; it stands at the row's position and rotation, and is there

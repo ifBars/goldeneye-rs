@@ -957,7 +957,7 @@ fn a_doorway_turns_on_an_area_and_a_generic_remembers_its_visit() {
 }
 
 #[test]
-fn a_zone_gathers_the_cover_and_enemies_inside_its_parts() {
+fn a_zone_gathers_the_cover_inside_its_parts_and_the_enemies_that_link_to_it() {
     const PART: u64 = 5;
     const OPEN: u64 = 6;
     let mut cover = seed(GOAL, TriggerKind::CoverA5, 10.0);
@@ -968,8 +968,11 @@ fn a_zone_gathers_the_cover_and_enemies_inside_its_parts() {
     (zone.numeric[1], zone.numeric[2]) = (3, 1);
     let mut part = seed(PART, TriggerKind::ZoneB3, 9.0);
     part.parent = Some(id(CUE));
-    let enemy = seed(EXIT, TriggerKind::Actor12, 8.0);
-    let seeds = vec![cover, open, zone, part, enemy];
+    let mut enemy = seed(EXIT, TriggerKind::Actor12, 500.0);
+    enemy.links[2] = Link::Trigger(id(GOAL));
+    enemy.links[4] = Link::Trigger(id(CUE));
+    let visitor = seed(TIP, TriggerKind::Actor12, 8.0);
+    let seeds = vec![cover, open, zone, part, enemy, visitor];
     let mut level = level();
     let volume = |seed: &NodeSeed| Volume {
         row: seed.ordinal,
@@ -992,6 +995,12 @@ fn a_zone_gathers_the_cover_and_enemies_inside_its_parts() {
     // The outer zone's own volume, around the open position, does not count.
     assert_eq!(zone.spots, [0, 1]);
     assert_eq!(zone.enemies, [id(EXIT)]);
+    let posts = &level.cover().posts;
+    let post = posts[&id(EXIT)];
+    assert_eq!((post.zone, post.cover), (Some(0), Some(0)));
+    assert_eq!((post.position, posts.len()), (None, 1));
+    assert!(level.zone_contains(0, [8.0, 0.0, 0.0]));
+    assert!(!level.zone_contains(0, [90.0, 0.0, 0.0]));
 
     assert_eq!(level.cover_enabled().spots, [false; 3]);
     run(&mut level, 50.0, 1);

@@ -336,6 +336,13 @@ impl LiveTriggers {
         self.level.cover.enabled(self.runtime.graph())
     }
 
+    /// Whether a point, such as an enemy's feet, is inside the zone.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn zone_contains(&self, zone: usize, point: [f32; 3]) -> bool {
+        let level = &self.level;
+        level.cover.zone_contains(zone, point, &level.volumes)
+    }
+
     /// Queues what a character did. The next pass hears it first, in order.
     #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
     pub fn report_character(&mut self, trigger: TriggerId, report: CharacterReport) {

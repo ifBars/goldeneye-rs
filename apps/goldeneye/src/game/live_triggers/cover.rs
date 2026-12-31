@@ -1,9 +1,11 @@
 //! Where enemies can fight from, as the level's rows give it: cover (kind a5),
 //! open positions (a9) and the combat zones (b3) that limit how many enemies
 //! use them. Choosing between the spots belongs to whoever plays the enemies.
+use std::collections::HashMap;
+
 use ge_core::mission::triggers::{
     TriggerId, TriggerKind,
-    runtime::{Graph, NodeSeed},
+    runtime::{Graph, Link, NodeSeed},
 };
 
 use super::Volume;
@@ -20,8 +22,8 @@ pub(in crate::game) struct Spot {
     pub row: u16,
     /// False for a position in the open.
     pub cover: bool,
-    /// Zero, or one for the second end. Where the ends lie from the row is not
-    /// known, so both have its position.
+    /// Zero, or one for the second end. Both have the row's position for now:
+    /// the original finds the ends on the level's edge lines near it.
     pub end: u8,
     pub position: [f32; 3],
     /// Radians; zero looks along +Z.
@@ -39,9 +41,23 @@ pub(in crate::game) struct Zone {
     pub reacts: bool,
     /// Indices into [`Cover::spots`].
     pub spots: Vec<usize>,
-    /// Character rows that stand in it. The original's own rule for this was
-    /// not looked at.
+    /// Character rows that link to it. While it is enabled it is theirs, and
+    /// no other enemy may use it.
     pub enemies: Vec<TriggerId>,
+    /// The triggers whose volumes it consists of.
+    areas: Vec<TriggerId>,
+}
+
+/// What a character's row links to. An enemy without a zone of its own uses the
+/// nearest one that contains it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::game) struct Post {
+    /// Index into [`Cover::zones`].
+    pub zone: Option<usize>,
+    /// Its first cover and first open position, as indices into
+    /// [`Cover::spots`]. A cover with two ends gives the first.
+    pub cover: Option<usize>,
+    pub position: Option<usize>,
 }
 
 /// All of it, found once when the level is loaded. The indices never change.
@@ -49,6 +65,8 @@ pub(in crate::game) struct Zone {
 pub(in crate::game) struct Cover {
     pub spots: Vec<Spot>,
     pub zones: Vec<Zone>,
+    /// By character row, for those that link to any.
+    pub posts: HashMap<TriggerId, Post>,
 }
 
 /// Which spots and zones are enabled now, by index.
@@ -104,32 +122,73 @@ impl Cover {
         let tops = zones.iter().filter(|seed| parent(seed).is_none());
         let zones = tops.map(|top| {
             let children = zones.iter().filter(|seed| parent(seed) == Some(top.id));
-            let mut areas: Vec<_> = children.map(|child| &volumes[&child.id]).collect();
-            let own = &volumes[&top.id];
+            let mut areas: Vec<_> = children.map(|child| child.id).collect();
             if areas.is_empty() {
-                areas.push(own);
+                areas.push(top.id);
             }
-            let inside = |point| areas.iter().any(|area| contains(area, point));
+            let inside = |point| areas.iter().any(|area| contains(&volumes[area], point));
             let held = spots.iter().enumerate();
             Zone {
                 trigger: top.id,
-                position: own.position,
+                position: volumes[&top.id].position,
                 limit: top.numeric[1],
                 reacts: top.numeric[2] & REACTS != 0,
                 spots: held
                     .filter(|(_, spot)| inside(spot.position))
                     .map(|(index, _)| index)
                     .collect(),
-                enemies: seeds
-                    .iter()
-                    .filter(|seed| seed.kind == TriggerKind::Actor12)
-                    .filter(|seed| inside(volumes[&seed.id].position))
-                    .map(|seed| seed.id)
-                    .collect(),
+                enemies: Vec::new(),
+                areas,
             }
         });
-        let zones = zones.collect();
-        Self { spots, zones }
+        let mut zones: Vec<_> = zones.collect();
+        let mut posts = HashMap::new();
+        for seed in seeds {
+            if seed.kind != TriggerKind::Actor12 {
+                continue;
+            }
+            let links = seed.links.iter().filter_map(|link| match link {
+                Link::Trigger(id) => Some(*id),
+                _ => None,
+            });
+            let spot = |cover: bool| {
+                let mut found = links.clone().filter_map(|id| {
+                    let mut all = spots.iter();
+                    all.position(|spot| spot.trigger == id && spot.cover == cover)
+                });
+                found.next()
+            };
+            let mut own = links.clone().filter_map(|id| {
+                let mut all = zones.iter();
+                all.position(|zone| zone.trigger == id || zone.areas.contains(&id))
+            });
+            let post = Post {
+                zone: own.next(),
+                cover: spot(true),
+                position: spot(false),
+            };
+            if let Some(zone) = post.zone {
+                zones[zone].enemies.push(seed.id);
+            }
+            if post != Post::default() {
+                posts.insert(seed.id, post);
+            }
+        }
+        Self {
+            spots,
+            zones,
+            posts,
+        }
+    }
+
+    pub(super) fn zone_contains(
+        &self,
+        zone: usize,
+        point: [f32; 3],
+        volumes: &super::Volumes,
+    ) -> bool {
+        let areas = self.zones.get(zone).map_or(&[][..], |zone| &zone.areas);
+        areas.iter().any(|area| contains(&volumes[area], point))
     }
 
     pub(super) fn enabled(&self, graph: &Graph) -> Enabled {
