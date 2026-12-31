@@ -65,7 +65,7 @@ pub struct Model {
     pub(super) steps: Vec<[Clip; 4]>,
 }
 
-/// James Bond as the Tutorial dresses him.
+/// Davis, one of the multiplayer characters.
 const RESOURCE: u32 = 0x010a_003e;
 const SKIN: u32 = 0x0d00_025d;
 const ANIMATIONS: u32 = 0x0102_0017;

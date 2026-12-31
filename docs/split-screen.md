@@ -65,7 +65,7 @@ pose, shot marks and the health, ammunition and score its half shows.
 
 ## Characters
 
-Each half shows the other player as James Bond holding a pistol, posed on the CPU
+Each half shows the other player as Davis, one of the multiplayer characters, holding a pistol, posed on the CPU
 from decoded clips (`character/player.rs`). The legs step in one of eight
 directions, running, walking or crouched, at the speed the player really moves.
 The upper body keeps the pistol stance. In a fall the legs play the clips for
