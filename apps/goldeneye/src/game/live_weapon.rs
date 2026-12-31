@@ -5,8 +5,8 @@
 use anyhow::Result;
 use ge_core::{
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Shot, ShotEnd,
-        Sights, Steadiness, StepEvents, Toss, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Shot,
+        ShotEnd, Sights, Steadiness, StepEvents, Toss, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -48,6 +48,7 @@ pub(crate) struct Evidence {
     pub reloads: u64,
     /// Grenades that left the hand or went off in it.
     pub grenades: u64,
+    pub melee_hits: u64,
     pub ammo: Option<Ammo>,
     /// The gun in hand's arm animation times.
     pub handling: Option<Handling>,
@@ -91,6 +92,7 @@ pub(super) struct View {
 pub(super) struct LiveWeapon {
     guns: Arsenal,
     grenades: Grenades,
+    melee: Melee,
     /// What the throwing hand did in the latest step.
     toss: Option<Toss>,
     sights: Sights,
@@ -110,6 +112,7 @@ impl LiveWeapon {
         self.guns = guns;
         self.grenades = Grenades::new(SPAWN_GRENADES);
         self.toss = None;
+        self.melee = Melee::default();
         self.accuracy = Accuracy::default();
         self.note_gun();
     }
@@ -203,7 +206,8 @@ impl LiveWeapon {
 
     fn throw(&mut self, held: Option<(ControlDevice, Buttons)>, dt: f32) {
         let button = held.and_then(|(device, held)| grenade_button(device, held));
-        let pressed = button.is_some_and(|button| self.presses.pressed(held, button));
+        let pressed = !self.melee.swinging()
+            && button.is_some_and(|button| self.presses.pressed(held, button));
         self.toss = self.grenades.step(pressed, button.is_some(), dt);
         match self.toss {
             Some(Toss::Started) => self.guns.put_away(),
@@ -211,6 +215,31 @@ impl LiveWeapon {
             Some(Toss::Thrown { .. } | Toss::Burst) => self.evidence.grenades += 1,
             None => {}
         }
+    }
+
+    /// A melee cancels a reload and is refused during a switch or a throw.
+    fn swing(&mut self, held: Option<(ControlDevice, Buttons)>, dt: f32) {
+        if self.melee.step(dt) {
+            self.guns.resume();
+        }
+        let pressed = held
+            .and_then(|(device, held)| melee_button(device, held))
+            .is_some_and(|button| self.presses.pressed(held, button));
+        if pressed && self.armed() && !self.guns.switching() && !self.grenades.busy() {
+            self.guns.put_away();
+            self.melee.start();
+        }
+    }
+
+    /// Whether this player's swing can land now. Call [`Self::land_melee`] when
+    /// it does.
+    pub fn melee_live(&self) -> bool {
+        self.melee.live()
+    }
+
+    pub fn land_melee(&mut self) {
+        self.melee.land();
+        self.evidence.melee_hits += 1;
     }
 
     /// The grenade that left the hand in the latest [`Self::step`].
@@ -257,6 +286,7 @@ impl LiveWeapon {
         self.events = StepEvents::default();
         let controls = controls(held, &self.presses);
         self.throw(held, dt);
+        self.swing(held, dt);
         if switch_buttons(held).any(|button| self.presses.pressed(held, button)) {
             self.guns.switch_next();
         }
@@ -390,6 +420,19 @@ fn switch_buttons(held: Option<(ControlDevice, Buttons)>) -> impl Iterator<Item 
         None => &[],
     };
     buttons.iter().copied()
+}
+
+/// The melee button of the fresh profile's preset, if it is down. The Remote's
+/// is a gesture; D-pad left, which is the F key, stands in for it.
+fn melee_button(device: ControlDevice, held: Buttons) -> Option<Buttons> {
+    let button = match device {
+        ControlDevice::Remote => Buttons::DPAD_LEFT,
+        ControlDevice::Classic => Buttons::L,
+        // Read only while Z is held.
+        ControlDevice::GameCube if held.contains(Buttons::ZR) => Buttons::B,
+        ControlDevice::GameCube => return None,
+    };
+    held.contains(button).then_some(button)
 }
 
 /// The grenade button of the fresh profile's preset, if it is down.

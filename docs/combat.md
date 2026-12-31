@@ -49,6 +49,10 @@ the heights that divide the body are authored.
   it. A gun that has rested for its settle time shoots straight even while the
   reticle is still open. The random draws are the host's own, and whether a
   shot's own kick widens it is not known; here it does not.
+- `Melee` is a swing with the gun (F, or a pad's left shoulder). It lands between
+  0.2 and 0.43 seconds after the press and kills, as in the original. It cancels
+  a reload, and a wall stops it. The reach of 1.5 units, the 45 degree angle and
+  the 0.7 seconds until the gun fires again are authored.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.

@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, ShotEnd};
+use ge_core::combat::{Body, MELEE_DAMAGE, ShotEnd, in_melee_reach};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -196,6 +196,30 @@ impl LoadedMission {
         let mut hits = self.grenades.step(dt, feet, |origin, direction, length| {
             super::level_line::trace(map, origin, direction, length)
         });
+        for slot in 0..self.weapons.len() {
+            let (Some(from), Some(camera)) = (feet[slot], views[slot].camera) else {
+                continue;
+            };
+            if !self.weapons[slot].melee_live() {
+                continue;
+            }
+            let (eye, target) = (camera.view.eye, camera.view.target);
+            let ahead = std::array::from_fn(|i| target[i] - eye[i]);
+            for (victim, to) in feet.iter().enumerate() {
+                let Some(to) = to.filter(|_| victim != slot) else {
+                    continue;
+                };
+                if in_melee_reach(from, ahead, to) && super::level_line::clear(map, eye, to) {
+                    self.weapons[slot].land_melee();
+                    hits.push(Damage {
+                        attacker: Some(slot),
+                        victim,
+                        amount: MELEE_DAMAGE,
+                    });
+                    break;
+                }
+            }
+        }
         for shot in shots {
             if let ShotEnd::Player(hit) = self.weapons[shot.shooter].resolve(map, &shot, &bodies) {
                 hits.push(Damage {

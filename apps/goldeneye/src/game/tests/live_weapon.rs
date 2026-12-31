@@ -287,3 +287,38 @@ fn a_grenade_puts_the_gun_away_until_it_has_been_thrown() {
         assert_eq!(hold(fire, DT).1, 1);
     }
 }
+
+#[test]
+fn a_melee_blocks_the_trigger_and_lands_once() {
+    for (device, button) in [
+        (ControlDevice::Remote, Buttons::DPAD_LEFT),
+        (ControlDevice::Classic, Buttons::L),
+        (ControlDevice::GameCube, Buttons::ZR.union(Buttons::B)),
+    ] {
+        let mut weapon = armed();
+        let mut shots = 0;
+        let mut live = 0;
+        let fire = super::buttons(device).0;
+        for frame in 0..60 {
+            let buttons = match frame {
+                0 => Buttons::NONE,
+                1..10 => button,
+                _ if frame % 2 == 0 => fire,
+                _ => Buttons::NONE,
+            };
+            let held = Some((device, buttons));
+            let shot = weapon.step(0, held, centred(), DT).unwrap();
+            // 0.7 seconds after the press.
+            if (frame as f32) * DT < 0.7 {
+                assert!(shot.is_none(), "{device:?} fired in frame {frame}");
+            }
+            shots += usize::from(shot.is_some());
+            if weapon.melee_live() {
+                live += 1;
+                weapon.land_melee();
+            }
+        }
+        assert_eq!(live, 1, "{device:?}");
+        assert!(shots > 0, "{device:?}");
+    }
+}

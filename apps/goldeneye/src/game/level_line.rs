@@ -47,3 +47,15 @@ pub(super) fn trace(
         normal,
     }))
 }
+
+/// Whether nothing stands between an eye and the body of a player at `feet`. A
+/// level that cannot be read is in nobody's way.
+pub(super) fn clear(context: &MissionContext, eye: [f32; 3], feet: [f32; 3]) -> bool {
+    let line = [feet[0] - eye[0], feet[1] + 1. - eye[1], feet[2] - eye[2]];
+    let length = line.iter().map(|v| v * v).sum::<f32>().sqrt();
+    length <= 0.
+        || trace(context, eye, line.map(|v| v / length), length)
+            .ok()
+            .flatten()
+            .is_none()
+}

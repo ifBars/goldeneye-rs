@@ -68,7 +68,7 @@ enum Switch {
     Idle,
     /// The gun in hand goes away, and `next` follows.
     Lowering { left: f32, next: usize },
-    /// Out of the way for a grenade.
+    /// Out of use for a grenade or a melee.
     Away,
     /// The gun in hand comes up.
     Raising { left: f32 },
@@ -172,7 +172,8 @@ impl Arsenal {
         true
     }
 
-    /// Puts the gun away for a grenade, dropping any reload or switch.
+    /// Takes the gun out of use for a grenade or a melee, dropping any reload
+    /// or switch.
     pub fn put_away(&mut self) {
         if let Some(gun) = self.guns.get_mut(self.held) {
             gun.weapon.stow();
@@ -183,6 +184,11 @@ impl Arsenal {
     /// Takes the gun out again after [`Self::put_away`].
     pub fn take_out(&mut self) {
         self.switch = self.raise(0.);
+    }
+
+    /// Uses the gun again at once after [`Self::put_away`].
+    pub fn resume(&mut self) {
+        self.switch = Switch::Idle;
     }
 
     /// The gun now in hand comes up, `late` seconds (negative) into it.
