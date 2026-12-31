@@ -12,7 +12,7 @@ parity.
 | `centred` | Ordinary mouse-look, aim point centred | Same as `original` |
 | `free` | The aim point moves inside a zone and the view turns at its edge | The aim point leads the turn slightly and the view catches up |
 
-Choose one with `play --aim-style free`, or press F6 in a mission to switch.
+Choose one with `play --aim-style free`, or press F6 in a mission to switch (F7 for player 2).
 `--mouse-sensitivity` scales the mouse for `centred` and `free`; at 1 a count
 is 0.04 degrees. The choice is not saved yet.
 
@@ -49,6 +49,20 @@ zone.
   screen fraction (the original pointer) or yaw and pitch from the camera.
   `AimPoint::on_screen` projects it for the window. A plain dot marks it in
   `centred` and `free` until the original reticle is drawn.
+
+## Two players
+
+`gameplay_input::local_players` gives each local player a device, an aiming style
+and a mouse sensitivity. One player follows the last device used. With two, a
+device stays with its player:
+
+- Player 1 starts on the keyboard and mouse. The first pad used becomes player 2.
+- A second pad takes player 1 over from the keyboard.
+- An unplugged pad leaves its player without input until a free device is used.
+
+The mouse aims for one player only, and the original pointer is measured inside
+that player's view. F6 changes player 1's style and F7 player 2's. The window
+still asks for one player until split screen is connected.
 
 ## Not done
 

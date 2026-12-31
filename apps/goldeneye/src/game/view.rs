@@ -107,21 +107,28 @@ pub fn developer_render_probe_layers(assets: &Assets) -> Vec<Layer> {
 }
 
 /// A plain dot where the player aims, until the original reticle is drawn.
-/// `point` is a fraction of the window.
-pub fn aim_marker(point: [f32; 2], size: [u32; 2]) -> Vec<Layer> {
-    dot(point, size, 2., [1., 1., 1., 0.9])
+/// `point` is a fraction of the player's `view`, given in window pixels as x,
+/// y, width and height.
+pub fn aim_marker(point: [f32; 2], view: [f32; 4], size: [u32; 2]) -> Vec<Layer> {
+    dot(point, view, size, 2., [1., 1., 1., 0.9])
 }
 
 /// A plain dot where a shot landed, until original effects are drawn.
-pub fn impact_marker(point: [f32; 2], size: [u32; 2]) -> Vec<Layer> {
-    dot(point, size, 1.5, [1., 0.75, 0.3, 0.9])
+pub fn impact_marker(point: [f32; 2], view: [f32; 4], size: [u32; 2]) -> Vec<Layer> {
+    dot(point, view, size, 1.5, [1., 0.75, 0.3, 0.9])
 }
 
-fn dot(point: [f32; 2], size: [u32; 2], radius: f32, color: [f32; 4]) -> Vec<Layer> {
+fn dot(
+    point: [f32; 2],
+    view: [f32; 4],
+    size: [u32; 2],
+    radius: f32,
+    color: [f32; 4],
+) -> Vec<Layer> {
     let [width, height] = size.map(|n| n.max(1) as f32);
     let scale = (width / 640.).min(height / 480.);
-    let x = (point[0] * width - (width - 640. * scale) * 0.5) / scale;
-    let y = (point[1] * height - (height - 480. * scale) * 0.5) / scale;
+    let x = (view[0] + point[0] * view[2] - (width - 640. * scale) * 0.5) / scale;
+    let y = (view[1] + point[1] * view[3] - (height - 480. * scale) * 0.5) / scale;
     let mut out = Vec::new();
     sprite(
         &mut out,

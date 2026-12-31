@@ -1,6 +1,7 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
 use crate::gameplay_input::{
-    aim::{AimInput, AimStyle, RADIANS_PER_COUNT},
+    aim::AimStyle,
+    local_players::{FULL_VIEW, LocalPlayers},
     player::MenuPress,
 };
 use crate::menu::{
@@ -108,9 +109,12 @@ pub fn run(
         developer_camera: session.developer_camera,
         developer_startpoint_camera: session.developer_startpoint_camera,
         movement_probe: session.movement_probe,
-        aim_mode: session.aim_mode,
-        aim_style: session.aim_style,
-        mouse_sensitivity: session.mouse_sensitivity,
+        local_players: LocalPlayers::new(
+            1,
+            session.aim_mode,
+            session.aim_style,
+            session.mouse_sensitivity,
+        ),
         mouse_captured: false,
         gameplay_input: session.gameplay_input,
         keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse::new(
@@ -132,7 +136,6 @@ pub fn run(
         #[cfg(windows)]
         gamepads: start_gamepads(options),
         pads: Default::default(),
-        active_device: Default::default(),
         menu_pad: Default::default(),
         last_pump: Instant::now(),
     };
@@ -406,17 +409,18 @@ impl Native {
                 crate::game::presentation::CameraSource::Live => {
                     let camera = gameplay.camera.expect("checked gameplay camera");
                     let size = [self.config.width, self.config.height];
-                    let aspect = size[0] as f32 / size[1] as f32;
+                    let view = [0., 0., size[0] as f32, size[1] as f32];
+                    let aspect = view[2] / view[3];
                     let mut out = Vec::new();
                     for point in gameplay.impacts.points() {
                         if let Some(point) = camera.project(point, aspect)? {
-                            out.extend(crate::game::view::impact_marker(point, size));
+                            out.extend(crate::game::view::impact_marker(point, view, size));
                         }
                     }
                     if let Some(aim) = gameplay.aim
                         && let Some(point) = aim.on_screen(&camera, aspect)?
                     {
-                        out.extend(crate::game::view::aim_marker(point, size));
+                        out.extend(crate::game::view::aim_marker(point, view, size));
                     }
                     out
                 }
@@ -516,9 +520,8 @@ struct App<'a> {
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     developer_startpoint_camera: bool,
     movement_probe: Option<[f32; 2]>,
-    aim_mode: u8,
-    aim_style: AimStyle,
-    mouse_sensitivity: f64,
+    /// Each local player's device and aiming style.
+    local_players: LocalPlayers,
     /// The window holds and hides the cursor.
     mouse_captured: bool,
     gameplay_input: crate::gameplay_input::script::Script,
@@ -539,9 +542,17 @@ struct App<'a> {
     gamepads: Option<crate::gameplay_input::sdl::SdlInput>,
     /// The latest pumped gamepad frame; empty without a backend.
     pads: crate::gameplay_input::devices::ChannelFrame,
-    active_device: crate::gameplay_input::player::ActiveDevice,
     menu_pad: crate::gameplay_input::player::MenuPad,
     last_pump: Instant,
+}
+
+/// F6 changes the first player's aiming style and F7 the second's.
+fn aim_style_key(key: PhysicalKey) -> Option<usize> {
+    match key {
+        PhysicalKey::Code(KeyCode::F6) => Some(0),
+        PhysicalKey::Code(KeyCode::F7) => Some(1),
+        _ => None,
+    }
 }
 
 /// Bounded and hidden probes must not depend on host devices, so they never
@@ -584,9 +595,12 @@ impl App<'_> {
         Ok(effect)
     }
     /// The centred and free styles hold the cursor while a mission is on
-    /// screen. Hidden and bounded probes never touch the host cursor.
+    /// screen and a player aims with the mouse. Hidden and bounded probes never touch the host cursor.
     fn sync_mouse_capture(&mut self) {
-        let wanted = self.aim_style != AimStyle::Original
+        let player = self.local_players.mouse_player(&self.pads);
+        // With no player on the mouse, the first player's style decides.
+        let style = self.local_players.style(player.unwrap_or(0));
+        let wanted = style != AimStyle::Original
             && self.active
             && !self.options.hidden
             && self.options.frames.is_none()
@@ -604,7 +618,8 @@ impl App<'_> {
                 .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
             if let Err(error) = grabbed {
                 eprintln!("cannot hold the mouse cursor; using the original aim style: {error}");
-                self.aim_style = AimStyle::Original;
+                self.local_players
+                    .set_style(player.unwrap_or(0), AimStyle::Original);
                 return;
             }
         } else if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
@@ -613,13 +628,15 @@ impl App<'_> {
         window.set_cursor_visible(!wanted);
         self.mouse_captured = wanted;
     }
-    fn next_aim_style(&mut self) {
-        self.aim_style = self.aim_style.next();
+    fn next_aim_style(&mut self, player: usize) {
+        let style = self.local_players.style(player).next();
+        self.local_players.set_style(player, style);
         self.sync_mouse_capture();
         if let Some(state) = &self.native {
             state.window.set_title(&format!(
-                "GoldenEye 007 - {} aim (F6 changes)",
-                self.aim_style.label()
+                "GoldenEye 007 - player {} aim: {}",
+                player + 1,
+                style.label()
             ));
         }
     }
@@ -633,7 +650,7 @@ impl App<'_> {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_pump);
         self.last_pump = now;
-        self.active_device
+        self.local_players
             .update(&self.pads, self.keyboard_mouse.take_activity());
         let Some(press) = self.menu_pad.frame(&self.pads, elapsed) else {
             return Ok(());
@@ -693,23 +710,18 @@ impl App<'_> {
             );
         }
         self.sync_mouse_capture();
-        // Mouse counts run down the screen; aim runs up.
-        let [x, y] = self.keyboard_mouse.motion();
-        let gain = RADIANS_PER_COUNT * self.mouse_sensitivity;
-        let aim = AimInput {
-            mode: self.aim_mode,
-            style: self.aim_style,
-            motion: [x * gain, -y * gain],
-            aspect: self
-                .native
-                .as_ref()
-                .map_or(4. / 3., |native| native.aspect()),
-        };
-        let input = self
-            .active_device
-            .player_input(&self.pads, self.keyboard_mouse.sample());
-        self.game
-            .request_frame(now, input, self.movement_probe, aim)?;
+        let sample = self.keyboard_mouse.sample();
+        let motion = self.keyboard_mouse.motion();
+        let [player, _] = self
+            .local_players
+            .inputs(&self.pads, sample, motion, [FULL_VIEW; 2]);
+        if let Some(mut local) = player {
+            if let Some(native) = &self.native {
+                local.aim.aspect = native.aspect();
+            }
+            self.game
+                .request_frame(now, local.input, self.movement_probe, local.aim)?;
+        }
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted
@@ -766,7 +778,7 @@ impl App<'_> {
                     aim: self
                         .game
                         .aim_point()
-                        .filter(|_| self.aim_style != AimStyle::Original),
+                        .filter(|_| self.local_players.style(0) != AimStyle::Original),
                     impacts: self.game.impacts(),
                 },
             )?;
@@ -898,11 +910,13 @@ impl App<'_> {
                         title_confirmation = true;
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
-                    } else if self.game.is_active()
-                        && event.physical_key == PhysicalKey::Code(KeyCode::F6)
+                    } else if let Some(player) =
+                        aim_style_key(event.physical_key).filter(|&player| {
+                            self.game.is_active() && player < self.local_players.count()
+                        })
                     {
                         if !event.repeat {
-                            self.next_aim_style();
+                            self.next_aim_style(player);
                         }
                     } else if let Some(input) = key_input(&event.logical_key) {
                         if !event.repeat
