@@ -3,6 +3,7 @@
 pub(crate) mod arena;
 pub mod cli;
 mod context;
+pub mod floors;
 mod metadata;
 mod player;
 mod registration;

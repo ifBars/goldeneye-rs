@@ -11,8 +11,9 @@ use ge_assets::resource::GameAssets;
 use ge_core::versus::{Damage, Event, Match, Pose, Rules, VersusStatus};
 use serde::Serialize;
 
-/// A player this far below the lowest spawn has left the map. Authored.
-const FALL_DEPTH: f32 = 30.;
+/// A player this far below where they last stood, without landing, has left the
+/// map. Authored; about 1.7 seconds of falling.
+const FALL_DEPTH: f32 = 15.;
 /// How long the result stays up before the next match. Authored.
 const RESTART_SECONDS: f32 = 10.;
 
@@ -33,7 +34,8 @@ pub(super) struct Versus {
     pub map: MissionContext,
     game: Match,
     first_spawn: Pose,
-    lowest_spawn: f32,
+    /// Height at which each player last stood or spawned.
+    stood: [f32; MAX_PLAYERS],
     entered: bool,
     ended_seconds: f32,
     evidence: Evidence,
@@ -54,10 +56,6 @@ impl Versus {
             Rules::DEFAULT.players == MAX_PLAYERS,
             "match and split-screen player counts differ"
         );
-        let lowest_spawn = spawns
-            .iter()
-            .map(|pose| pose.position[1])
-            .fold(f32::INFINITY, f32::min);
         Ok(Self {
             map,
             evidence: Evidence {
@@ -67,7 +65,7 @@ impl Versus {
             },
             game: Match::new(Rules::DEFAULT, spawns, seed)?,
             first_spawn,
-            lowest_spawn,
+            stood: [first_spawn.position[1]; MAX_PLAYERS],
             entered: false,
             ended_seconds: 0.,
         })
@@ -85,11 +83,13 @@ impl Versus {
     }
 
     /// The frame's rules, after both players have moved and shot. `hits` is all
-    /// the damage of the frame. Apply the returned spawns.
+    /// the damage of the frame, and `grounded` tells who stands on something.
+    /// Apply the returned spawns.
     pub fn step(
         &mut self,
         seconds: f32,
         poses: [PlayerPose; MAX_PLAYERS],
+        grounded: [bool; MAX_PLAYERS],
         mut hits: Vec<Damage>,
     ) -> Result<Vec<Event>> {
         if self.game.is_over() {
@@ -101,7 +101,10 @@ impl Versus {
             self.game.restart();
         }
         for (victim, pose) in poses.iter().enumerate() {
-            if pose.position[1] < self.lowest_spawn - FALL_DEPTH {
+            let height = pose.position[1];
+            if grounded[victim] {
+                self.stood[victim] = height;
+            } else if height < self.stood[victim] - FALL_DEPTH {
                 hits.push(Damage {
                     attacker: None,
                     victim,
@@ -125,7 +128,10 @@ impl Versus {
         events.extend(self.game.step(seconds, &poses)?);
         for event in &events {
             match event {
-                Event::Spawned { .. } => self.evidence.spawns += 1,
+                Event::Spawned { slot, pose } => {
+                    self.stood[*slot] = pose.position[1];
+                    self.evidence.spawns += 1;
+                }
                 Event::Died { .. } => self.evidence.deaths += 1,
                 Event::Ended { .. } => self.evidence.matches_ended += 1,
             }

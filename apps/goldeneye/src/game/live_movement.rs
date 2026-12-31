@@ -291,6 +291,13 @@ impl LiveMovement {
         &self.evidence
     }
 
+    /// Whether the latest step stood on a floor.
+    pub fn grounded(&self) -> bool {
+        self.body
+            .as_ref()
+            .is_some_and(|body| body.contact & CONTACT_GROUND != 0)
+    }
+
     /// Where the player aims in the view this frame commits.
     pub fn aim_point(&self) -> Option<AimPoint> {
         self.aim_point

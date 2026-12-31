@@ -259,7 +259,13 @@ impl LoadedMission {
         let Some(versus) = &mut self.versus else {
             return Ok(());
         };
-        let events = versus.step(seconds, [first, second], hits)?;
+        let grounded = [
+            self.movement.grounded(),
+            self.second
+                .as_ref()
+                .is_some_and(|second| second.movement.grounded()),
+        ];
+        let events = versus.step(seconds, [first, second], grounded, hits)?;
         let mut spawned = false;
         for event in events {
             if let ge_core::versus::Event::Spawned { slot, pose } = event {

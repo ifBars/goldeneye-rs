@@ -20,7 +20,7 @@ use ge_core::{
 use serde::Serialize;
 use std::{collections::BTreeMap, path::PathBuf};
 
-const TRIGGERS: TriggerBudget = TriggerBudget {
+pub(super) const TRIGGERS: TriggerBudget = TriggerBudget {
     maps: 128,
     rows: 65_536,
     types: 65_536,

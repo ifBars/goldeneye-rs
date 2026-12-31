@@ -20,6 +20,9 @@ The caller owns everything outside the rules:
 3. Apply the returned events. A spawn places the player and gives a fresh weapon.
 4. Ignore a player's actions while `Match::can_act` is false.
 
+The live match counts a fall of 15 metres below where a player last stood,
+without landing, as leaving the map. That distance is authored.
+
 A kill gives the attacker a point. Killing yourself or dying to the world costs
 one.
 
@@ -49,3 +52,10 @@ step, then runs the rules at the end of each frame. A player who falls 30 m belo
 the lowest spawn dies and loses a point. The result stays up for 10 seconds, and
 then a new match starts. Both numbers are authored. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
+
+`versus-floors` takes the same level option and searches for missing floors. It
+walks a grid outwards from the spawn points and describes every place with no
+collision below, or where the player's own contacts miss the floor: the zone, the
+nearby placed objects and triggers, and whether anything is drawn there. `--at X Y
+Z` describes chosen points instead. Its report holds coordinates, so keep it out
+of the repository.
