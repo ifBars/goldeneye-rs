@@ -20,10 +20,10 @@ pub struct PhoneJoin {
     server: PhoneServer,
     qr: QrCode,
     phones: Phones,
-    /// The player's own choice; until then the panel shows while no phone has
-    /// joined.
+    /// The player's own choice, until the next phone joins. Without one the
+    /// panel shows while no phone is connected.
     shown: Option<bool>,
-    connected: bool,
+    connected: usize,
 }
 
 impl PhoneJoin {
@@ -43,7 +43,7 @@ impl PhoneJoin {
             server,
             phones: Phones::default(),
             shown: None,
-            connected: false,
+            connected: 0,
         })
     }
 
@@ -55,7 +55,7 @@ impl PhoneJoin {
             Screen::Menu
         });
         let pads = self.server.read();
-        self.connected = pads.iter().any(|pad| pad.connected);
+        self.count(pads.iter().filter(|pad| pad.connected).count());
         self.phones.plug_in(&pads, frame, focused);
     }
 
@@ -72,12 +72,20 @@ impl PhoneJoin {
         self.server.send_view(id, Frame { size, pixels, bgra });
     }
 
+    /// A joining phone puts the panel away, also after F8 opened it.
+    fn count(&mut self, connected: usize) {
+        if connected > self.connected {
+            self.shown = None;
+        }
+        self.connected = connected;
+    }
+
     pub fn toggle(&mut self) {
         self.shown = Some(!self.visible());
     }
 
     fn visible(&self) -> bool {
-        self.shown.unwrap_or(!self.connected)
+        self.shown.unwrap_or(self.connected == 0)
     }
 
     /// The join panel, or nothing while it is hidden.
@@ -98,8 +106,9 @@ impl PhoneJoin {
         text(&address, 330., 202., 15., WHITE);
         text("and enter:", 330., 230., 15., BLUE);
         text(self.server.code(), 330., 252., 34., WHITE);
-        text("Same Wi-Fi as this PC.", 330., 306., 15., BLUE);
-        text("F8 hides or shows this", 330., 330., 15., BLUE);
+        text("Same Wi-Fi as this PC.", 330., 300., 15., BLUE);
+        text("This closes when a", 330., 326., 15., BLUE);
+        text("phone joins, or with F8.", 330., 344., 15., BLUE);
         text(
             "Page won't open? Allow the game in Windows Firewall.",
             90.,

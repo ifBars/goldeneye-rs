@@ -1359,13 +1359,12 @@ impl ApplicationHandler for App<'_> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // An inactive window still pumps, so devices read as neutral and
         // hot-plug stays current.
+        // Phones need a fresh frame even where no gamepad backend fills one: in
+        // last pump's frame their own samples would take up the free channels.
+        self.pads = Default::default();
         #[cfg(windows)]
         if let Some(gamepads) = &mut self.gamepads {
             self.pads = gamepads.pump(self.active).clone();
-        }
-        #[cfg(not(windows))]
-        {
-            self.pads = Default::default();
         }
         if let Some(phones) = &mut self.phones {
             phones.pump(&mut self.pads, self.active, self.game.is_active());

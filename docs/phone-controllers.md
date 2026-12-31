@@ -20,7 +20,8 @@ mission, so Safari's own behaviour and the real delay are unconfirmed.
    treats a network marked as public separately; a home network should be
    private.
 3. The main menu shows a QR code. Scan it with the phone's camera and open the
-   link, or type the address and the six digits. F8 hides or shows the panel.
+   link, or type the address and the six digits. The panel closes when a
+   phone joins; F8 opens it for the next one.
 
 The phone then behaves like one more Xbox controller. With two players, its
 first button press claims a player. A phone that drops keeps its place for 30

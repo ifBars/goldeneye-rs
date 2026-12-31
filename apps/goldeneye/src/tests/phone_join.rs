@@ -7,7 +7,7 @@ fn join() -> PhoneJoin {
         server,
         phones: Phones::default(),
         shown: None,
-        connected: false,
+        connected: 0,
     }
 }
 
@@ -18,10 +18,14 @@ fn the_panel_shows_until_a_phone_joins_or_the_player_decides() {
     join.pump(&mut frame, true, false);
     assert_eq!(frame, ChannelFrame::default(), "no phone, no pad");
     assert!(join.visible());
-    join.connected = true;
+    join.count(1);
     assert!(!join.visible());
     join.toggle();
-    assert!(join.visible());
+    join.count(1);
+    assert!(join.visible(), "opened for a second phone");
+    join.count(2);
+    assert!(!join.visible(), "which has joined");
+    join.toggle();
     join.toggle();
     assert!(!join.visible());
 }
