@@ -519,6 +519,26 @@ impl Edb {
             reference,
         )
     }
+    /// Read a combat effect: the meshes, particles and lights of a script.
+    pub fn effect_script(&self, reference: u32) -> Result<crate::effect::EffectScript> {
+        let script = self
+            .frontend_script(reference)?
+            .with_context(|| format!("effect {reference:#010x} is absent"))?;
+        crate::effect::read(script).with_context(|| format!("effect {reference:#010x}"))
+    }
+    pub fn particle(&self, reference: u32) -> Result<crate::effect::Particle> {
+        let table = self.tables.get(9).context("missing particle directory")?;
+        crate::effect::particle(&self.data, table, reference)
+            .with_context(|| format!("particle {reference:#010x}"))?
+            .with_context(|| format!("particle {reference:#010x} is absent"))
+    }
+    /// The marked points of an entity.
+    pub fn locators(&self, entity: usize) -> Result<Vec<crate::effect::Locator>> {
+        match self.entity_component_at(entity, crate::effect::LOCATORS)? {
+            Some(component) => crate::effect::locators(&self.data, component.address),
+            None => Ok(Vec::new()),
+        }
+    }
     /// Read a local font through its native table-twelve descriptor.
     pub fn frontend_font(
         &self,

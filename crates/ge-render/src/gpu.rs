@@ -92,7 +92,7 @@ impl CameraSlots {
     }
 }
 
-struct Material {
+pub(crate) struct Material {
     /// One group per texture frame.
     frames: Vec<wgpu::BindGroup>,
     shown: AtomicUsize,
@@ -102,7 +102,7 @@ struct Material {
 }
 
 impl Material {
-    fn upload(
+    pub fn upload(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
@@ -163,7 +163,7 @@ impl Material {
         self.shown.store(frame, Ordering::Relaxed);
     }
 
-    fn group(&self) -> &wgpu::BindGroup {
+    pub fn group(&self) -> &wgpu::BindGroup {
         &self.frames[self.shown.load(Ordering::Relaxed)]
     }
 }
@@ -236,7 +236,7 @@ pub struct GpuScene {
     pub stats: SceneStats,
 }
 /// Position, UV and normalized color, matching the pipeline's 36-byte stride.
-fn vertex_bytes(vertices: &[ge_assets::scene::Vertex]) -> Vec<u8> {
+pub(crate) fn vertex_bytes(vertices: &[ge_assets::scene::Vertex]) -> Vec<u8> {
     vertices
         .iter()
         .flat_map(|v| {
@@ -556,14 +556,14 @@ fn matrix_bytes(matrix: &[f32; 16]) -> Vec<u8> {
 }
 
 /// Shared by every surface pipeline, so one bind group fits all of them.
-struct BindLayouts {
-    camera: wgpu::BindGroupLayout,
-    material: wgpu::BindGroupLayout,
-    model: wgpu::BindGroupLayout,
+pub(crate) struct BindLayouts {
+    pub camera: wgpu::BindGroupLayout,
+    pub material: wgpu::BindGroupLayout,
+    pub model: wgpu::BindGroupLayout,
 }
 
 impl BindLayouts {
-    fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device) -> Self {
         let uniform = |label| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
@@ -618,7 +618,7 @@ impl BindLayouts {
     }
 }
 
-fn surface_pipeline(
+pub(crate) fn surface_pipeline(
     device: &wgpu::Device,
     layouts: &BindLayouts,
     shader: &wgpu::ShaderModule,

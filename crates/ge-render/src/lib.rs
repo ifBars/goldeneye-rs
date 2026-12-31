@@ -1,5 +1,6 @@
 //! Native GPU map inspection. Surfaces follow the original's basic texture stage and draw flags; fog, environment maps and dynamic lights do not.
 pub mod camera;
+pub mod effects;
 pub mod figure;
 pub mod frontend;
 mod gpu;

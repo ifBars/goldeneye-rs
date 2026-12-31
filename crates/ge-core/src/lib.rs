@@ -4,6 +4,7 @@ pub mod animation;
 pub mod camera;
 pub mod collision;
 pub mod combat;
+pub mod effects;
 pub mod frame;
 pub mod frontend;
 pub mod frontend_animation;
