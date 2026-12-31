@@ -28,7 +28,7 @@ pub(crate) struct PlayerView {
     pub crouch: f32,
     /// The player left the ground in a fall.
     pub falling: bool,
-    pub gun: super::live_weapon::GunView,
+    pub grip: crate::character::Grip,
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,

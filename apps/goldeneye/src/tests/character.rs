@@ -273,11 +273,16 @@ fn arms_sit_on_the_view_wherever_it_looks() {
     near(held(&still, aimed), [10., 20., 29.]);
     // Halfway through a reload the arms are down, and back up at its end.
     let busy = |done| Grip {
-        busy: Some(done),
+        reload: Some([done, 1.]),
         ..Grip::default()
     };
     assert!(held(&still, busy(0.5))[1] < 20.2);
     near(held(&still, busy(1.)), [10.25, 20.5, 29.]);
+    let lowered = Grip {
+        lowered: 1.,
+        ..Grip::default()
+    };
+    assert!(held(&still, lowered)[1] < 20.2);
     // A shot pushes them back, once.
     let mut motion = ArmsMotion::default();
     let fired = Grip {

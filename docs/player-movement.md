@@ -43,7 +43,8 @@ lower. The crouched walking mode and view bob are not bound.
 A drop of more than 1.25 units is a fall: the player keeps its horizontal
 velocity and cannot steer until it lands. The original decides this with a ground
 probe at the edge; the host lets the player steer for the first 1.25 units
-instead. `LiveMovement::take_fall_damage` returns the [airborne
+instead. Only real descent counts, because a body on a slope can lose the ground
+and gather vertical speed without going down. `LiveMovement::take_fall_damage` returns the [airborne
 update](#airborne-update)'s damage as a fraction of full health, and a fall past
 40 units kills before landing. A split-screen match
 applies the damage; the Tutorial has no player health yet. The landing recovery

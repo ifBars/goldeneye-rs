@@ -6,7 +6,7 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, Steadiness,
+        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
         StepEvents, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
@@ -17,7 +17,9 @@ use super::{
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
+use crate::{
+    character::Grip, gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot,
+};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -45,6 +47,8 @@ pub(crate) struct Evidence {
     pub level_query_failures: u64,
     pub reloads: u64,
     pub ammo: Option<Ammo>,
+    /// The gun in hand's arm animation times.
+    pub handling: Option<Handling>,
     /// Frames spent aiming down the sights.
     pub aimed_frames: u64,
 }
@@ -70,17 +74,6 @@ impl Impacts {
     pub fn points(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
         self.0.iter().flatten().map(|(point, _)| *point)
     }
-}
-
-/// How the gun in hand looks this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct GunView {
-    /// From 0 at the hip to 1 at the eye.
-    pub raised: f32,
-    /// Shots so far; a change means the gun fired.
-    pub shots: u64,
-    /// How far a running reload or switch is, from 0 to 1.
-    pub busy: Option<f32>,
 }
 
 /// The committed view a shot leaves from.
@@ -111,7 +104,12 @@ impl LiveWeapon {
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
         self.accuracy = Accuracy::default();
+        self.note_gun();
+    }
+
+    fn note_gun(&mut self) {
         self.evidence.ammo = self.ammo();
+        self.evidence.handling = self.guns.held().map(|gun| gun.spec().handling);
     }
 
     /// What the player carries, for pickups and drops.
@@ -163,11 +161,13 @@ impl LiveWeapon {
         }
     }
 
-    pub fn view(&self) -> GunView {
-        GunView {
+    /// How the gun in hand looks this frame.
+    pub fn grip(&self) -> Grip {
+        Grip {
             raised: self.sights.amount(),
             shots: self.evidence.shots,
-            busy: self.guns.busy(),
+            lowered: self.guns.lowered(),
+            reload: self.guns.reload(),
         }
     }
 
@@ -227,7 +227,7 @@ impl LiveWeapon {
             ..
         } = self.events;
         self.evidence.reloads += u64::from(reload_started);
-        self.evidence.ammo = self.ammo();
+        self.note_gun();
         let (Some((view, aim)), true, Some(gun)) = (aimed, fired, self.guns.held()) else {
             return Ok(None);
         };

@@ -348,7 +348,7 @@ impl Retained for LoadedMission {
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
             view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();
-            view.gun = weapon.view();
+            view.grip = weapon.grip();
             let zoom = weapon.raised().zoom;
             view.camera = view.camera.map(|camera| camera.zoomed(zoom));
         }

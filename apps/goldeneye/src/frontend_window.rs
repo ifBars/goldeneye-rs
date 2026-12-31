@@ -1,6 +1,5 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::character::{DrawnArms, DrawnPlayers, Grip, Placement, Stance};
-use crate::game::live_weapon::GunView;
+use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
 use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
 use crate::menu::{
@@ -326,24 +325,14 @@ impl GameplayGpu {
             // A living player with a weapon sees their own hands.
             let armed = view.status.ammo.is_some() && view.pose.is_some();
             if let Some(arms) = self.arms.as_mut().filter(|_| armed) {
-                let GunView {
-                    raised,
-                    shots,
-                    busy,
-                } = view.gun;
-                let grip = Grip {
-                    raised,
-                    shots,
-                    busy,
-                };
-                let view = (&camera.view, matrix);
+                let through = (&camera.view, matrix);
                 arms.encode(
                     queue,
                     encoder,
                     [color, depth],
-                    view,
+                    through,
                     target,
-                    (grip, seconds),
+                    (view.grip, seconds),
                 )?;
             }
         }

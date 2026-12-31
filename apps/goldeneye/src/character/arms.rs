@@ -20,9 +20,9 @@ const CAMERA_TAG: u32 = 0x28;
 /// How far a shot pushes the gun back, and the seconds it takes to return.
 const KICK: f32 = 0.03;
 const KICK_SECONDS: f32 = 0.15;
-/// How far a reload lowers the arms, and the share of it spent going each way.
+/// How far a reload lowers the arms, and the seconds spent going each way.
 const DIP: f32 = 0.35;
-const DIP_SHARE: f32 = 0.25;
+const DIP_SECONDS: f32 = 0.25;
 
 pub struct Arms {
     pub rig: Rig,
@@ -37,8 +37,10 @@ pub struct Grip {
     pub raised: f32,
     /// Shots so far; a change means the gun fired.
     pub shots: u64,
-    /// How far a running reload or switch is, from 0 to 1.
-    pub busy: Option<f32>,
+    /// How far out of sight a switch has the gun, from 0 to 1.
+    pub lowered: f32,
+    /// Seconds into a running reload, and its whole length.
+    pub reload: Option<[f32; 2]>,
 }
 
 /// One pair of arms' place in time.
@@ -65,9 +67,10 @@ impl ArmsMotion {
         let kick = self
             .since_shot
             .map_or(0., |since| (1. - since / KICK_SECONDS).max(0.));
-        let dip = grip
-            .busy
-            .map_or(0., |done| (done.min(1. - done) / DIP_SHARE).clamp(0., 1.));
+        let reload = grip.reload.map_or(0., |[done, whole]| {
+            (done.min(whole - done) / DIP_SECONDS).clamp(0., 1.)
+        });
+        let dip = reload.max(grip.lowered);
         [
             aimed[0] * grip.raised,
             aimed[1] * grip.raised - DIP * dip,
