@@ -49,15 +49,26 @@ fn a_semi_automatic_weapon_fires_once_per_pull() {
 }
 
 #[test]
-fn an_automatic_weapon_keeps_its_interval() {
-    let mut weapon = Weapon::new(WeaponSpec {
-        mode: FireMode::Automatic,
-        magazine: 100,
-        ..spec()
-    })
-    .unwrap();
-    let shots = (0..60).filter(|_| weapon.step(HOLD, DT).fired).count();
-    assert!((8..=10).contains(&shots), "{shots}");
+fn an_automatic_weapon_keeps_its_rate_at_any_frame_rate() {
+    for rate in [10_u8, 15, 11] {
+        for frames in [60_u8, 144, 50] {
+            let mut weapon = Weapon::new(WeaponSpec {
+                mode: FireMode::Automatic,
+                magazine: 100,
+                shot_interval: 1. / f32::from(rate),
+                ..spec()
+            })
+            .unwrap();
+            let shots = (0..2 * u32::from(frames))
+                .filter(|_| weapon.step(HOLD, 1. / f32::from(frames)).fired)
+                .count();
+            let expected = 2 * usize::from(rate);
+            assert!(
+                (expected..=expected + 1).contains(&shots),
+                "{shots} shots at {rate} a second and {frames} frames"
+            );
+        }
+    }
 }
 
 #[test]

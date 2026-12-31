@@ -60,6 +60,9 @@ pub struct WeaponSpec {
     pub mode: FireMode,
 }
 
+/// Seconds of summed frame times that may be missing when a wait ends.
+const ROUNDING: f32 = 1e-4;
+
 /// A made-up pistol, not the original's numbers.
 pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     damage: Falloff::flat(0.25),
@@ -183,7 +186,8 @@ impl Weapon {
     pub fn step(&mut self, controls: Controls, dt: f32) -> StepEvents {
         let mut events = StepEvents::default();
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
-        self.cooldown = (self.cooldown - dt).max(0.);
+        // The part of a frame past the end of the wait counts toward the next.
+        self.cooldown = (self.cooldown - dt).max(-dt);
         if let Some(left) = self.reload {
             let left = left - dt;
             if left > 0. {
@@ -199,9 +203,14 @@ impl Weapon {
         let held = self.spec.mode == FireMode::Automatic && controls.fire_held;
         let trigger = controls.fire_pressed || held || self.burst > 0;
         if trigger && self.ammo.magazine > 0 {
-            if self.cooldown <= 0. {
+            if self.cooldown <= ROUNDING {
                 self.ammo.magazine -= 1;
-                self.cooldown = self.spec.shot_interval;
+                let carried = if controls.fire_pressed {
+                    0.
+                } else {
+                    self.cooldown.min(0.)
+                };
+                self.cooldown = self.spec.shot_interval + carried;
                 self.burst = match self.spec.mode {
                     // The magazine running out ends a burst.
                     _ if self.ammo.magazine == 0 => 0,
