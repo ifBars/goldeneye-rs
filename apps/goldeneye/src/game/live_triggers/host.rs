@@ -376,8 +376,10 @@ impl Services for Host<'_, '_> {
         match query {
             ScriptQuery::PlayerByteC54 => Some(u32::from(self.frame.player.byte_c54)),
             ScriptQuery::PlayerByteD00 => Some(u32::from(self.frame.player.byte_d00)),
-            // After the load the original reads a different, unidentified word.
-            ScriptQuery::ProfileWord => self.state.starting.then_some(self.level.requested_start),
+            // After the load the original reads a different word. Scripts take
+            // it as the checkpoint this attempt began at, which here is always
+            // the start point New Game asked for.
+            ScriptQuery::ProfileWord => Some(self.level.requested_start),
             ScriptQuery::PlayerHoldsDefaultWeapon => {
                 let guns = &self.level.default_guns;
                 let holds = self.hands.as_ref().is_some_and(|hands| hands.holds(guns));

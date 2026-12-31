@@ -501,6 +501,8 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
     // Event 0x101, which follows the trigger's end.
     program.event_states[2] = 0;
     program.instructions = vec![
+        // The original asks which checkpoint the attempt began at first.
+        Instruction::new(0xbb, 0, 0x1b, 0x17, 0, 0),
         Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
         Instruction::new(0x17, 0, 0, 0, 0, 0),
     ];
