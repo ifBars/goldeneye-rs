@@ -183,6 +183,9 @@ pub enum Screen {
     SoundSettings,
     Extras,
     Credits,
+    /// The host draws its own profile pages here; this model only opens and
+    /// leaves it.
+    SelectProfile,
     /// The selected source action exists, but its runtime is not reconstructed.
     Unavailable(Action),
 }
@@ -200,6 +203,7 @@ impl Screen {
             Self::SoundSettings => "Sound Settings",
             Self::Extras => "Extras",
             Self::Credits => "Credits",
+            Self::SelectProfile => Action::SelectProfile.label(),
             Self::Unavailable(action) => action.label(),
         }
     }
