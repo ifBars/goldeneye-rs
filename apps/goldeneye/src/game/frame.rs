@@ -29,6 +29,10 @@ pub(super) struct Request {
     /// One entry per player; `None` stands still.
     pub players: [Option<LocalInput>; MAX_PLAYERS],
     pub movement_probe: Option<[f32; 2]>,
+    /// The gun each player gets when they start or respawn.
+    pub weapon: Option<ge_core::combat::WeaponSpec>,
+    /// Developer probe: the first player shoots the second.
+    pub duel_probe: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +40,8 @@ pub(super) struct Receipt {
     pub iteration: Iteration,
     /// What each player sees after this frame.
     pub views: [PlayerView; MAX_PLAYERS],
+    /// Per player; absent without a second player or a mission.
+    pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
@@ -108,6 +114,7 @@ impl<C> WorkerLoop<C> {
             views: Default::default(),
             second_movement: None,
             versus: None,
+            weapons: Default::default(),
             loader: None,
             movement: None,
             player: None,
@@ -139,6 +146,8 @@ pub struct Evidence {
     /// The split-screen match.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub versus: Option<super::versus::Evidence>,
+    /// Each player's shots and ammunition.
+    pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub scope: &'static str,
@@ -171,6 +180,9 @@ impl Evidence {
         }
         if receipt.versus.is_some() {
             self.versus = receipt.versus.clone();
+        }
+        for (slot, weapon) in receipt.weapons.iter().enumerate() {
+            self.weapons[slot] = weapon.or(self.weapons[slot]);
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

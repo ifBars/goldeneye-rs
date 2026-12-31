@@ -10,9 +10,10 @@ use ge_core::{
     animation::rotation::euler_order4_matrix,
     camera::{BobGlobals, BobPosture, BobPresets, BobState, update_bob_state},
     input::{
-        ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep, PlayerTurnSets,
-        ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings, TurnSettingsInputs,
-        auto_level, step_pitch, turn_rate, turn_settings, wrap_pitch, yaw_input,
+        Buttons, ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep,
+        PlayerTurnSets, ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings,
+        TurnSettingsInputs, auto_level, step_pitch, turn_rate, turn_settings, wrap_pitch,
+        yaw_input,
     },
     movement::{
         body::{CONTACT_GROUND, CONTACT_TOUCH, FrameTiming, ItemPose, PathBody},
@@ -251,6 +252,7 @@ pub(super) struct LiveMovement {
     /// The latest aim settings, kept while the player has no device.
     last_aim: AimInput,
     frozen: bool,
+    held: Option<(ControlDevice, Buttons)>,
     locomotion: locomotion::State,
     look: Option<Look>,
     body: Option<PathBody>,
@@ -269,6 +271,7 @@ impl LiveMovement {
             aim_point: None,
             last_aim: AimInput::default(),
             frozen: false,
+            held: None,
             locomotion: standing_locomotion(),
             look: None,
             body: None,
@@ -328,8 +331,12 @@ impl LiveMovement {
         self.body = None;
         self.motion = standing_motion();
         self.locomotion = standing_locomotion();
-        self.host_aim.offset = [0.; 2];
         Ok(())
+    }
+
+    /// The device and buttons of the latest frame that read input.
+    pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
+        self.held
     }
 
     pub fn step(
@@ -340,6 +347,7 @@ impl LiveMovement {
         authored_probe: Option<[f32; 2]>,
         elapsed: Duration,
     ) -> Result<()> {
+        self.held = None;
         self.collision.validate(context)?;
         // Motion totals run on, so a player who gets a device back or thaws
         // does not turn by what they missed.
@@ -407,6 +415,7 @@ impl LiveMovement {
             aim_mode,
             dt,
         )?;
+        self.held = Some((input.device, frame.held));
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
         }

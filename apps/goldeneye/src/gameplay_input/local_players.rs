@@ -66,7 +66,7 @@ impl LocalPlayers {
             aim: AimInput {
                 mode,
                 style,
-                motion: [0.; 2],
+                ..AimInput::default()
             },
             sensitivity,
         };

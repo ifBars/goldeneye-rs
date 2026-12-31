@@ -73,3 +73,30 @@ fn an_aim_point_behind_the_view_is_not_drawn() {
     let pointer = AimPoint::Screen([0.25, 0.75]);
     assert_eq!(pointer.on_screen(&camera, 1.0).unwrap(), Some([0.25, 0.75]));
 }
+
+#[test]
+fn a_shot_direction_lands_back_on_the_aim_point() {
+    let camera = CameraSnapshot::developer_probe(&[4.0, 2.0, -3.0, 9.0, 1.0, -7.0, 55.0])
+        .unwrap()
+        .unwrap();
+    for aspect in [16.0 / 9.0, 8.0 / 9.0] {
+        for point in [[0.5, 0.5], [0.2, 0.7], [0.9, 0.1]] {
+            let direction = AimPoint::Screen(point).direction(&camera, aspect).unwrap();
+            let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+            assert!((length - 1.0).abs() < 1e-5);
+            let ahead = std::array::from_fn(|i| camera.view.eye[i] + direction[i] * 30.0);
+            let back = camera.project(ahead, aspect).unwrap().unwrap();
+            assert!(
+                (0..2).all(|i| (back[i] - point[i]).abs() < 1e-3),
+                "{point:?} {back:?}"
+            );
+        }
+        let centre = AimPoint::Screen([0.5; 2])
+            .direction(&camera, aspect)
+            .unwrap();
+        let angles = AimPoint::Angles([0.0; 2])
+            .direction(&camera, aspect)
+            .unwrap();
+        assert!((0..3).all(|i| (centre[i] - angles[i]).abs() < 1e-3));
+    }
+}

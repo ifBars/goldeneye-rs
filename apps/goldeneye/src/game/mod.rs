@@ -2,12 +2,15 @@
 //! All non-Send source ownership remains in its worker; only typed state/counts
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
+mod duel;
 mod evidence;
 mod frame;
 mod host_aim;
 mod live_input;
 mod live_movement;
+pub(crate) mod live_weapon;
 mod loading;
+pub(crate) mod original_gun;
 mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
@@ -57,6 +60,11 @@ pub struct Controller {
     players: usize,
     /// The multiplayer level a split screen loads.
     versus_level: u32,
+    /// The gun players start with; a single player goes without by default.
+    weapon: Option<ge_core::combat::WeaponSpec>,
+    /// The gun split-screen players carry when no other is chosen.
+    versus_weapon: Option<ge_core::combat::WeaponSpec>,
+    duel_probe: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -80,6 +88,9 @@ impl Controller {
             views: Default::default(),
             players: 1,
             versus_level: versus::DEFAULT_LEVEL,
+            weapon: None,
+            versus_weapon: None,
+            duel_probe: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -364,6 +375,10 @@ impl Controller {
             requested_at,
             players,
             movement_probe,
+            weapon: self
+                .weapon
+                .or(self.versus_weapon.filter(|_| self.players > 1)),
+            duel_probe: self.duel_probe,
         }) {
             Ok(()) => {
                 self.frame.requested();
@@ -387,6 +402,21 @@ impl Controller {
     /// One view per local player.
     pub(crate) fn views(&self) -> &[split::PlayerView] {
         &self.views[..self.players]
+    }
+
+    /// Lets split-screen matches play themselves for a hidden check.
+    pub fn set_duel_probe(&mut self, enabled: bool) {
+        self.duel_probe = enabled;
+    }
+
+    /// The gun split-screen players carry.
+    pub fn arm_versus(&mut self, weapon: ge_core::combat::WeaponSpec) {
+        self.versus_weapon = Some(weapon);
+    }
+
+    /// Hands every player this gun at the start and after each respawn.
+    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
+        self.weapon = weapon;
     }
 
     pub fn evidence(&self) -> Evidence {

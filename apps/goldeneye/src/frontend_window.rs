@@ -300,13 +300,22 @@ impl GameplayGpu {
     }
 }
 
-/// Each player's aim marker, inside that player's part of the window.
+/// Each player's aim and shot markers, inside that player's part of the window.
 fn aim_markers(views: &[PlayerView], size: [u32; 2]) -> Result<Vec<Layer>> {
     let mut layers = Vec::new();
     for (view, rect) in views.iter().zip(split::views(size, views.len())) {
         let rect = rect.map(|n| n as f32);
-        if let (Some(camera), Some(aim)) = (&view.camera, view.aim)
-            && let Some(point) = aim.on_screen(camera, rect[2] / rect[3])?
+        let Some(camera) = &view.camera else {
+            continue;
+        };
+        let aspect = rect[2] / rect[3];
+        for point in view.impacts.points() {
+            if let Some(point) = camera.project(point, aspect)? {
+                layers.extend(crate::game::view::impact_marker(point, rect, size));
+            }
+        }
+        if let Some(aim) = view.aim
+            && let Some(point) = aim.on_screen(camera, aspect)?
         {
             layers.extend(crate::game::view::aim_marker(point, rect, size));
         }
@@ -790,7 +799,15 @@ impl App<'_> {
             .as_ref()
             .map_or(self.size, |state| [state.config.width, state.config.height]);
         let areas = split::areas(size, self.local_players.count());
-        let players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        let mut players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        for (player, [_, _, width, height]) in players
+            .iter_mut()
+            .zip(split::views(size, self.local_players.count()))
+        {
+            if let Some(player) = player {
+                player.aim.aspect = width as f32 / height as f32;
+            }
+        }
         self.game.request_frame(now, players, self.movement_probe)?;
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title

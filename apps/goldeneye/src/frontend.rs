@@ -76,6 +76,10 @@ pub struct PlayOptions {
         requires_all = ["frames", "mute", "hidden"]
     )]
     pub dev_gameplay_input: Vec<String>,
+    /// Developer-only split-screen match that plays itself: the first player
+    /// shoots the second, who follows it to every spawn.
+    #[arg(long, requires_all = ["frames", "mute", "hidden"])]
+    pub dev_versus_duel: bool,
     /// Aim option value the pointer turn uses. The host default, 0, pitches
     /// with the pointer. The fresh profile stores 1 (`8022c160`, profile
     /// +0x15c), which levels the pitch unless aiming.
@@ -92,6 +96,18 @@ pub struct PlayOptions {
     /// Multiplayer level resource the split screen plays on; Facility by default.
     #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
     pub versus_level: Option<u32>,
+    /// Start missions with a gun, the P99 unless another is named. Its numbers
+    /// come from the disc, except the reload time. Left mouse or the right
+    /// trigger fires; R or the left face button reloads.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "GUN",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "p99"
+    )]
+    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -377,6 +393,16 @@ pub fn run(options: PlayOptions) -> Result<()> {
             None
         }
     };
+    let weapon = options
+        .stand_in_weapon
+        .map(|gun| gun.load(&mut source))
+        .transpose()?;
+    let versus_weapon = crate::game::original_gun::Gun::Sigmus9
+        .load(&mut source)
+        .unwrap_or_else(|error| {
+            eprintln!("the split screen uses a made-up pistol: {error:#}");
+            ge_core::combat::STAND_IN_PISTOL
+        });
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -386,6 +412,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
+    let mut game = crate::game::Controller::new(path, profile);
+    game.arm(weapon);
+    game.arm_versus(versus_weapon);
+    game.set_duel_probe(options.dev_versus_duel);
+    if let Some(level) = options.versus_level {
+        game.set_versus_level(level);
+    }
     let result = super::frontend_window::run(
         &assets,
         &options.window,
@@ -403,13 +436,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
                 &options.dev_gameplay_input,
             )?,
             menu: session,
-            game: {
-                let mut game = crate::game::Controller::new(path, profile);
-                if let Some(level) = options.versus_level {
-                    game.set_versus_level(level);
-                }
-                game
-            },
+            game,
         },
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {
