@@ -21,6 +21,8 @@ files are local output and are not committed.
 | Networking changes | `cargo test --locked -p ge-net -p ge-net-transport` | Synthetic sessions over a seeded link simulator and loopback QUIC; no game image, no public host |
 | Distribution | `cargo xtask package` | Asset-free native file allowlist and checksums |
 
+See [optional inspection tools](inspection-tools.md) for dependency and fixture boundaries.
+
 Windows builds compile SDL3 from source for the [gamepad backend](gamepad-backend.md).
 They need CMake and the MSVC C toolchain; that page covers the `CMAKE` and
 `CMAKE_GENERATOR` settings.
