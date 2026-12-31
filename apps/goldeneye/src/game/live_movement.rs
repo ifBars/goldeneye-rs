@@ -166,15 +166,18 @@ impl StaticCollisionWorld {
                     maximum: bits[1].map(f32::from_bits),
                 })
             })?;
-        let Some(index) = selected else {
-            return Ok(crate::mesh_query::LivePhysicsContacts::empty());
+        let mut contacts = match selected.map(|index| &maps[index]) {
+            Some(map) => crate::world_query::live_static_contacts(
+                map.source,
+                map.data.descriptor.stored_hash,
+                request,
+            )?,
+            None => crate::mesh_query::LivePhysicsContacts::empty(),
         };
-        let map = &maps[index];
-        crate::world_query::live_static_contacts(
-            map.source,
-            map.data.descriptor.stored_hash,
-            request,
-        )
+        context
+            .props()
+            .add_contacts(context, request, &mut contacts)?;
+        Ok(contacts)
     }
 }
 
@@ -262,6 +265,10 @@ pub(super) struct LiveMovement {
     crouch: Crouch,
     presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
+    /// Where the other local player's feet are, while they are alive.
+    neighbour: Option<[f32; 3]>,
+    /// Whether this player is the one to step off a spot both stand on.
+    yields: bool,
     evidence: Evidence,
     pending: BTreeSet<&'static str>,
 }
@@ -290,12 +297,32 @@ impl LiveMovement {
                 ..Evidence::default()
             },
             pending: BTreeSet::new(),
+            neighbour: None,
+            yields: false,
             collision,
         })
     }
 
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
+    }
+
+    /// The other player to keep apart from in the next steps.
+    pub fn set_neighbour(&mut self, feet: Option<[f32; 3]>) {
+        self.neighbour = feet;
+    }
+
+    /// Makes this the player who steps off a spot both stand on.
+    pub fn yielding(mut self) -> Self {
+        self.yields = true;
+        self
+    }
+
+    /// Whether the latest step stood on a floor.
+    pub fn grounded(&self) -> bool {
+        self.body
+            .as_ref()
+            .is_some_and(|body| body.contact & CONTACT_GROUND != 0)
     }
 
     /// Where the player aims in the view this frame commits.
@@ -371,6 +398,17 @@ impl LiveMovement {
     /// Damage from falls since the last call, as a fraction of full health.
     pub fn take_fall_damage(&mut self) -> Option<f32> {
         self.fall.take_damage()
+    }
+
+    /// What this frame's movement sounded like. Takes the landing.
+    pub fn feet(&mut self) -> super::sounds::Feet {
+        super::sounds::Feet {
+            at: self.evidence.after,
+            // A slope can lose the ground contact of a walking player.
+            grounded: !self.fall.falling(),
+            crouched: self.crouch.crouched(),
+            landing: self.fall.take_landing(),
+        }
     }
 
     pub fn step(
@@ -540,13 +578,7 @@ impl LiveMovement {
                 pitch *= 0.75f64.powf(f64::from(dt) * 10.) as f32;
             }
         }
-        self.aim_point = if centred || dual {
-            Some(AimPoint::Angles([0.; 2]))
-        } else {
-            frame
-                .pointer_valid
-                .then_some(AimPoint::Screen(frame.cursor))
-        };
+        self.aim_point = frame.aim_point(centred || dual);
         if ctx.yaw_velocity != 0. {
             self.evidence.turn_frames += 1;
         }
@@ -681,6 +713,18 @@ impl LiveMovement {
             },
             || Ok(shape.extent()),
         )?;
+        if let Some(other) = self.neighbour {
+            let feet = |at: Vec4| [at[0], at[1], at[2]];
+            let [x, _, z] = super::bodies::keep_apart(
+                feet(before4),
+                feet(pose.position),
+                other,
+                &shape,
+                dt,
+                self.yields,
+            );
+            (pose.position[0], pose.position[2]) = (x, z);
+        }
         let order = item
             .rotation_mode_93()
             .context("player item contact Euler order is unknown")?;

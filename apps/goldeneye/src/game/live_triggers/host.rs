@@ -8,7 +8,7 @@ use ge_core::mission::{
         ItemHandle as HandlerItem, KindEffect, KindReply, Occupant, OccupantQuery, PromptFade,
         Request,
     },
-    trigger_scripts::{CreateGate, ScriptQuery},
+    trigger_scripts::{CreateGate, ScriptEffect, ScriptQuery},
     triggers::{
         AnimatorId, AnimatorRequest, TriggerId,
         runtime::{
@@ -19,13 +19,17 @@ use ge_core::mission::{
 };
 
 use super::{CharacterOrder, character::Character};
-use super::{Frame, Hands, HudRequest, Level, Resources, State, pickup, sequence::Playing};
+use super::{
+    Frame, Hands, HudRequest, Level, Resources, State, TriggerSound, pickup, sequence::Playing,
+};
 
 /// Identities made here start above every item and registration-time animator.
 pub(super) const FIRST_INSTANCE: u64 = 1 << 40;
 const PLAYER: Occupant = Occupant(1);
 /// Occupant query bit under which Radius1b looks for the player.
 const PLAYER_BIT: u32 = 1;
+/// Resource tokens that name one sound.
+const SOUND_CLASS: u32 = 0x2d70;
 /// StartPoint checkpoint: shown unless option bit 5 is set.
 const CHECKPOINT_NOTICE: u32 = 0x4300_0007;
 const CHECKPOINT_SILENT: u32 = 0x20;
@@ -153,8 +157,16 @@ impl Environment for Host<'_, '_> {
 }
 
 impl Effects for Host<'_, '_> {
-    fn play_sound(&mut self, _: TriggerId, _: u32, _: i32) -> Applied {
-        self.state.tally.omit("sound");
+    fn play_sound(&mut self, trigger: TriggerId, resource: u32, _: i32) -> Applied {
+        if resource >> 16 == SOUND_CLASS {
+            let at = self.level.volumes.get(&trigger).map(|v| v.position);
+            self.state.sounds.push(TriggerSound { resource, at });
+        } else {
+            // The index picks from a list whose format is not known.
+            self.state
+                .tally
+                .omit(format!("sound list {resource:#010x}"));
+        }
         Applied::Done
     }
     fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome {
@@ -257,6 +269,11 @@ impl Services for Host<'_, '_> {
             {
                 let order = CharacterOrder::FacePlayer(trigger);
                 self.state.characters.orders.push(order);
+            }
+            Work::Script(ScriptEffect::StripToDefaultWeapon) if self.hands.is_some() => {
+                if let Some(hands) = &mut self.hands {
+                    hands.guns.keep_only(&self.level.default_guns);
+                }
             }
             // Only the gun itself is drawn; its item is not built.
             Work::Kind(KindEffect::RangeSpawn) if self.level.guns.contains_key(&trigger) => {
@@ -371,8 +388,10 @@ impl Services for Host<'_, '_> {
         match query {
             ScriptQuery::PlayerByteC54 => Some(u32::from(self.frame.player.byte_c54)),
             ScriptQuery::PlayerByteD00 => Some(u32::from(self.frame.player.byte_d00)),
-            // After the load the original reads a different, unidentified word.
-            ScriptQuery::ProfileWord => self.state.starting.then_some(self.level.requested_start),
+            // After the load the original reads a different word. Scripts take
+            // it as the checkpoint this attempt began at, which here is always
+            // the start point New Game asked for.
+            ScriptQuery::ProfileWord => Some(self.level.requested_start),
             ScriptQuery::PlayerHoldsDefaultWeapon => {
                 let guns = &self.level.default_guns;
                 let holds = self.hands.as_ref().is_some_and(|hands| hands.holds(guns));

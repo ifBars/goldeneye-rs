@@ -17,7 +17,9 @@ use super::{
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
+use crate::{
+    character::Grip, gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot,
+};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -159,6 +161,16 @@ impl LiveWeapon {
         }
     }
 
+    /// How the gun in hand looks this frame.
+    pub fn grip(&self) -> Grip {
+        Grip {
+            raised: self.sights.amount(),
+            shots: self.evidence.shots,
+            lowered: self.guns.lowered(),
+            reload: self.guns.reload(),
+        }
+    }
+
     pub fn armed(&self) -> bool {
         self.guns.held().is_some()
     }
@@ -170,6 +182,11 @@ impl LiveWeapon {
 
     pub fn ammo(&self) -> Option<Ammo> {
         self.guns.held().map(Gun::ammo)
+    }
+
+    /// The held gun's inventory key; zero for one without a source row.
+    pub fn held_key(&self) -> Option<u32> {
+        Some(self.guns.held()?.id().inventory_key)
     }
 
     /// What the latest step did, for sounds and animation.
@@ -380,10 +397,6 @@ pub(super) fn level_distance(
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
         origin,
         delta: direction.map(|value| value * range),
@@ -395,9 +408,15 @@ pub(super) fn level_distance(
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * range))
+    let level = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let prop = context.props().line(context, &line)?;
+    let nearest = [level, prop].into_iter().flatten().reduce(f32::min);
+    Ok(nearest.map(|parameter| parameter * range))
 }
 
 #[cfg(test)]

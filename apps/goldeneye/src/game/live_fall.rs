@@ -15,6 +15,13 @@ pub(super) struct LiveFall {
     /// A fall far enough to kill has been reported and has not ended.
     killed: bool,
     damage: Option<f32>,
+    landing: Option<Landing>,
+}
+
+/// A fall that ended on its feet or worse, for its sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Landing {
+    pub hard: bool,
 }
 
 impl Default for LiveFall {
@@ -35,6 +42,7 @@ impl Default for LiveFall {
             },
             killed: false,
             damage: None,
+            landing: None,
         }
     }
 }
@@ -73,7 +81,13 @@ impl LiveFall {
                     self.damage = Some(1.);
                 }
             }
-            FallOutcome::Landed { damage, .. } => {
+            FallOutcome::Landed {
+                heavy_impact: hard,
+                damage,
+            } => {
+                if self.falling() {
+                    self.landing = Some(Landing { hard });
+                }
                 if !self.killed && damage.is_some() {
                     self.damage = damage;
                 }
@@ -92,6 +106,11 @@ impl LiveFall {
     /// Damage since the last call, as a fraction of full health.
     pub fn take_damage(&mut self) -> Option<f32> {
         self.damage.take()
+    }
+
+    /// The landing since the last call. Steps and small drops have none.
+    pub fn take_landing(&mut self) -> Option<Landing> {
+        self.landing.take()
     }
 }
 

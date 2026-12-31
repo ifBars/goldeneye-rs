@@ -121,7 +121,7 @@ pub fn requested_bone(
     })
 }
 
-fn local_matrix(current: &super::skeleton::Bone) -> [u32; 16] {
+pub(super) fn local_matrix(current: &super::skeleton::Bone) -> [u32; 16] {
     let mut result = quaternion_matrix(current.local_quaternion_bits());
     result[12..15].copy_from_slice(&current.local_translation_bits()[..3]);
     // Both actor-cache misses and the uncached camera helper force W=1;

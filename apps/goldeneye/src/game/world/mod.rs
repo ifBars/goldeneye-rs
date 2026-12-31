@@ -150,6 +150,12 @@ impl OwnedWorld {
         ))
     }
 
+    pub fn take_trigger_sounds(&mut self) -> Vec<super::live_triggers::TriggerSound> {
+        self.triggers
+            .as_mut()
+            .map_or_else(|_| Vec::new(), |triggers| triggers.take_sounds())
+    }
+
     /// The level's boards that wait for a shot.
     pub fn boards(
         &self,

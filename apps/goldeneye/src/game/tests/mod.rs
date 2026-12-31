@@ -23,6 +23,7 @@ struct NonSendMission {
 impl loading::Retained for NonSendMission {
     fn counts(&self) -> Counts {
         Counts {
+            sound_banks: vec![0x2d50_1234],
             resources: 3,
             maps: 2,
             start_points: 4,
@@ -460,6 +461,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
             enemies: Vec::new(),
             enemy_counts: None,
             second_movement: None,
+            sounds: Vec::new(),
             versus: None,
             loader: None,
             movement: None,

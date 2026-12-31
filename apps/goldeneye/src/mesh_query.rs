@@ -325,6 +325,28 @@ pub(crate) struct LivePhysicsContacts {
 }
 
 impl LivePhysicsContacts {
+    /// Adds the contacts of another collection, whose record keys also start at
+    /// one, after those held here.
+    pub(crate) fn append(&mut self, other: Self) -> Result<()> {
+        let keys = self
+            .records
+            .iter()
+            .map(|record| record.collected_record_key);
+        let records = keys.max().unwrap_or(0);
+        for mut record in other.records {
+            record.collected_record_key = record
+                .collected_record_key
+                .checked_add(records)
+                .context("contact record key overflow")?;
+            self.records.push(record);
+        }
+        for ((key, positions, corner), triangle) in other.triangles.triangles {
+            let key = (key + records, positions, corner);
+            self.triangles.triangles.insert(key, triangle);
+        }
+        Ok(())
+    }
+
     pub(crate) fn empty() -> Self {
         Self {
             records: Vec::new(),

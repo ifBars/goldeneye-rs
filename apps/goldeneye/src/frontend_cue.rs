@@ -10,12 +10,12 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};
 
-const BANK: u32 = 0x2d500001;
+pub(crate) const BANK: u32 = 0x2d500001;
 const SOUND: u32 = 0x2d7011ad;
-const SOUND_INFO: u32 = 0x2d200000;
+pub(crate) const SOUND_INFO: u32 = 0x2d200000;
 const BANK_BYTE_LIMIT: u64 = 8 * 1024 * 1024;
-const INFO_BYTE_LIMIT: u64 = 2 * 1024 * 1024;
-const INFO_ROW_LIMIT: usize = 65_536;
+pub(crate) const INFO_BYTE_LIMIT: u64 = 2 * 1024 * 1024;
+pub(crate) const INFO_ROW_LIMIT: usize = 65_536;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ResourceOrigin {
@@ -33,12 +33,12 @@ pub struct SourceOrigin {
 
 /// Narrow resource reader: archive locations come from the checked file index,
 /// never an embedded resource path or an assumed hardcoded byte offset.
-struct Resource {
+pub(crate) struct Resource {
     assets: GameAssets,
-    origin: ResourceOrigin,
+    pub(crate) origin: ResourceOrigin,
 }
 impl Resource {
-    fn open(disc: &Path, index: &'static str, hash: u32, limit: u64) -> Result<Self> {
+    pub(crate) fn open(disc: &Path, index: &'static str, hash: u32, limit: u64) -> Result<Self> {
         let assets = GameAssets::open(disc, index)?;
         let mut matches = assets
             .index
@@ -102,7 +102,7 @@ impl Resource {
         );
         Ok(resource)
     }
-    fn read(&mut self, at: u64, count: usize) -> Result<Vec<u8>> {
+    pub(crate) fn read(&mut self, at: u64, count: usize) -> Result<Vec<u8>> {
         ensure!(
             at.checked_add(u64::try_from(count)?)
                 .is_some_and(|end| end <= self.origin.bytes),

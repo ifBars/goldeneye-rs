@@ -501,6 +501,8 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
     // Event 0x101, which follows the trigger's end.
     program.event_states[2] = 0;
     program.instructions = vec![
+        // The original asks which checkpoint the attempt began at first.
+        Instruction::new(0xbb, 0, 0x1b, 0x17, 0, 0),
         Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
         Instruction::new(0x17, 0, 0, 0, 0, 0),
     ];
@@ -551,6 +553,37 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
     let ammo = guns.held().unwrap().ammo();
     assert_eq!((ammo.magazine, ammo.reserve), (5, 9));
     assert_eq!(evidence.objectives_by_state, BTreeMap::from([(2, 1)]));
+
+    // A script takes every other gun away.
+    let other = GunId {
+        inventory_key: 7,
+        attachments: 0,
+    };
+    let other = ge_core::combat::Gun::full(other, STAND_IN_PISTOL).unwrap();
+    guns.pick_up(other);
+    let mut level = strip_level(P99);
+    let mut hands = Hands {
+        guns: &mut guns,
+        ground: &mut ground,
+        use_pressed: false,
+        taken: Taken::Nothing,
+    };
+    level.pass(&at(0.0), &mut values, Some(&mut hands));
+    assert_eq!(guns.guns().len(), 1);
+    assert_eq!(guns.held().unwrap().id().inventory_key, P99);
+}
+
+/// A trigger whose script strips the player to the default gun.
+fn strip_level(default_gun: u32) -> LiveTriggers {
+    let mut level = level();
+    let mut program = (*goal_program()).clone();
+    program.instructions = vec![
+        Instruction::new(0x79, 0, 0, 0, 0, 0),
+        Instruction::new(0x17, 0, 0, 0, 0, 0),
+    ];
+    level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+    level.level.default_guns = vec![default_gun];
+    level
 }
 
 /// A target that waits for a shot, then completes the goal.
