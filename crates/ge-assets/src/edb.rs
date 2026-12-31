@@ -671,6 +671,10 @@ impl Edb {
     pub fn entities(&self) -> Result<Vec<Entity>> {
         read_entities(&self.data, &self.tables)
     }
+    /// One root entity descriptor, by its place in the directory.
+    pub fn entity_at(&self, index: usize) -> Result<Entity> {
+        read_entity_at(&self.data, &self.tables, index)
+    }
     /// Decode one selected entity through the same checked geometry reader as
     /// placements. Selection does not imply script placement or material parity.
     pub fn entity_geometry_at(&self, index: usize) -> Result<crate::scene::Geometry> {

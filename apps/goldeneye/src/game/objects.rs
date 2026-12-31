@@ -138,12 +138,16 @@ impl Objects {
     pub fn read(
         context: &MissionContext,
         assets: &mut GameAssets,
+        loaded: Vec<Edb>,
         registry: &Registry,
     ) -> Result<(Self, Vec<ScenePayload>)> {
         let mut files = Files {
             context,
             assets,
-            extra: HashMap::new(),
+            extra: loaded
+                .into_iter()
+                .map(|edb| (edb.header.hash, Some(edb)))
+                .collect(),
         };
         let mut left_out: BTreeMap<String, usize> = BTreeMap::new();
         let mut by_file: BTreeMap<u32, Vec<Part>> = BTreeMap::new();
@@ -182,11 +186,17 @@ impl Objects {
                 batch.placement_index = batch.placement_index.map(|index| first + index);
             }
             for part in &parts {
-                objects.solids.push(solid(edb, part).unwrap_or_else(|_| {
-                    let reason = "a model's collision".to_owned();
-                    *left_out.entry(reason).or_default() += 1;
-                    None
-                }));
+                objects
+                    .solids
+                    .push(solid(edb, part).unwrap_or_else(|error| {
+                        eprintln!(
+                            "model {:x} of {token:08x} does not block the way: {error:#}",
+                            part.entity
+                        );
+                        let reason = "a model's collision".to_owned();
+                        *left_out.entry(reason).or_default() += 1;
+                        None
+                    }));
             }
             objects.parts.extend(parts);
             if scene.geometry.batches.is_empty() {
@@ -428,8 +438,8 @@ fn solid(edb: &Edb, part: &Part) -> Result<Option<Solid>> {
         return Ok(None);
     }
     let source = crate::geometry_source::Source(edb.geometry());
-    let reference = MODEL_AT | u32::try_from(part.entity)?;
-    let model = source.reference(reference)?.context("no model")?;
+    // Models are in the entity directory, not the one geometry links name.
+    let model = edb.entity_at(part.entity)?.address;
     let Some(node) = source.filter_node(model, EVERYTHING)? else {
         return Ok(None);
     };
@@ -470,8 +480,6 @@ fn solid(edb: &Edb, part: &Part) -> Result<Option<Solid>> {
     Ok((!records.records().is_empty()).then_some(solid))
 }
 
-/// A model by its place in its file's directory.
-const MODEL_AT: u32 = 0x8200_0000;
 const RECORDS: usize = 4096;
 /// The filter the level's own contacts use.
 const EVERYTHING: GeometryFilter = GeometryFilter {

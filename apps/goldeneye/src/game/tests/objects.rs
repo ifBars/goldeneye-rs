@@ -186,3 +186,31 @@ fn a_body_touches_the_solid_objects_near_it_after_the_level_itself() {
     };
     assert!(lost.collect_from(&[], &request, &mut contacts).is_err());
 }
+
+#[test]
+fn a_solid_model_is_the_one_its_entity_row_names() {
+    let mut data = crate::mesh_query::tests::data();
+    // Two entities; the geometry directory has one row, and only the second
+    // entity is the mesh.
+    put(&mut data, 0x50, 0x20000);
+    put(&mut data, 0x54, 0x700 - 0x54);
+    put(&mut data, 0x700, 0x0200_0001);
+    put(&mut data, 0x708, 0x780);
+    put(&mut data, 0x714, 0x0200_0002);
+    put(&mut data, 0x71c, 0x100);
+    let edb = Edb::parse(data).unwrap();
+    let part = |entity, solid| Part {
+        trigger: trigger(1),
+        file: FILE,
+        entity,
+        matrix: moved(3.),
+        frames: None,
+        solid,
+    };
+    let found = solid(&edb, &part(1, true)).unwrap().unwrap();
+    // Without a shape of its own for lines, it lets bullets through, as the
+    // level's own models do.
+    assert_eq!((found.node, found.line_node), (0x100, None));
+    assert_eq!(solid(&edb, &part(1, false)).unwrap(), None);
+    assert!(solid(&edb, &part(2, true)).is_err());
+}

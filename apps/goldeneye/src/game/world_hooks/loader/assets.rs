@@ -1,7 +1,7 @@
 //! Bounded archive reads through the worker's actual partition. Index and
 //! payload owners stay local; metadata supplied by a receipt cannot read bytes.
 use anyhow::{Context, Result, ensure};
-use ge_assets::{filelist::Filelist, resource::GameAssets};
+use ge_assets::{edb::Edb, filelist::Filelist, resource::GameAssets};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -25,6 +25,14 @@ impl<'a> Sources<'a> {
             assets,
             indexes: BTreeMap::new(),
         }
+    }
+
+    /// A level's own object file. The original only logs one that is missing.
+    pub fn object_file(&mut self, token: u32) -> Option<Edb> {
+        let loaded = self.assets.load_edb(&format!("0x{token:08x}"));
+        loaded
+            .inspect_err(|error| eprintln!("level file {token:08x} is unavailable: {error:#}"))
+            .ok()
     }
 
     pub fn locate(

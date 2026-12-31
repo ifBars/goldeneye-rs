@@ -177,7 +177,9 @@ impl OwnedWorld {
         context: &crate::mission::MissionContext,
         assets: &mut ge_assets::resource::GameAssets,
     ) -> Vec<super::presentation::ScenePayload> {
-        match super::objects::Objects::read(context, assets, &self.registry) {
+        let loader = self.loader.as_mut();
+        let files = loader.map_or_else(Vec::new, |loader| loader.take_object_files());
+        match super::objects::Objects::read(context, assets, files, &self.registry) {
             Ok((objects, scenes)) => {
                 self.objects = objects;
                 scenes
