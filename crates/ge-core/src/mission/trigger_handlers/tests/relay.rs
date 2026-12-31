@@ -82,8 +82,9 @@ fn active91_ineffective_0x21_suppresses_relay_but_0x22_does_not() {
 }
 
 #[test]
-fn common09_forwards_numeric0_on_0x10_after_base_handler() {
+fn common09_sends_each_link_its_own_word_on_0x10_after_base_handler() {
     let mut rt = links();
+    rt.numeric[3] = 0x4108_0021;
     let mut host = FakeHost::new();
     assert_eq!(
         relay::common09_receive(&mut rt, &mut host, Message(0x4108_0010)),
@@ -94,7 +95,7 @@ fn common09_forwards_numeric0_on_0x10_after_base_handler() {
         delivered(&host),
         vec![
             (Target::Link(0), 0x4108_0022),
-            (Target::Link(3), 0x4108_0022)
+            (Target::Link(3), 0x4108_0021)
         ]
     );
 

@@ -16,13 +16,15 @@ use ge_core::mission::{
     },
 };
 
-use super::{Level, LiveTriggers, Sequence, Shape, UnreadSequence, Volume};
+use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume};
 use crate::{
-    game::world::factory,
+    game::{original_gun::Rack, world::factory},
     mission::{MissionContext, world::TriggerMap},
 };
 
 const OBJECTIVE_LIMIT: usize = 4096;
+/// The rows script op 0x7f compares the gun in hand with.
+const DEFAULT_GUNS: [u32; 2] = [0x4b00_0009, 0x4b00_000e];
 const SEQUENCE_COMMANDS: usize = 4096;
 
 /// Identities of the admitted New Game request.
@@ -59,7 +61,10 @@ pub(in crate::game) fn build(
         volumes: HashMap::new(),
         start_points: HashMap::new(),
         sequences: HashMap::new(),
+        guns: HashMap::new(),
+        default_guns: Vec::new(),
     };
+    place_guns(assets, &seeds, &mut level);
     for seed in &seeds {
         let trigger = registry.trigger(seed.id)?;
         let map = maps
@@ -71,6 +76,7 @@ pub(in crate::game) fn build(
             Volume {
                 row: seed.ordinal,
                 position: std::array::from_fn(|i| f32::from_bits(seed.position_bits[i])),
+                yaw: f32::from_bits(trigger.common().rotation_bits[1]),
                 radius_squared: seed.radius_squared_bits.map(f32::from_bits),
                 shape: (seed.property_mask & property::SHAPE != 0).then(|| shape(map, trigger)),
             },
@@ -139,6 +145,46 @@ pub(in crate::game) fn build(
         }
     };
     Ok(LiveTriggers::new(Graph::new(seeds)?, level, objectives))
+}
+
+/// Reads the gun of every `Range27`. One that cannot be read is left out, and
+/// its trigger then names the missing answer.
+fn place_guns(assets: &mut GameAssets, seeds: &[NodeSeed], level: &mut Level) {
+    let mut placed = seeds
+        .iter()
+        .filter(|seed| seed.kind == TriggerKind::Range27)
+        .peekable();
+    if placed.peek().is_none() {
+        return;
+    }
+    let rack = match Rack::load(assets) {
+        Ok(rack) => rack,
+        Err(error) => {
+            eprintln!("the level's guns are unavailable: {error:#}");
+            return;
+        }
+    };
+    for seed in placed {
+        match rack.gun(seed.word78, seed.numeric[5]) {
+            Ok((inventory_key, spec)) => {
+                let gun = Placed {
+                    inventory_key,
+                    spec,
+                };
+                level.guns.insert(seed.id, gun);
+            }
+            Err(error) => eprintln!(
+                "trigger {} gives {:08x}, which is not supported: {error:#}",
+                seed.ordinal, seed.word78
+            ),
+        }
+    }
+    for key in DEFAULT_GUNS {
+        match rack.gun(key, 0) {
+            Ok((inventory_key, _)) => level.default_guns.push(inventory_key),
+            Err(error) => eprintln!("gun {key:08x} is unavailable: {error:#}"),
+        }
+    }
 }
 
 fn shape(map: &TriggerMap<'_>, trigger: &Trigger) -> Shape {

@@ -83,7 +83,7 @@ fn the_same_gun_gives_its_rounds_once_to_whoever_comes_first() {
     assert!(short.ammo().unwrap().reserve > 0);
     assert_eq!(pickups.note(1), Some(Note::Ammunition));
     assert_eq!(pickups.evidence().ammunition, [0, 1]);
-    assert_eq!(pickups.shown(), [None; MAX_SHOWN]);
+    assert_eq!(pickups.shown(&[]), [None; MAX_SHOWN]);
     pickups.step(1, &mut short, Some(FAR), None, NOTE_SECONDS);
     assert_eq!(pickups.note(1), None);
 }
@@ -93,7 +93,7 @@ fn a_dead_player_takes_nothing_and_a_new_match_starts_clean() {
     let mut pickups = Pickups::default();
     let mut weapon = carrying(7);
     pickups.died(0, &mut weapon, HERE.position);
-    assert_eq!(pickups.shown()[0], Some(HERE.position));
+    assert_eq!(pickups.shown(&[])[0], Some(HERE.position));
     let press = Some((ControlDevice::Remote, Buttons::A));
     pickups.step(0, &mut weapon, None, press, DT);
     assert!(!weapon.armed());
@@ -108,5 +108,5 @@ fn a_view_can_show_every_gun_the_ground_holds() {
         pickups.died(0, &mut carrying(7), HERE.position);
     }
     assert_eq!(pickups.evidence().lying, MAX_SHOWN);
-    assert!(pickups.shown().iter().all(Option::is_some));
+    assert!(pickups.shown(&[]).iter().all(Option::is_some));
 }
