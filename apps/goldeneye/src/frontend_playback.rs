@@ -195,6 +195,7 @@ impl Playback {
         use ge_core::frontend::Setting;
         let music = matches!(self.stage(), Stage::Title | Stage::MainMenu);
         if let Some(audio) = &mut self.audio {
+            audio.set_music_gain(self.settings.gain(Setting::MusicVolume));
             audio.set_gains(
                 if self.session_suspended {
                     0.
@@ -242,7 +243,9 @@ impl Playback {
     pub fn set_paused(&mut self, paused: bool) -> Result<()> {
         self.paused = paused;
         if let Some(audio) = &mut self.audio {
-            let silent = self.audio_clip.is_none() && audio.evidence()?.oneshot_active == 0;
+            let silent = self.audio_clip.is_none()
+                && audio.evidence()?.oneshot_active == 0
+                && !audio.game_active();
             audio.set_paused(paused || silent)?;
         }
         Ok(())
@@ -256,7 +259,9 @@ impl Playback {
         }
         if let Some(audio) = &mut self.audio {
             audio.stop_placed(None);
+            audio.stop_streams();
         }
+        self.game_audio.leave_level();
         self.apply_gains()
     }
     /// Unplugging headphones must not end a match: reopen the output, and play
@@ -280,6 +285,9 @@ impl Playback {
         self.game_audio.expect_guns(keys);
     }
     pub fn enter_level(&mut self, sound_banks: Vec<u32>) {
+        if let Some(audio) = &mut self.audio {
+            audio.stop_streams();
+        }
         self.game_audio.enter_level(sound_banks);
     }
     /// Plays what a mission frame made audible. Never fails the frame.
@@ -338,7 +346,12 @@ impl Playback {
     }
     pub fn tick(&mut self, elapsed: Duration) -> Result<Option<RgbaImage>> {
         self.apply_gains()?;
-        self.game_audio.receive();
+        if self.game_audio.update(self.audio.as_mut())
+            && let Some(audio) = &mut self.audio
+            && let Err(error) = audio.set_paused(self.paused)
+        {
+            eprintln!("in-game music not started: {error:#}");
+        }
         if self.session_suspended {
             self.recover_output();
             return Ok(None);

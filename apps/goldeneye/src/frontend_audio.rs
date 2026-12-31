@@ -18,6 +18,7 @@ const ONE_SHOT_SECONDS: usize = 8;
 const ONE_SHOT_SAMPLES: usize = 192_000 * 2 * ONE_SHOT_SECONDS;
 const ONE_SHOT_GAIN_MAX: f32 = 16.;
 const PLACED_VOICES: usize = 32;
+const STREAMS: usize = 6;
 const LONGEST_DELAY: f32 = 10.;
 /// In-game sounds together are left alone up to here, and bent to stay under
 /// full scale beyond it.
@@ -257,7 +258,7 @@ impl PlacedVoice {
     }
 }
 
-/// Keeps overlapping in-game sounds from being cut off. A host adaptation: how
+/// Keeps overlapping in-game sounds and music from being cut off. A host adaptation: how
 /// the original limited its mix is not known.
 #[derive(Default)]
 struct Limiter {
@@ -279,7 +280,47 @@ impl Limiter {
     }
 }
 
+/// What a stream needs when its first samples arrive.
+#[derive(Debug, Clone, Copy)]
+pub struct StreamStart {
+    /// Never used twice.
+    pub id: u64,
+    pub rate: u32,
+    pub channels: u16,
+    pub gains: [f32; 2],
+    /// Follows the music volume instead of the sound volume.
+    pub music: bool,
+}
+
+/// A long in-game sound, fed while it plays.
+struct StreamVoice {
+    start: StreamStart,
+    buffer: Buffer,
+    /// Nothing more is coming.
+    ended: bool,
+    /// Level, and how much of it goes per second.
+    fade: (f32, f32),
+}
+impl StreamVoice {
+    #[cfg(any(windows, test))]
+    fn next_frame(&mut self, output_rate: u32) -> Option<[f32; 2]> {
+        let (level, fall) = self.fade;
+        if level <= 0. {
+            return None;
+        }
+        let frame = self.buffer.next_frame(output_rate)?;
+        self.fade.0 = level - fall / output_rate as f32;
+        let gains = self.start.gains.map(|gain| gain * level);
+        Some([frame[0] * gains[0], frame[1] * gains[1]])
+    }
+    fn finished(&self) -> bool {
+        self.fade.0 <= 0. || (self.ended && self.buffer.samples.is_empty())
+    }
+}
+
 struct Mixer {
+    streams: [Option<StreamVoice>; STREAMS],
+    music_gain: f32,
     primary: Buffer,
     limiter: Limiter,
     /// In-game sounds. Separate from the frontend voices, so a firefight never
@@ -297,6 +338,8 @@ struct Mixer {
 impl Default for Mixer {
     fn default() -> Self {
         Self {
+            streams: std::array::from_fn(|_| None),
+            music_gain: 1.,
             primary: Buffer::default(),
             limiter: Limiter::default(),
             placed: std::array::from_fn(|_| None),
@@ -438,6 +481,47 @@ impl Mixer {
         *slot = Some(new);
         true
     }
+    fn stream(&mut self, id: u64) -> Option<&mut StreamVoice> {
+        self.streams
+            .iter_mut()
+            .flatten()
+            .find(|voice| voice.start.id == id)
+    }
+    /// Control-thread only: samples are freed here, not in the callback.
+    fn queue_stream(&mut self, start: StreamStart, samples: &[i16]) -> Result<()> {
+        if let Some(voice) = self.stream(start.id) {
+            return voice.buffer.queue(samples);
+        }
+        ensure!(
+            start
+                .gains
+                .iter()
+                .all(|gain| (0. ..=ONE_SHOT_GAIN_MAX).contains(gain)),
+            "stream gain outside host bounds"
+        );
+        let slot = self
+            .streams
+            .iter_mut()
+            .find(|slot| slot.as_ref().is_none_or(StreamVoice::finished))
+            .context("too many streams at once")?;
+        let mut buffer = Buffer::configured(start.rate, start.channels)?;
+        buffer.queue(samples)?;
+        *slot = Some(StreamVoice {
+            start,
+            buffer,
+            ended: false,
+            fade: (1., 0.),
+        });
+        Ok(())
+    }
+    fn stop_streams(&mut self) {
+        self.streams = std::array::from_fn(|_| None);
+    }
+    /// Whether any in-game sound still has something to play.
+    fn game_active(&self) -> bool {
+        self.placed.iter().flatten().any(|v| !v.voice.finished)
+            || self.streams.iter().flatten().any(|v| !v.finished())
+    }
     fn stop_placed(&mut self, sound: Option<u32>) {
         for slot in &mut self.placed {
             if slot
@@ -451,6 +535,7 @@ impl Mixer {
     fn clear(&mut self) {
         self.primary.clear();
         self.stop_placed(None);
+        self.stop_streams();
         self.limiter.level = 0.;
         for slot in &mut self.voices {
             *slot = None;
@@ -482,6 +567,17 @@ impl Mixer {
             if let Some(frame) = placed.next_frame(output_rate) {
                 game[0] += frame[0] * self.sound_gain;
                 game[1] += frame[1] * self.sound_gain;
+            }
+        }
+        for stream in self.streams.iter_mut().flatten() {
+            let bus = if stream.start.music {
+                self.music_gain
+            } else {
+                self.sound_gain
+            };
+            if let Some(frame) = stream.next_frame(output_rate) {
+                game[0] += frame[0] * bus;
+                game[1] += frame[1] * bus;
             }
         }
         let game = self.limiter.next_frame(game, output_rate);
@@ -635,6 +731,61 @@ impl FrontendAudio {
             .buffer
             .lock()
             .is_ok_and(|mut mixer| mixer.play_placed(sound, pcm, gains, delay))
+    }
+    /// Adds samples to a stream, which starts with the first of them.
+    pub fn queue_stream(&mut self, start: StreamStart, samples: &[i16]) -> Result<()> {
+        self.shared
+            .buffer
+            .lock()
+            .map_err(|_| anyhow::anyhow!("frontend audio buffer poisoned"))?
+            .queue_stream(start, samples)
+    }
+    /// How much of a stream is waiting to be played.
+    pub fn stream_seconds(&self, id: u64) -> f32 {
+        self.shared.buffer.lock().map_or(0., |mut mixer| {
+            mixer.stream(id).map_or(0., |voice| {
+                voice.buffer.queued_frames() as f32 / voice.buffer.rate as f32
+            })
+        })
+    }
+    /// The stream plays out what it has and gets no more.
+    pub fn end_stream(&mut self, id: u64) {
+        self.with_stream(id, |voice| voice.ended = true);
+    }
+    pub fn fade_stream(&mut self, id: u64, seconds: f32) {
+        self.with_stream(id, |voice| {
+            voice.ended = true;
+            if seconds > 0. {
+                voice.fade.1 = 1. / seconds;
+            } else {
+                voice.fade.0 = 0.;
+            }
+        });
+    }
+    fn with_stream(&mut self, id: u64, change: impl FnOnce(&mut StreamVoice)) {
+        if let Ok(mut mixer) = self.shared.buffer.lock()
+            && let Some(voice) = mixer.stream(id)
+        {
+            change(voice);
+        }
+    }
+    /// Stops all music and other streams at once.
+    pub fn stop_streams(&mut self) {
+        if let Ok(mut mixer) = self.shared.buffer.lock() {
+            mixer.stop_streams();
+        }
+    }
+    pub fn game_active(&self) -> bool {
+        self.shared
+            .buffer
+            .lock()
+            .is_ok_and(|mixer| mixer.game_active())
+    }
+    /// The volume of in-game music. The title's is the primary gain.
+    pub fn set_music_gain(&mut self, gain: f32) {
+        if let Ok(mut mixer) = self.shared.buffer.lock() {
+            mixer.music_gain = gain.clamp(0., 1.);
+        }
     }
     /// Stops one in-game sound, or all of them.
     pub fn stop_placed(&mut self, sound: Option<u32>) {

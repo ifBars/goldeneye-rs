@@ -25,6 +25,11 @@ use super::{
 
 /// Identities made here start above every item and registration-time animator.
 pub(super) const FIRST_INSTANCE: u64 = 1 << 40;
+/// Whether a word names one sound. `0x2d300000` stands for none.
+pub(super) fn is_sound(resource: u32) -> bool {
+    resource >> 16 == SOUND_CLASS
+}
+
 const PLAYER: Occupant = Occupant(1);
 /// Occupant query bit under which Radius1b looks for the player.
 const PLAYER_BIT: u32 = 1;
@@ -158,7 +163,7 @@ impl Environment for Host<'_, '_> {
 
 impl Effects for Host<'_, '_> {
     fn play_sound(&mut self, trigger: TriggerId, resource: u32, _: i32) -> Applied {
-        if resource >> 16 == SOUND_CLASS {
+        if is_sound(resource) {
             let at = self.level.volumes.get(&trigger).map(|v| v.position);
             self.state.sounds.push(TriggerSound { resource, at });
         } else {
@@ -284,11 +289,15 @@ impl Services for Host<'_, '_> {
             Work::Kind(KindEffect::PickupUnregister) => {
                 self.state.lying.retain(|lying| *lying != trigger);
             }
-            Work::Kind(KindEffect::Checkpoint { options, .. }) => {
+            Work::Kind(KindEffect::Checkpoint { options, sound, .. }) => {
                 if options & CHECKPOINT_SILENT == 0 {
                     self.state.hud.push(HudRequest::Notice(CHECKPOINT_NOTICE));
                 }
-                // The checkpoint itself is not stored.
+                if is_sound(sound) {
+                    self.state.music = Some(sound);
+                }
+                // The checkpoint itself is not stored, and its mixing event
+                // is not run.
                 return Applied::Unavailable;
             }
             _ => return Applied::Unavailable,

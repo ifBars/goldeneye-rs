@@ -137,6 +137,8 @@ pub(super) struct Level {
     pub volumes: HashMap<TriggerId, Volume>,
     /// Numeric 0 of every StartPoint.
     pub start_points: HashMap<TriggerId, u32>,
+    /// Background track of the StartPoint play begins at, its numeric 2.
+    pub start_music: u32,
     /// Sequences by the trigger that creates them.
     pub sequences: HashMap<TriggerId, Sequence>,
     /// Guns by the `Range27` that gives them.
@@ -152,6 +154,8 @@ struct State {
     objectives: Option<ObjectiveRegistry>,
     hud: Vec<HudRequest>,
     sounds: Vec<TriggerSound>,
+    /// The background track that starts next.
+    music: Option<u32>,
     playing: Vec<Playing>,
     next_instance: u64,
     reference_point: Option<[f32; 3]>,
@@ -178,6 +182,7 @@ pub(super) struct LiveTriggers {
 
 impl LiveTriggers {
     pub fn new(graph: Graph, level: Level, objectives: Option<ObjectiveRegistry>) -> Self {
+        let music = Some(level.start_music).filter(|&track| host::is_sound(track));
         let mut runtime = Runtime::new(graph, Kinds::tutorial());
         runtime.set_halt_policy(HaltPolicy::Continue);
         Self {
@@ -188,6 +193,7 @@ impl LiveTriggers {
                 objectives,
                 hud: Vec::new(),
                 sounds: Vec::new(),
+                music,
                 playing: Vec::new(),
                 next_instance: host::FIRST_INSTANCE,
                 reference_point: None,
@@ -266,6 +272,11 @@ impl LiveTriggers {
     /// Sounds started since the last call.
     pub fn take_sounds(&mut self) -> Vec<TriggerSound> {
         std::mem::take(&mut self.state.sounds)
+    }
+
+    /// The background track started since the last call.
+    pub fn take_music(&mut self) -> Option<u32> {
+        self.state.music.take()
     }
 
     /// Applies one report of a character that still lives.

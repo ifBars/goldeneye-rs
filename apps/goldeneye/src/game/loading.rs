@@ -516,6 +516,7 @@ impl Retained for LoadedMission {
         let taken = hands.taken;
         self.pickups.placed(0, taken);
         self.sounds.triggers(self.world.take_trigger_sounds());
+        self.sounds.music(self.world.take_music());
         let request = self
             .frame_input
             .as_ref()

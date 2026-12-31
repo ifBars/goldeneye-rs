@@ -38,7 +38,7 @@ fn every_named_cue_has_a_bounded_audible_stand_in() {
         let mut program = stand_in::Kind::of(cue).unwrap().program();
         assert!(program.range.is_some());
         let voices = program.play([1.; 2], 0., &mut Random::default());
-        let clip = &voices[0].pcm;
+        let clip = pcm(&voices[0]);
         assert!(!clip.samples.is_empty() && clip.samples.len() < 8 * clip.rate as usize);
         let peak = clip.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
         assert!(peak > 1_000, "{cue:?} peaks at {peak}");
@@ -98,6 +98,13 @@ fn an_unreadable_source_sound_is_silent_and_reported_once() {
     assert_eq!(game.evidence().stand_ins, 1);
 }
 
+fn pcm(voice: &program::Voice) -> &crate::frontend_audio::Pcm {
+    match &voice.content {
+        Content::Pcm(pcm) => pcm,
+        Content::Stream(stream) => panic!("stream {stream:#x}"),
+    }
+}
+
 fn put(bytes: &mut [u8], at: usize, value: u32) {
     bytes[at..at + 4].copy_from_slice(&value.to_be_bytes());
 }
@@ -135,8 +142,8 @@ fn a_source_program_sets_level_pitch_delay_and_range() {
     assert_eq!(program.samples(), 2);
     let voices = program.play([1., 0.5], 0., &mut Random::default());
     assert_eq!(voices.len(), 1);
-    assert_eq!(&voices[0].pcm.samples[..], [1, -1]);
-    assert_eq!((voices[0].pcm.rate, voices[0].delay), (64_000, 0.01));
+    assert_eq!(&pcm(&voices[0]).samples[..], [1, -1]);
+    assert_eq!((pcm(&voices[0]).rate, voices[0].delay), (64_000, 0.01));
     assert_eq!(voices[0].gains, [0.25, 0.125]);
 }
 
@@ -255,4 +262,44 @@ fn a_sound_missing_from_the_last_levels_banks_is_asked_for_again() {
     assert!(matches!(game.sounds[&sound], Slot::Loading));
     game.accept(missing(1));
     assert!(matches!(game.sounds[&sound], Slot::Missing));
+}
+
+/// The authored bank whose one sound leads to a stream's record.
+fn track(sound: u32) -> Slot {
+    let mut bytes = programmed_bank(sound);
+    let record = 0xb00;
+    put(&mut bytes, record, 0x2d40_21c5);
+    put(&mut bytes, 0x904, record as u32 - 0x904);
+    let bank = Bank::read(&bytes, 0x2d50_0001, Budget::default()).unwrap();
+    let source = bank.find_sound(sound).unwrap().unwrap();
+    Slot::Ready(Program::decode(bank, source, [2., 30.]).unwrap())
+}
+
+#[test]
+fn a_background_track_starts_once_and_another_takes_over() {
+    let mut game = audio();
+    let [first, second] = [0x2d70_1009, 0x2d70_2458];
+    for sound in [first, second] {
+        game.sounds.insert(sound, track(sound));
+    }
+    let mut change = |sound| {
+        game.play(&[SoundEvent::everywhere(Cue::Music { sound })], &[], None);
+        // Starts the track without giving its reader time to fail.
+        if let Track::Waiting(_) = game.track {
+            game.update(None);
+        }
+        (
+            game.streams
+                .reports
+                .get(&0x2d40_21c5)
+                .map_or(0, |r| r.started),
+            game.track,
+        )
+    };
+    assert_eq!(change(first), (1, Track::Settled(first)));
+    assert_eq!(change(first), (1, Track::Settled(first)));
+    assert_eq!(change(second), (2, Track::Settled(second)));
+    assert_eq!(change(NO_SOUND), (2, Track::None));
+    assert!(game.streams.live().is_empty());
+    assert_eq!(game.evidence().music.len(), 3);
 }

@@ -43,11 +43,18 @@ struct Layer {
 enum Source {
     Wave(Pcm),
     Sound(Box<Program>),
+    Stream(u32),
+}
+
+pub(super) enum Content {
+    Pcm(Pcm),
+    /// Read while it plays. Its pitch and delay are not applied.
+    Stream(u32),
 }
 
 /// One voice to start.
 pub(super) struct Voice {
-    pub pcm: Pcm,
+    pub content: Content,
     pub gains: [f32; 2],
     pub delay: f32,
 }
@@ -111,6 +118,7 @@ impl Program {
         for layer in &source.layers {
             let decoded = match layer.source {
                 LayerSource::Wave(wave) => decode_wave(bank, wave, sound.hash()).map(Source::Wave),
+                LayerSource::Stream(stream) => Ok(Source::Stream(stream)),
                 LayerSource::Sound(nested) => {
                     Self::decode_nested(bank, nested, [minimum, maximum], depth + 1).map(
                         |mut program| {
@@ -134,6 +142,12 @@ impl Program {
                         // Layers that name another sound store a volume of
                         // zero, yet are meant to be heard.
                         Source::Sound(_) => Vec::new(),
+                        // Whether streams do too is not known.
+                        Source::Stream(_) => {
+                            let mut volumes = layer.channel_volumes.clone();
+                            volumes.retain(|&volume| volume != [0; 2]);
+                            volumes
+                        }
                     },
                     source,
                 }),
@@ -163,6 +177,7 @@ impl Program {
             .map(|layer| match &layer.source {
                 Source::Wave(pcm) => pcm.samples.len(),
                 Source::Sound(program) => program.samples(),
+                Source::Stream(_) => 0,
             })
             .sum()
     }
@@ -218,11 +233,16 @@ impl Program {
             };
             match &mut layer.source {
                 Source::Sound(program) => program.collect(inner, distance, random, out),
+                Source::Stream(stream) => out.push(Voice {
+                    content: Content::Stream(*stream),
+                    gains: inner.gains,
+                    delay: inner.delay,
+                }),
                 Source::Wave(pcm) => out.push(Voice {
-                    pcm: Pcm {
+                    content: Content::Pcm(Pcm {
                         rate: (pcm.rate as f32 * pitch_ratio(inner.semitones)) as u32,
                         ..pcm.clone()
-                    },
+                    }),
                     gains: inner.gains,
                     delay: inner.delay,
                 }),

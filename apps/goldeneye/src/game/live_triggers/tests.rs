@@ -174,6 +174,7 @@ fn level() -> LiveTriggers {
             unread_sequences: Vec::new(),
             volumes,
             start_points: HashMap::new(),
+            start_music: 0x2d70_1009,
             sequences: HashMap::from([(id(CUE), sequence)]),
             guns: HashMap::new(),
             default_guns: Vec::new(),
@@ -701,4 +702,26 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
     run(&mut level, 50.0, 20);
     let orders = level.take_character_orders();
     assert_eq!(orders, [CharacterOrder::Remove(id(GOAL))]);
+}
+
+#[test]
+fn a_checkpoint_changes_the_music_only_when_it_names_a_track() {
+    let mut level = level();
+    assert_eq!(level.take_music(), Some(0x2d70_1009));
+    assert_eq!(level.take_music(), None);
+    for (sound, track) in [
+        (0x2d70_2458, Some(0x2d70_2458)),
+        (0x2d30_0000, None),
+        (0, None),
+    ] {
+        let mut start = seed(GOAL, TriggerKind::StartPoint, 0.0);
+        start.numeric[5] = sound;
+        level.runtime = Runtime::new(Graph::new(vec![start]).unwrap(), Kinds::tutorial());
+        level.runtime.set_halt_policy(HaltPolicy::Continue);
+        let mut values = Values::default();
+        level.drive(&at(0.0), &mut values, None, |runtime, host| {
+            vec![runtime.post_message(host, id(GOAL), id(GOAL), Message::new(0xa3))]
+        });
+        assert_eq!(level.take_music(), track);
+    }
 }

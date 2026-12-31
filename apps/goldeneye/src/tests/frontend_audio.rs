@@ -490,3 +490,58 @@ fn loud_overlapping_game_sounds_stay_under_full_scale() {
     assert!(mixer.play_placed(1, pcm(1, &[16384; 2]), [1.; 2], 0.));
     assert_eq!(mixer.next_frame(48_000), [0.5; 2]);
 }
+
+#[test]
+fn a_stream_follows_its_own_volume_plays_out_and_fades() {
+    let start = |id, music| StreamStart {
+        id,
+        rate: 48_000,
+        channels: 1,
+        gains: [1., 0.5],
+        music,
+    };
+    let mut mixer = Mixer {
+        music_gain: 0.5,
+        sound_gain: 0.25,
+        ..Mixer::default()
+    };
+    mixer.queue_stream(start(1, true), &[16384; 2]).unwrap();
+    assert_eq!(mixer.next_frame(48_000), [0.25, 0.125]);
+    mixer.queue_stream(start(2, false), &[16384; 1]).unwrap();
+    assert_eq!(mixer.next_frame(48_000), [0.375, 0.1875]);
+    // Out of samples, it waits for more until it is told there are none.
+    assert_eq!(mixer.next_frame(48_000), [0.; 2]);
+    assert!(mixer.game_active());
+    mixer.queue_stream(start(1, true), &[16384; 1]).unwrap();
+    assert_eq!(mixer.next_frame(48_000), [0.25, 0.125]);
+    for id in [1, 2] {
+        mixer.stream(id).unwrap().ended = true;
+    }
+    assert!(!mixer.game_active());
+
+    mixer.queue_stream(start(3, true), &[16384; 100]).unwrap();
+    mixer.stream(3).unwrap().fade.1 = 4_800.;
+    let levels: Vec<f32> = (0..12).map(|_| mixer.next_frame(48_000)[0]).collect();
+    assert!(levels.is_sorted_by(|a, b| a >= b) && levels[0] == 0.25);
+    assert_eq!(levels[11], 0.);
+    assert!(mixer.stream(3).unwrap().finished());
+}
+
+#[test]
+fn only_so_many_streams_play_and_stopping_drops_them() {
+    let start = |id| StreamStart {
+        id,
+        rate: 32_000,
+        channels: 2,
+        gains: [1.; 2],
+        music: true,
+    };
+    let mut mixer = Mixer::default();
+    for id in 0..STREAMS as u64 {
+        mixer.queue_stream(start(id), &[1; 4]).unwrap();
+    }
+    assert!(mixer.queue_stream(start(99), &[1; 4]).is_err());
+    mixer.stop_streams();
+    assert!(!mixer.game_active());
+    mixer.queue_stream(start(99), &[1; 4]).unwrap();
+}

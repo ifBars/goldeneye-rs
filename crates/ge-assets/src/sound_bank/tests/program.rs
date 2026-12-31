@@ -66,3 +66,14 @@ fn a_nested_sound_is_found_by_row_or_by_hash() {
     let bank = Bank::read(&bytes, BANK, Budget::default()).unwrap();
     assert!(bank.sound(0).unwrap().program().is_err());
 }
+
+#[test]
+fn a_layer_may_name_a_stream_that_is_not_in_the_bank() {
+    let mut bytes = programmed(|b, field| relative(b, field, SOUND + 16));
+    // The first layer's reference now leads to a stream's record.
+    let record = RECORD + 0x40;
+    be(&mut bytes, record, 0x2d40_21c5);
+    relative(&mut bytes, PAIR + 4, record);
+    let layer = &first_program(&bytes).layers[0];
+    assert!(matches!(layer.source, LayerSource::Stream(0x2d40_21c5)));
+}

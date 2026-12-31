@@ -78,6 +78,7 @@ impl Kind {
             Cue::PlayerDeath
             | Cue::WeaponSwitch { .. }
             | Cue::Resource { .. }
+            | Cue::Music { .. }
             | Cue::StopResource { .. }
             | Cue::MatchClock => return None,
         })

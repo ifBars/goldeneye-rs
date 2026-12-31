@@ -90,6 +90,13 @@ impl Sounds {
         }
     }
 
+    pub fn music(&mut self, track: Option<u32>) {
+        if let Some(sound) = track {
+            self.queue
+                .push(SoundEvent::everywhere(Cue::Music { sound }));
+        }
+    }
+
     pub fn hud(&mut self, changes: Vec<ge_core::hud::notices::SoundEvent>) {
         use ge_core::hud::notices::SoundEvent as Change;
         for change in changes {

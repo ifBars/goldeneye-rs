@@ -7,6 +7,8 @@ use anyhow::{Context, Result, ensure};
 const POSITIONED: u32 = 0x0100_0000;
 /// Layer flag: its reference is another sound of this bank, not a wave.
 const NESTED: u8 = 0x02;
+/// Resource class of a sound streamed from its own file.
+const STREAM_CLASS: u32 = 0x2d40_0000;
 const CROSSFADED: u8 = 0x10;
 
 #[derive(Debug, Clone)]
@@ -48,6 +50,8 @@ pub struct Layer<'a> {
 pub enum LayerSource<'a> {
     Wave(Wave<'a>),
     Sound(Sound<'a>),
+    /// A stream, by resource hash.
+    Stream(u32),
 }
 
 impl<'a> Sound<'a> {
@@ -82,9 +86,17 @@ impl<'a> Sound<'a> {
         let source = if flags & NESTED != 0 {
             LayerSource::Sound(self.nested(data, pair + 4)?)
         } else {
-            let row = row(data.relative(pair + 4)?, self.bank.wave_start, WAVE_STRIDE)
-                .context("resident wave reference is not a directory row")?;
-            LayerSource::Wave(self.bank.wave(row)?)
+            let target = data.relative(pair + 4)?;
+            let hash = data.u32(target)?;
+            // A stream's record is in a table of its own, whose rows differ in
+            // size, so only the hash tells the two apart.
+            if hash & 0xfff0_0000 == STREAM_CLASS {
+                LayerSource::Stream(hash)
+            } else {
+                let row = row(target, self.bank.wave_start, WAVE_STRIDE)
+                    .context("resident wave reference is not a directory row")?;
+                LayerSource::Wave(self.bank.wave(row)?)
+            }
         };
         Ok(Layer {
             delay: [data.u16(at + 2)? as i16, data.u16(at + 4)? as i16],

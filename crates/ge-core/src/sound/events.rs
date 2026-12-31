@@ -43,6 +43,10 @@ pub enum Cue {
     MatchEnd,
     /// One beat of the match clock flashing in its last seconds.
     MatchClock,
+    /// The mission's background track from now on; zero is none.
+    Music {
+        sound: u32,
+    },
     /// A sound the game data names itself, such as a trigger's.
     Resource {
         sound: u32,

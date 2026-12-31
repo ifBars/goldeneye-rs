@@ -6,7 +6,8 @@ use serde::Serialize;
 
 const DATA_OFFSET: u64 = 0x800;
 const BLOCK_BYTES: usize = 32;
-const BLOCK_FRAMES: u64 = 56;
+/// Sample frames in one stream block.
+pub const BLOCK_FRAMES: u64 = 56;
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_BLOCKS_PER_READ: usize = 4096;
 

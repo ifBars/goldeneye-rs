@@ -8,6 +8,7 @@ mod choices;
 mod library;
 mod program;
 mod stand_in;
+mod streams;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -21,10 +22,17 @@ use serde::Serialize;
 use crate::frontend_audio::FrontendAudio;
 use choices::Choices;
 use library::{Library, Reply};
-use program::Program;
+use program::{Content, Program};
+use streams::{StreamReport, Streams};
 
 /// Decoded samples kept in memory across all sounds.
 const CACHE_SAMPLES: usize = 32 * 1024 * 1024;
+
+/// How long a track fades when another takes over. The source's own time is not
+/// known for the background track.
+const TRACK_FADE: f32 = 1.;
+/// Names no sound in the source's tables.
+const NO_SOUND: u32 = 0x2d30_0000;
 
 enum Slot {
     Loading,
@@ -52,6 +60,11 @@ pub struct Evidence {
     pub stand_in_times: Vec<String>,
     /// Every sound asked for, by resource.
     pub sounds: BTreeMap<String, SoundReport>,
+    /// Long sounds read while they play, by stream.
+    pub streams: BTreeMap<String, StreamReport>,
+    /// When each background track was asked for, in seconds since the level
+    /// began.
+    pub music: Vec<String>,
     pub scope: &'static str,
 }
 
@@ -106,11 +119,24 @@ pub struct GameAudio {
     random: Random,
     reports: BTreeMap<u32, SoundReport>,
     evidence: Evidence,
+    streams: Streams,
+    track: Track,
+}
+
+/// The mission's background track.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Track {
+    None,
+    /// Its program is still loading.
+    Waiting(u32),
+    Settled(u32),
 }
 
 impl GameAudio {
     pub fn new(disc: PathBuf) -> Self {
         Self {
+            streams: Streams::new(disc.clone()),
+            track: Track::None,
             library: Library::new(disc),
             choices: Choices::default(),
             sounds: BTreeMap::new(),
@@ -147,7 +173,55 @@ impl GameAudio {
         // A sound absent from the last level's banks may be in this one's.
         self.sounds.retain(|_, slot| !matches!(slot, Slot::Missing));
         self.level_began = Instant::now();
+        self.leave_level();
         self.prepare();
+    }
+
+    /// Ends the music and every other long sound. The output drops what it still
+    /// holds of them itself.
+    pub fn leave_level(&mut self) {
+        self.streams.forget();
+        self.track = Track::None;
+    }
+
+    /// Takes finished sounds and keeps long ones going. Call every frame. True
+    /// when the output was given something to play.
+    pub fn update(&mut self, mut output: Output) -> bool {
+        self.receive();
+        if let Track::Waiting(sound) = self.track {
+            match request(&mut self.sounds, &mut self.library, sound) {
+                Slot::Ready(program) => {
+                    self.track = Track::Settled(sound);
+                    for voice in program.play([1.; 2], 0., &mut self.random) {
+                        if let Content::Stream(stream) = voice.content {
+                            self.streams.start(stream, sound, true, voice.gains);
+                        }
+                    }
+                }
+                Slot::Loading => {}
+                Slot::Missing => self.track = Track::Settled(sound),
+            }
+        }
+        self.streams.pump(output.as_deref_mut())
+    }
+
+    fn change_track(&mut self, sound: u32, output: Output) {
+        if matches!(self.track, Track::Waiting(now) | Track::Settled(now) if now == sound) {
+            return;
+        }
+        self.streams.stop(|_, music| music, TRACK_FADE, output);
+        self.track = if matches!(sound, 0 | NO_SOUND) {
+            Track::None
+        } else {
+            self.reports.entry(sound).or_default().triggered += 1;
+            Track::Waiting(sound)
+        };
+        if self.evidence.music.len() < STAND_IN_TIMES {
+            let seconds = self.level_began.elapsed().as_secs_f32();
+            self.evidence
+                .music
+                .push(format!("{seconds:.2} {sound:#010x}"));
+        }
     }
 
     fn preload(&mut self, weapon: u32) {
@@ -164,6 +238,12 @@ impl GameAudio {
                 if let Some(output) = &mut output {
                     output.stop_placed(Some(sound));
                 }
+                self.streams
+                    .stop(|live, _| live == sound, 0., output.as_deref_mut());
+                continue;
+            }
+            if let Cue::Music { sound } = event.cue {
+                self.change_track(sound, output.as_deref_mut());
                 continue;
             }
             if let Cue::WeaponSwitch { weapon } | Cue::Pickup { item: weapon } = event.cue {
@@ -187,6 +267,7 @@ impl GameAudio {
             output,
             random: &mut self.random,
             evidence: &mut self.evidence,
+            streams: &mut self.streams,
         };
         let mut ready = false;
         let mut loading = false;
@@ -297,6 +378,12 @@ impl GameAudio {
                 .iter()
                 .map(|(sound, report)| (format!("{sound:#010x}"), report.clone()))
                 .collect(),
+            streams: self
+                .streams
+                .reports
+                .iter()
+                .map(|(stream, report)| (format!("{stream:#010x}"), report.clone()))
+                .collect(),
             ..self.evidence.clone()
         }
     }
@@ -328,6 +415,7 @@ struct Stage<'a, 'o> {
     output: &'a mut Output<'o>,
     random: &'a mut Random,
     evidence: &'a mut Evidence,
+    streams: &'a mut Streams,
 }
 
 impl Stage<'_, '_> {
@@ -345,9 +433,15 @@ impl Stage<'_, '_> {
         let mut inaudible = 0;
         for voice in program.play(heard.gains(), distance, self.random) {
             inaudible += u64::from(voice.gains == [0.; 2]);
-            let started = self.output.as_mut().is_none_or(|output| {
-                output.play_placed(sound, voice.pcm, voice.gains, delay + voice.delay)
-            });
+            let started = match voice.content {
+                Content::Stream(stream) => {
+                    self.streams.start(stream, sound, false, voice.gains);
+                    true
+                }
+                Content::Pcm(pcm) => self.output.as_mut().is_none_or(|output| {
+                    output.play_placed(sound, pcm, voice.gains, delay + voice.delay)
+                }),
+            };
             if started {
                 self.evidence.started += 1;
             } else {

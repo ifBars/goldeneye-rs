@@ -83,8 +83,27 @@ use. A texture's `game_flags` low five bits can name another surface; choosing b
 it is not wired up yet. The timed reload sounds of other weapons are events of
 their animation scripts, which are not read for sound yet.
 
+## Music and other streams
+
 Matches have no music: every multiplayer level row in the source leaves it empty.
-Mission music is not played yet.
+
+A mission's background track comes from its start points. Numeric 2 names the track
+for starting there, and numeric 5 the one that takes over when the checkpoint is
+reached; `0x2d300000` names none. A track already playing goes on undisturbed.
+
+A layer refers to a wave or a stream by an offset. A stream's record is in a table
+of its own in the bank, and its hash (`0x2d4…`) names a file of `File_COM.bin`. Such
+sounds are read a little at a time by a thread of their own while they play. The
+file's header gives the loop start at `+0x64`, in samples; `-1` plays once.
+
+Music follows the music volume and shares the mix with the other in-game sounds.
+With `--mute` only the opening of a stream is read, so the report's `streams` can
+say whether it was found, how long it is, where it loops and how loud it starts;
+`music` lists when each track was asked for.
+
+Not done yet: the fight tracks, the start points' mixing events (numeric 9), and
+the delay and pitch of a streamed layer. One track fades out over a second when
+another takes over, which is a host stand-in.
 
 Authored noises stand in for respawns and the start and end of a match, and for
 any of the sounds above that is not ready or cannot be decoded.

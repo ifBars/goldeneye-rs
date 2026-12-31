@@ -149,6 +149,10 @@ impl OwnedWorld {
         ))
     }
 
+    pub fn take_music(&mut self) -> Option<u32> {
+        self.triggers.as_mut().ok()?.take_music()
+    }
+
     pub fn take_trigger_sounds(&mut self) -> Vec<super::live_triggers::TriggerSound> {
         self.triggers
             .as_mut()

@@ -60,6 +60,7 @@ pub(in crate::game) fn build(
         unread_sequences: Vec::new(),
         volumes: HashMap::new(),
         start_points: HashMap::new(),
+        start_music: 0,
         sequences: HashMap::new(),
         guns: HashMap::new(),
         default_guns: Vec::new(),
@@ -94,6 +95,9 @@ pub(in crate::game) fn build(
         match seed.kind {
             TriggerKind::StartPoint => {
                 level.start_points.insert(seed.id, seed.numeric[0]);
+                if seed.numeric[0] == request.start_point {
+                    level.start_music = seed.numeric[2];
+                }
             }
             // A Generic's file word counts only with its mask bit.
             TriggerKind::Radius03 | TriggerKind::Generic => {
