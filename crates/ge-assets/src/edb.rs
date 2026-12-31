@@ -717,6 +717,10 @@ impl Edb {
     pub fn entities(&self) -> Result<Vec<Entity>> {
         read_entities(&self.data, &self.tables)
     }
+    /// One root entity descriptor, by its place in the directory.
+    pub fn entity_at(&self, index: usize) -> Result<Entity> {
+        read_entity_at(&self.data, &self.tables, index)
+    }
     /// Decode one selected entity through the same checked geometry reader as
     /// placements. Selection does not imply script placement or material parity.
     pub fn entity_geometry_at(&self, index: usize) -> Result<crate::scene::Geometry> {
@@ -855,6 +859,13 @@ impl Edb {
             hash,
             policy,
         )
+    }
+    /// Entities drawn where the caller puts them. See [`crate::scene::ModelInstance`].
+    pub fn models_scene(
+        &self,
+        instances: &[crate::scene::ModelInstance],
+    ) -> Result<(crate::scene::Scene, Vec<usize>)> {
+        crate::scene::read_models(&self.data, &self.tables, &self.textures, instances)
     }
     /// Separately placed entities of this file as one scene without a map.
     pub fn objects_scene(&self, objects: &[(u32, [f32; 16])]) -> Result<crate::scene::Scene> {
@@ -1166,7 +1177,7 @@ pub(crate) fn read_entities(data: &[u8], tables: &[Table]) -> Result<Vec<Entity>
         .map(|i| read_entity_at(data, tables, i))
         .collect()
 }
-fn read_entity_at(data: &[u8], tables: &[Table], index: usize) -> Result<Entity> {
+pub(crate) fn read_entity_at(data: &[u8], tables: &[Table], index: usize) -> Result<Entity> {
     let b = Bytes(data);
     let table = tables.get(2).context("missing entity directory")?;
     ensure!(

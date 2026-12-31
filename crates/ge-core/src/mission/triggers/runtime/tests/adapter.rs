@@ -100,16 +100,16 @@ impl Environment for World {
     fn shape_contains(&mut self, _: TriggerId, _: [f32; 3]) -> Option<bool> {
         None
     }
-    fn sound_muted(&mut self) -> Option<bool> {
+    fn flag_writes_muted(&mut self) -> Option<bool> {
         Some(false)
     }
-    fn sound_variant(&mut self, _: u32) -> Option<u32> {
+    fn flag_value(&mut self, _: u32) -> Option<u32> {
         None
     }
 }
 
 impl Effects for World {
-    fn play_sound(&mut self, _: TriggerId, _: u32, _: i32) -> Applied {
+    fn store_flag(&mut self, _: TriggerId, _: u32, _: i32) -> Applied {
         Applied::Unavailable
     }
     fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome {

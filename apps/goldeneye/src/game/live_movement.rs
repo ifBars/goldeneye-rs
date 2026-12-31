@@ -376,6 +376,7 @@ impl LiveMovement {
         })
     }
 
+    /// The placed objects the next steps cannot pass.
     /// The closed doors the next steps cannot pass.
     pub fn set_barriers(&mut self, barriers: Vec<Board>) {
         self.barriers = barriers;

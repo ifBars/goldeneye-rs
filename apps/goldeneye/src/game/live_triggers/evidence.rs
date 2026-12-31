@@ -4,7 +4,7 @@ use ge_core::mission::{
     objectives::ObjectiveRecord,
     trigger_handlers::{LevelChange, Request},
     triggers::{
-        TriggerId,
+        TriggerId, Unsupported,
         runtime::{Event, Graph, Halt, PassReport, Pending, Work},
     },
 };
@@ -77,6 +77,9 @@ pub struct Evidence {
     /// Map scripts that exist but could not be read.
     pub unread_scripts: usize,
     pub unread_sequences: Vec<UnreadSequence>,
+    /// Rows without a trigger because their kind, shape or provider is not
+    /// reconstructed, counted by which one.
+    pub gaps: BTreeMap<String, usize>,
     pub objective_rows: usize,
     /// Objectives with a nonzero state, counted by that state.
     pub objectives_by_state: BTreeMap<u16, usize>,
@@ -106,6 +109,20 @@ pub struct Evidence {
     /// Why no trigger runs in this mission.
     pub unavailable: Option<&'static str>,
     pub scope: &'static str,
+}
+
+/// What a gap in the level is counted under.
+pub(super) fn gap(reason: Unsupported) -> String {
+    match reason {
+        Unsupported::Unclassified { native_type_index } => format!("type {native_type_index}"),
+        Unsupported::Factory { subtype, .. } => format!("kind {:02x}", subtype & 0xffff),
+        Unsupported::Shape { .. } => "shape".to_owned(),
+        other => {
+            let name = format!("{other:?}");
+            let end = name.find(' ').unwrap_or(name.len());
+            name[..end].to_owned()
+        }
+    }
 }
 
 impl Evidence {

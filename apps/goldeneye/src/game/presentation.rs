@@ -16,6 +16,8 @@ use crate::mission::MissionContext;
 pub(crate) struct ScenePayload {
     pub scene: Scene,
     pub materials: BTreeMap<usize, MaterialImage>,
+    /// Which placements show now. `None` shows all.
+    pub switches: Option<ge_render::Switches>,
 }
 
 pub(crate) struct World {
@@ -43,11 +45,19 @@ impl World {
                 continue;
             };
             let materials = scene_materials(map.source, &scene)?;
-            scenes.push(ScenePayload { scene, materials });
+            scenes.push(ScenePayload {
+                scene,
+                materials,
+                switches: None,
+            });
         }
         for (source, scene) in context.props().scenes(context)? {
             let materials = scene_materials(source, &scene)?;
-            scenes.push(ScenePayload { scene, materials });
+            scenes.push(ScenePayload {
+                scene,
+                materials,
+                switches: None,
+            });
         }
         ensure!(
             !scenes.is_empty(),
@@ -73,22 +83,31 @@ fn scene_materials(
     edb: &ge_assets::edb::Edb,
     scene: &Scene,
 ) -> Result<BTreeMap<usize, MaterialImage>> {
-    let mut materials = BTreeMap::new();
-    let used = scene
+    let used = used_bindings(scene).into_iter();
+    used.map(|binding| Ok((binding, material(edb, scene, binding)?)))
+        .collect()
+}
+
+pub(super) fn used_bindings(scene: &Scene) -> BTreeSet<usize> {
+    scene
         .geometry
         .batches
         .iter()
         .map(|batch| batch.binding_index)
-        .collect::<BTreeSet<_>>();
-    for binding in used {
-        let texture_hash = *scene
-            .geometry
-            .texture_bindings
-            .get(binding)
-            .context("static-world texture binding is absent")?;
-        materials.insert(binding, MaterialImage::read(edb, texture_hash)?);
-    }
-    Ok(materials)
+        .collect()
+}
+
+pub(super) fn material(
+    edb: &ge_assets::edb::Edb,
+    scene: &Scene,
+    binding: usize,
+) -> Result<MaterialImage> {
+    let texture_hash = *scene
+        .geometry
+        .texture_bindings
+        .get(binding)
+        .context("static-world texture binding is absent")?;
+    MaterialImage::read(edb, texture_hash)
 }
 
 /// Where the player aims, relative to the camera published with it.

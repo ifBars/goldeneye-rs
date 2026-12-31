@@ -1,5 +1,8 @@
 //! Builds the live triggers from the registered level.
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::{
@@ -16,7 +19,10 @@ use ge_core::mission::{
     },
 };
 
-use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, door};
+use super::{
+    Cover, Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume,
+    character::SmartObject, door, evidence,
+};
 use crate::{
     game::{original_gun::Rack, world::factory},
     mission::{MissionContext, world::TriggerMap},
@@ -41,7 +47,7 @@ pub(in crate::game) fn build(
     registry: &Registry,
     request: Request,
 ) -> Result<LiveTriggers> {
-    ensure!(registry.is_complete(), "trigger registry is incomplete");
+    ensure!(registry.is_usable(), "trigger registry is incomplete");
     let maps = context.trigger_maps()?;
     let seeds = registry
         .objects()
@@ -58,13 +64,19 @@ pub(in crate::game) fn build(
         programs: HashMap::new(),
         unread_programs: Vec::new(),
         unread_sequences: Vec::new(),
+        gaps: BTreeMap::new(),
         volumes: HashMap::new(),
+        cover: Cover::default(),
         start_points: HashMap::new(),
         sequences: HashMap::new(),
         guns: HashMap::new(),
         doors: HashMap::new(),
+        smart_objects: HashMap::new(),
         default_guns: Vec::new(),
     };
+    for (_, _, reason) in registry.gaps() {
+        *level.gaps.entry(evidence::gap(reason)).or_default() += 1;
+    }
     place_guns(assets, &seeds, &mut level);
     for seed in &seeds {
         let trigger = registry.trigger(seed.id)?;
@@ -98,6 +110,21 @@ pub(in crate::game) fn build(
             }
         }
         match seed.kind {
+            TriggerKind::SmartObjectA4 => {
+                let numeric = &seed.numeric;
+                let volume = &level.volumes[&seed.id];
+                let object = SmartObject {
+                    place: seed.id,
+                    position: volume.position,
+                    yaw: volume.yaw,
+                    radius: numeric[2] as i32 as f32 * 0.1,
+                    sort: numeric[0],
+                    modes: [numeric[1], numeric[6]],
+                    options: numeric[4],
+                    path: numeric[5],
+                };
+                level.smart_objects.entry(numeric[3]).or_insert(object);
+            }
             TriggerKind::StartPoint => {
                 level.start_points.insert(seed.id, seed.numeric[0]);
             }
@@ -105,7 +132,9 @@ pub(in crate::game) fn build(
             TriggerKind::Radius03 | TriggerKind::Generic => {
                 let file = seed.kind == TriggerKind::Radius03
                     || seed.property_mask & property::WORD74 != 0;
-                let token = if file { seed.word74 } else { 0 };
+                // An index is into the row's own file.
+                let own = seed.kind == TriggerKind::Generic && seed.word78 >> 31 != 0;
+                let token = if file && !own { seed.word74 } else { 0 };
                 let named = seed.word78 & 0x7f00_0000 == 0x0400_0000 && token >> 24 == 0x01;
                 let source = if !named {
                     Some(map.source)
@@ -136,6 +165,7 @@ pub(in crate::game) fn build(
             _ => {}
         }
     }
+    level.cover = Cover::new(&seeds, &level.volumes);
     for unread in &level.unread_sequences {
         // A Radius03 stalls at its spawn; a Generic goes on without it.
         eprintln!(

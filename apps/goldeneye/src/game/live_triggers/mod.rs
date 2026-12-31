@@ -7,6 +7,7 @@
 //! every stall and every effect that was reached but not performed.
 pub(super) mod build;
 mod character;
+mod cover;
 mod door;
 mod evidence;
 mod host;
@@ -36,6 +37,7 @@ use ge_core::{
 use super::split::PlayerPose;
 use character::Characters;
 pub(super) use character::{CharacterOrder, CharacterReport};
+pub(super) use cover::Cover;
 pub(crate) use door::Offer;
 pub use evidence::Evidence;
 #[cfg(test)]
@@ -91,6 +93,12 @@ pub(super) enum HudRequest {
     ShowHint(u32),
     HideHint(u32),
     Notice(u32),
+    /// A notice followed by "(count/total)".
+    Count {
+        token: u32,
+        count: u32,
+        total: u32,
+    },
 }
 
 /// A sound a trigger started.
@@ -129,6 +137,8 @@ pub(super) struct Volume {
     pub shape: Option<Shape>,
 }
 
+type Volumes = HashMap<TriggerId, Volume>;
+
 /// Everything the passes read that does not change during the mission.
 pub(super) struct Level {
     pub hash: u32,
@@ -139,7 +149,9 @@ pub(super) struct Level {
     /// Triggers whose map script exists but could not be read.
     pub unread_programs: Vec<TriggerId>,
     pub unread_sequences: Vec<UnreadSequence>,
-    pub volumes: HashMap<TriggerId, Volume>,
+    pub gaps: BTreeMap<String, usize>,
+    pub volumes: Volumes,
+    pub cover: Cover,
     /// Numeric 0 of every StartPoint.
     pub start_points: HashMap<TriggerId, u32>,
     /// Sequences by the trigger that creates them.
@@ -148,6 +160,8 @@ pub(super) struct Level {
     pub guns: HashMap<TriggerId, Placed>,
     /// Doors and covers, by the trigger that owns them.
     pub doors: HashMap<TriggerId, door::Barrier>,
+    /// Smart objects by their id, `5270xxxx`.
+    pub smart_objects: HashMap<u32, character::SmartObject>,
     /// Inventory keys of the two guns script op 0x7f accepts.
     pub default_guns: Vec<u32>,
 }
@@ -336,6 +350,25 @@ impl LiveTriggers {
         std::mem::take(&mut self.state.characters.orders)
     }
 
+    /// Every spot and zone the level has. It never changes.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn cover(&self) -> &Cover {
+        &self.level.cover
+    }
+
+    /// Which of them can be used after the last pass.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn cover_enabled(&self) -> cover::Enabled {
+        self.level.cover.enabled(self.runtime.graph())
+    }
+
+    /// Whether a point, such as an enemy's feet, is inside the zone.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn zone_contains(&self, zone: usize, point: [f32; 3]) -> bool {
+        let level = &self.level;
+        level.cover.zone_contains(zone, point, &level.volumes)
+    }
+
     /// Queues what a character did. The next pass hears it first, in order.
     pub fn report_character(&mut self, trigger: TriggerId, report: CharacterReport) {
         self.state.characters.reports.push((trigger, report));
@@ -443,6 +476,20 @@ impl LiveTriggers {
             .collect()
     }
 
+    /// The frame of the object a trigger placed, or `None` while there is none.
+    /// Doors, covers and boards are drawn on their own.
+    pub fn object_frame(&self, trigger: TriggerId) -> Option<f32> {
+        let node = self.runtime.graph().get(trigger)?;
+        if !node.is_active() || self.level.doors.contains_key(&trigger) {
+            return None;
+        }
+        let Some(sequence) = self.level.sequences.get(&trigger) else {
+            return Some(0.);
+        };
+        let playing = self.state.playing.iter().find(|p| p.owner == trigger)?;
+        (!sequence.is_target()).then_some(playing.frame())
+    }
+
     /// A player's bullet met the board of this trigger.
     pub fn shot(&mut self, trigger: TriggerId) {
         let playing = self.state.playing.iter_mut();
@@ -479,6 +526,7 @@ impl LiveTriggers {
             halted_scripts: count(|node| node.script_halted()),
             unread_scripts: self.level.unread_programs.len(),
             unread_sequences: self.level.unread_sequences.clone(),
+            gaps: self.level.gaps.clone(),
             objective_rows: self
                 .state
                 .objectives

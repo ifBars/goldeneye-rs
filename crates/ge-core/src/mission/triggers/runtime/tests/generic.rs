@@ -1,6 +1,6 @@
 use super::*;
 
-fn sounding(resource: u32) -> NodeSeed {
+fn flagged(resource: u32) -> NodeSeed {
     let mut seed = seed(1, TriggerKind::Generic);
     seed.header = header::SKIP_ROOM_GATE;
     seed.kind_seed = KindSeed::Generic {
@@ -22,12 +22,12 @@ fn fade_alpha_is_linear_past_eighty_percent_and_clamped_at_zero() {
 }
 
 #[test]
-fn entering_reads_the_variant_and_messages_play_offset_sounds() {
+fn entering_reads_the_variant_and_messages_store_offset_flags() {
     let mut host = FakeHost {
         variant: Some(1234),
         ..FakeHost::default()
     };
-    let mut rt = runtime(vec![sounding(0x4200_0007)]);
+    let mut rt = runtime(vec![flagged(0x4200_0007)]);
     assert!(rt.tree_pass(&mut host).complete());
     assert_eq!(node(&rt, 1).variant_byte(), 4);
     assert_eq!(state_of(&rt, 1), state::ACTIVE);
@@ -38,12 +38,12 @@ fn entering_reads_the_variant_and_messages_play_offset_sounds() {
     assert_eq!(
         host.calls,
         vec![
-            Call::Sound {
+            Call::Flag {
                 trigger: 1,
                 resource: 0x4200_0007,
                 index: 14
             },
-            Call::Sound {
+            Call::Flag {
                 trigger: 1,
                 resource: 0x4200_0007,
                 index: 24
@@ -53,9 +53,9 @@ fn entering_reads_the_variant_and_messages_play_offset_sounds() {
 }
 
 #[test]
-fn leaving_plays_the_mode_sound_unless_muted_then_deactivates() {
+fn leaving_stores_the_mode_flag_unless_muted_then_deactivates() {
     let mut host = FakeHost::default();
-    let mut rt = runtime(vec![sounding(0x4200_0007)]);
+    let mut rt = runtime(vec![flagged(0x4200_0007)]);
     rt.tree_pass(&mut host);
     rt.post_message(&mut host, id(9), id(1), Message::new(0x4108_0022));
     host.calls.clear();
@@ -64,7 +64,7 @@ fn leaving_plays_the_mode_sound_unless_muted_then_deactivates() {
     assert!(report.events.contains(&Event::Deactivated(id(1))));
     assert_eq!(
         host.calls,
-        vec![Call::Sound {
+        vec![Call::Flag {
             trigger: 1,
             resource: 0x4200_0007,
             index: 10
@@ -75,7 +75,7 @@ fn leaving_plays_the_mode_sound_unless_muted_then_deactivates() {
         muted: Some(true),
         ..FakeHost::default()
     };
-    let mut rt = runtime(vec![sounding(0x4200_0007)]);
+    let mut rt = runtime(vec![flagged(0x4200_0007)]);
     rt.tree_pass(&mut host);
     host.point = Some([3.0, 0.0, 0.0]);
     rt.tree_pass(&mut host);
@@ -86,7 +86,7 @@ fn leaving_plays_the_mode_sound_unless_muted_then_deactivates() {
 #[test]
 fn disabled_generic_never_polls_and_message_zero_activates_it_anyway() {
     let mut host = FakeHost::default();
-    let mut seed = sounding(0);
+    let mut seed = flagged(0);
     seed.header |= header::DISABLED;
     let mut rt = runtime(vec![seed]);
     rt.tree_pass(&mut host);
@@ -104,7 +104,7 @@ fn model_token_spawns_an_attached_item_that_fades_and_is_released_on_exit() {
         attached: AttachedOutcome::Spawned(ItemHandle(77)),
         ..FakeHost::default()
     };
-    let mut seed = sounding(0);
+    let mut seed = flagged(0);
     seed.word78 = 0x0900_0001;
     seed.word74 = 0x0800_0002;
     seed.property_mask = property::WORD74 | property::WORD78;
@@ -151,11 +151,49 @@ fn unavailable_variant_provider_halts_before_activation() {
         variant: None,
         ..FakeHost::default()
     };
-    let mut rt = runtime(vec![sounding(0x4200_0007)]);
+    let mut rt = runtime(vec![flagged(0x4200_0007)]);
     let report = rt.tree_pass(&mut host);
     assert_eq!(
         report.halted.unwrap().reason,
-        Pending::Unavailable("sound variant provider")
+        Pending::Unavailable("trigger flag provider")
     );
     assert_eq!(state_of(&rt, 1), 0);
+}
+
+#[test]
+fn a_destructible_object_comes_and_goes_without_fading() {
+    let mut host = FakeHost {
+        attached: AttachedOutcome::Spawned(ItemHandle(77)),
+        ..FakeHost::default()
+    };
+    let mut seed = flagged(0x4200_0007);
+    seed.kind = TriggerKind::Object96;
+    seed.word78 = 0x0900_0001;
+    seed.header |= header::ATTACHED_WAKE;
+    let mut rt = runtime(vec![seed]);
+    rt.tree_pass(&mut host);
+    assert_eq!(state_of(&rt, 1), state::ACTIVE);
+    host.attached = AttachedOutcome::Done;
+    rt.tree_pass(&mut host);
+    host.point = Some([3.0, 0.0, 0.0]);
+    rt.tree_pass(&mut host);
+    let attached = |op| Call::Attached { trigger: 1, op };
+    let spawn = AttachedOp::Spawn {
+        model: 0x0900_0001,
+        variant: None,
+    };
+    let left = Call::Flag {
+        trigger: 1,
+        resource: 0x4200_0007,
+        index: 0,
+    };
+    assert_eq!(
+        host.calls,
+        [
+            attached(spawn),
+            left,
+            attached(AttachedOp::Detach),
+            attached(AttachedOp::Release),
+        ]
+    );
 }

@@ -10,6 +10,7 @@ pub(crate) mod props;
 mod registration;
 mod residency;
 pub(crate) mod resource;
+pub(crate) mod solids;
 mod spawn;
 pub(crate) mod world;
 

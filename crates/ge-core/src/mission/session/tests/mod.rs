@@ -227,3 +227,37 @@ fn clear_wins_over_set_and_readiness_does_not_create_a_player() {
         "separate received-input helper cannot mutate session without live completion proof"
     );
 }
+
+#[test]
+fn a_request_for_dam_keeps_its_level_and_entrance_through_admission() {
+    let request = NewGameRequest::new(Difficulty::Agent).at(CampaignLevel::Dam, 7);
+    assert_eq!(request.difficulty(), Difficulty::Agent);
+    assert_eq!(
+        (request.level_hash(), request.start_point_id()),
+        (0x0181_013f, 7)
+    );
+    let mut session = Session::begin(
+        request,
+        SessionId::new(41).unwrap(),
+        UserId::new(73).unwrap(),
+    );
+    session.mode_result(OperationResult::Succeeded).unwrap();
+    session.begin_create().unwrap();
+    session.create_result(OperationResult::Succeeded).unwrap();
+    assert_eq!(session.descriptor().unwrap().level_hashes, [0x0181_013f; 3]);
+    assert!(session.select_pending(session.identity()).unwrap());
+    session
+        .admission_result(OperationResult::Succeeded)
+        .unwrap();
+    let attempt = crate::mission::loader::phase::AttemptId::new(5).unwrap();
+    let binding = session.bind_loader(attempt).unwrap();
+    assert_eq!(binding.level_hash(), 0x0181_013f);
+}
+
+#[test]
+fn only_known_campaign_levels_are_accepted() {
+    for level in [CampaignLevel::Tutorial, CampaignLevel::Dam] {
+        assert_eq!(CampaignLevel::try_from(level.hash()).unwrap(), level);
+    }
+    assert!(CampaignLevel::try_from(0x018b_0006).is_err());
+}

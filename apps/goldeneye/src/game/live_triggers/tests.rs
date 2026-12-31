@@ -17,6 +17,7 @@ use ge_core::mission::{
     world::InstanceId,
 };
 
+use super::character::SmartObject;
 use super::*;
 
 const GOAL: u64 = 1;
@@ -172,11 +173,14 @@ fn level() -> LiveTriggers {
             programs: HashMap::from([(id(GOAL), goal_program())]),
             unread_programs: Vec::new(),
             unread_sequences: Vec::new(),
+            gaps: Default::default(),
             volumes,
+            cover: Cover::default(),
             start_points: HashMap::new(),
             sequences: HashMap::from([(id(CUE), sequence)]),
             guns: HashMap::new(),
             doors: HashMap::new(),
+            smart_objects: HashMap::new(),
             default_guns: Vec::new(),
         },
         Some(objectives),
@@ -641,6 +645,19 @@ fn a_shot_target_reports_its_hit_once() {
     assert_eq!(level.evidence().targets_shot, 1);
 }
 
+fn desk() -> SmartObject {
+    SmartObject {
+        place: id(9),
+        position: [3.0, 0.0, 1.0],
+        yaw: 1.0,
+        radius: 1.0,
+        sort: 0x5280_0001,
+        modes: [0x0900_0001, 0],
+        options: 0,
+        path: 0,
+    }
+}
+
 /// Its script completes the goal when the character dies.
 #[test]
 fn a_spawned_character_is_ordered_heard_and_removed() {
@@ -653,11 +670,22 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
         let mut program = (*goal_program()).clone();
         program.event_states = [0xff; EVENT_SLOTS];
         program.event_states[4] = 0; // 0x103
+        program.event_states[3] = 1; // 0x102
+        let mut walk = program.states[0];
+        walk.entry = 2;
+        program.states.push(walk);
         program.instructions = vec![
             Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
             Instruction::new(0x17, 0, 0, 0, 0, 0),
+            Instruction::new(0x64, 0, 0, 0x0f, 0x0106_0001, 0x0800_0002),
+            Instruction::new(0x6f, 0, 0, 0x0f, 0x5470_0002, 0),
+            Instruction::new(0x6b, 3, 0, 0x0f, 1, 0x0b00_000c),
+            Instruction::new(0x6d, 0, 0, 0x0f, 0x5270_0008, 0),
+            Instruction::new(0x6d, 0, 0, 0x0f, 0x5270_0009, 0),
+            Instruction::new(0x17, 0, 0, 0, 0, 0),
         ];
         level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+        level.level.smart_objects = HashMap::from([(0x5270_0008, desk())]);
         level.serve_characters();
     };
     let mut level = level();
@@ -680,6 +708,26 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
     assert!(level.take_character_orders().is_empty(), "one at a time");
     assert_eq!(level.evidence().active_triggers, 1);
 
+    // Its script can tell it what to do.
+    let walk = CharacterReport::Event {
+        event: 0x102,
+        word: 0,
+    };
+    level.report_character(id(GOAL), walk);
+    run(&mut level, 0.0, 1);
+    assert_eq!(
+        level.take_character_orders(),
+        [
+            CharacterOrder::Bank(id(GOAL), 0x5470_0002),
+            CharacterOrder::Path {
+                trigger: id(GOAL),
+                path: 0x0b00_000c,
+                from: 3,
+            },
+            CharacterOrder::Use(id(GOAL), desk()),
+        ]
+    );
+
     let death = CharacterReport::Event {
         event: 0x103,
         word: 0,
@@ -694,7 +742,9 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
     assert_eq!(evidence.active_triggers, 0);
     run(&mut level, 0.0, 20);
     assert!(level.take_character_orders().is_empty(), "it stays dead");
-    assert!(level.evidence().stalls.is_empty());
+    let evidence = level.evidence();
+    assert!(evidence.stalls.is_empty());
+    assert_eq!(evidence.omitted["smart object that is not there"], 1);
 
     // Everybody walks away, so it fades and is taken away.
     spawner(&mut level);
@@ -867,4 +917,94 @@ fn a_cover_comes_off_once_and_leaves_the_player_crouched() {
     assert_eq!(hear(0x11), (0, true));
     assert_eq!(hear(0x10), (0, false));
     assert_eq!(hear(0x11), (0, false), "it does not come back");
+}
+
+/// Walking through the doorway stores the side it came from in a flag, which
+/// turns on an area whose own trigger then remembers itself in another flag.
+#[test]
+fn a_doorway_turns_on_an_area_and_a_generic_remembers_its_visit() {
+    const AREA: u32 = 0x4200_0005;
+    const VISIT: u32 = 0x4200_0006;
+    let mut doorway = seed(GOAL, TriggerKind::Doorway99, 0.0);
+    doorway.numeric[1] = AREA;
+    doorway.variant_byte = 0xff;
+    let mut switch = seed(CUE, TriggerKind::Switch9a, 0.0);
+    switch.radius_squared_bits = None;
+    switch.numeric[0] = AREA;
+    let mut child = seed(TIP, TriggerKind::Generic, 1.0);
+    child.parent = Some(id(CUE));
+    child.mode_byte = 10;
+    child.kind_seed = KindSeed::Generic {
+        radius_bits: 2.0f32.to_bits(),
+        resource: VISIT,
+    };
+    let mut level = level();
+    let graph = Graph::new(vec![doorway, switch, child]).unwrap();
+    level.runtime = Runtime::new(graph, Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    // `at` looks along +Z, but these volumes look along 0.5 radians.
+    let mut values = Values::default();
+    let mut walk = |to: &[f32]| {
+        for x in to {
+            level.pass(&at(*x), &mut values, None);
+        }
+        (values.0.get(&AREA).copied(), values.0.get(&VISIT).copied())
+    };
+    // From in front to behind: side 0 is stored and the area stays off.
+    assert_eq!(walk(&[9.0, 1.5, 1.5, -1.5, -9.0, -9.0]), (Some(0), None));
+    // Back again: the area is on, and its trigger is entered and left.
+    let back = walk(&[-1.5, 1.5, 9.0, 9.0, 1.5, 1.5, 9.0, 9.0]);
+    assert_eq!(back, (Some(1), Some(10)));
+}
+
+#[test]
+fn a_zone_gathers_the_cover_inside_its_parts_and_the_enemies_that_link_to_it() {
+    const PART: u64 = 5;
+    const OPEN: u64 = 6;
+    let mut cover = seed(GOAL, TriggerKind::CoverA5, 10.0);
+    cover.numeric[0] = 1; // Two ends.
+    let mut open = seed(OPEN, TriggerKind::PositionA9, 90.0);
+    open.numeric[1] = 15;
+    let mut zone = seed(CUE, TriggerKind::ZoneB3, 90.0);
+    (zone.numeric[1], zone.numeric[2]) = (3, 1);
+    let mut part = seed(PART, TriggerKind::ZoneB3, 9.0);
+    part.parent = Some(id(CUE));
+    let mut enemy = seed(EXIT, TriggerKind::Actor12, 500.0);
+    enemy.links[2] = Link::Trigger(id(GOAL));
+    enemy.links[4] = Link::Trigger(id(CUE));
+    let visitor = seed(TIP, TriggerKind::Actor12, 8.0);
+    let seeds = vec![cover, open, zone, part, enemy, visitor];
+    let mut level = level();
+    let volume = |seed: &NodeSeed| Volume {
+        row: seed.ordinal,
+        position: [f32::from_bits(seed.position_bits[0]), 0.0, 0.0],
+        yaw: 0.5,
+        radius_squared: seed.radius_squared_bits.map(f32::from_bits),
+        shape: None,
+    };
+    level.level.volumes = seeds.iter().map(|s| (s.id, volume(s))).collect();
+    level.level.cover = Cover::new(&seeds, &level.level.volumes);
+    level.runtime = Runtime::new(Graph::new(seeds).unwrap(), Kinds::tutorial());
+
+    let spots = &level.cover().spots;
+    let found: Vec<_> = spots.iter().map(|s| (s.row, s.end, s.radius)).collect();
+    assert_eq!(found, [(1, 0, 4.0), (1, 1, 4.0), (6, 0, 1.5)]);
+    let [zone] = &level.cover().zones[..] else {
+        panic!("only the outer zone counts");
+    };
+    assert_eq!((zone.limit, zone.reacts), (3, true));
+    // The outer zone's own volume, around the open position, does not count.
+    assert_eq!(zone.spots, [0, 1]);
+    assert_eq!(zone.enemies, [id(EXIT)]);
+    let posts = &level.cover().posts;
+    let post = posts[&id(EXIT)];
+    assert_eq!((post.zone, post.cover), (Some(0), Some(0)));
+    assert_eq!((post.position, posts.len()), (None, 1));
+    assert!(level.zone_contains(0, [8.0, 0.0, 0.0]));
+    assert!(!level.zone_contains(0, [90.0, 0.0, 0.0]));
+
+    assert_eq!(level.cover_enabled().spots, [false; 3]);
+    run(&mut level, 50.0, 1);
+    assert_eq!(level.cover_enabled().spots, [true; 3]);
+    assert_eq!(level.cover_enabled().zones, [true]);
 }

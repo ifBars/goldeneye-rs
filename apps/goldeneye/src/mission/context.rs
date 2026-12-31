@@ -319,6 +319,11 @@ impl MissionContext {
         self.spawn.plan()
     }
 
+    /// The solid objects of the level's triggers that are there from now on.
+    pub(crate) fn set_solid_objects(&mut self, solids: super::solids::Solids) {
+        self.props.solids = solids;
+    }
+
     pub(crate) fn props(&self) -> &super::props::Props {
         &self.props
     }

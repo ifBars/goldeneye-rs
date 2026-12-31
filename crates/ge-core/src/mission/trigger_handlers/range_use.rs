@@ -70,9 +70,15 @@ impl UsePoint {
 
     /// Whether the player is on the side the trigger looks away from.
     pub fn behind(&self, player: [f32; 3]) -> bool {
-        let (x, z) = self.yaw.sin_cos();
-        (self.position[0] - player[0]) * x + (self.position[2] - player[2]) * z >= 0.
+        behind(self.position, self.yaw, player)
     }
+}
+
+/// Whether the player is behind a row that looks along `yaw`, or beside it.
+/// Height does not count.
+pub fn behind(position: [f32; 3], yaw: f32, player: [f32; 3]) -> bool {
+    let (x, z) = yaw.sin_cos();
+    (position[0] - player[0]) * x + (position[2] - player[2]) * z >= 0.
 }
 
 /// Whether a door that is not locked opens for an enemy standing here.

@@ -16,6 +16,7 @@ mod pose;
 mod preload;
 mod providers;
 mod publication_reset;
+pub(super) use publication_reset::LEVEL_LOADOUT_WORD;
 pub(super) mod update;
 mod virtual_init;
 use super::{actors::Definitions, resource_states, world_hooks};

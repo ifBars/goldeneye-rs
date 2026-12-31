@@ -14,6 +14,7 @@ use ge_assets::{
     supplied_data::SuppliedData,
 };
 use ge_core::frame::step::StepGlobals;
+use ge_core::mission::session::CampaignLevel;
 use ge_core::mission::triggers::{
     self, CommonInput, Descriptor, MapContext, RowInput, Unsupported,
 };
@@ -39,6 +40,7 @@ pub(super) struct OwnedWorld {
     /// The view the latest reconstructed camera update committed.
     camera: Option<super::presentation::CameraSnapshot>,
     triggers: Result<super::live_triggers::LiveTriggers, &'static str>,
+    objects: super::objects::Objects,
 }
 
 /// Trigger access to the attempt's retained resource values.
@@ -211,6 +213,36 @@ impl OwnedWorld {
         triggers.is_some_and(|triggers| triggers.take_crouch())
     }
 
+    /// Reads the objects the level's triggers place and returns what draws them.
+    pub fn place_objects(
+        &mut self,
+        context: &crate::mission::MissionContext,
+        assets: &mut ge_assets::resource::GameAssets,
+    ) -> Vec<super::presentation::ScenePayload> {
+        let loader = self.loader.as_mut();
+        let files = loader.map_or_else(Vec::new, |loader| loader.take_object_files());
+        match super::objects::Objects::read(context, assets, files, &self.registry) {
+            Ok((objects, scenes)) => {
+                self.objects = objects;
+                scenes
+            }
+            Err(error) => {
+                eprintln!("the objects of the level's triggers are unavailable: {error:#}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Shows the objects that are there after the last trigger pass. Returns
+    /// the solid ones.
+    pub fn refresh_objects(&mut self) -> crate::mission::solids::Solids {
+        let Ok(triggers) = &self.triggers else {
+            return Default::default();
+        };
+        self.objects
+            .refresh(|trigger| triggers.object_frame(trigger))
+    }
+
     /// The level's closed doors.
     pub fn barriers(&self) -> Vec<ge_core::combat::Board> {
         let triggers = self.triggers.as_ref().ok();
@@ -329,6 +361,10 @@ impl OwnedWorld {
             fixups: 65_536 * 8,
             catalog_entries: 65_536,
         });
+        // The Tutorial's rows are all reconstructed, so there a gap is a defect.
+        if context.registry().current_hash() != CampaignLevel::Tutorial.hash() {
+            registry.accept_gaps();
+        }
         let mut animators = animators::Owned::default();
         let mut zones = zones::Worlds(&maps);
         let mut shapes = Vec::new();
@@ -422,11 +458,11 @@ impl OwnedWorld {
             audit.slots(registry.slots(activated)?);
             activated += 1;
         }
-        if registry.is_complete() {
+        if registry.is_usable() {
             registry.rebuild_catalog()?;
         }
         world_hooks.bind_world_scratch(registry.scratch())?;
-        let navigation = if registry.is_complete() {
+        let navigation = if registry.is_usable() {
             Some(navigation::Owned::build(context, &maps)?)
         } else {
             None
@@ -514,6 +550,7 @@ impl OwnedWorld {
             evidence,
             shapes,
             definitions,
+            objects: Default::default(),
             _resource_states: resource_states,
             navigation,
             post_trigger_resources,

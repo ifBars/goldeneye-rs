@@ -7,7 +7,7 @@ use ge_core::{
 };
 
 /// The grenade line's component filter, the only original line caller read.
-const FILTER_SLOT: u32 = 1;
+pub(super) const FILTER_SLOT: u32 = 1;
 
 /// Where a line from `origin` along the unit `direction` first meets the maps
 /// of `context` or a solid object placed in them. Characters, moving objects and glass are not tested.

@@ -122,6 +122,34 @@ impl Descriptor {
     pub fn is_aux_ac(self) -> bool {
         self.class == 0x1e00_0007 && self.subtype == 0x1f00_00ac
     }
+    /// An object that can be destroyed.
+    pub fn is_object96(self) -> bool {
+        self.class == 0x1e00_0001 && self.subtype == 0x1f00_0096
+    }
+    /// A place where a character does something.
+    pub fn is_smart_object_a4(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00a4
+    }
+    /// Cover to fight from.
+    pub fn is_cover_a5(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00a5
+    }
+    /// A position in the open to fight from.
+    pub fn is_position_a9(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00a9
+    }
+    /// A combat zone.
+    pub fn is_zone_b3(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00b3
+    }
+    /// An area switch.
+    pub fn is_switch9a(self) -> bool {
+        self.class == 0x1e00_0004 && self.subtype == 0x1f00_009a
+    }
+    /// A doorway between areas.
+    pub fn is_doorway99(self) -> bool {
+        self.class == 0x1e00_0004 && self.subtype == 0x1f00_0099
+    }
     /// Exact factory path returns no object, not an unsupported host kind.
     pub fn is_source_null(self) -> bool {
         self.class == 0x1e00_0004 && self.subtype == 0x1f00_00a1
@@ -168,6 +196,20 @@ impl Descriptor {
             Some(TriggerKind::Radius88)
         } else if self.is_aux_ac() {
             Some(TriggerKind::AuxAc)
+        } else if self.is_switch9a() {
+            Some(TriggerKind::Switch9a)
+        } else if self.is_doorway99() {
+            Some(TriggerKind::Doorway99)
+        } else if self.is_object96() {
+            Some(TriggerKind::Object96)
+        } else if self.is_smart_object_a4() {
+            Some(TriggerKind::SmartObjectA4)
+        } else if self.is_cover_a5() {
+            Some(TriggerKind::CoverA5)
+        } else if self.is_position_a9() {
+            Some(TriggerKind::PositionA9)
+        } else if self.is_zone_b3() {
+            Some(TriggerKind::ZoneB3)
         } else {
             None
         }
@@ -198,6 +240,14 @@ pub enum TriggerKind {
     Shape71,
     Radius88,
     AuxAc,
+    Switch9a,
+    Doorway99,
+    /// Shares Generic's construction, flag and exit.
+    Object96,
+    SmartObjectA4,
+    CoverA5,
+    PositionA9,
+    ZoneB3,
 }
 
 impl TriggerKind {
@@ -222,7 +272,14 @@ impl TriggerKind {
             | Self::Radius74
             | Self::Shape71
             | Self::Radius88
-            | Self::AuxAc => FactoryStatus::Status1,
+            | Self::AuxAc
+            | Self::Switch9a
+            | Self::Doorway99
+            | Self::Object96
+            | Self::SmartObjectA4
+            | Self::CoverA5
+            | Self::PositionA9
+            | Self::ZoneB3 => FactoryStatus::Status1,
         }
     }
 }
@@ -291,9 +348,10 @@ pub trait Factory {
     ) -> Result<super::actor12::ProviderOutcome<super::shape71::GeometryInput>> {
         Ok(super::actor12::ProviderOutcome::Unavailable)
     }
+    /// Value of the numbered flag (`4200xxxx`) a Radius03 or Generic names.
     /// A missing owner is distinct from an authoritative lookup miss in an
     /// existing retained owner. The source caller requests fallback0.
-    fn radius03_resource(
+    fn resource_value(
         &mut self,
         _request: super::radius03::Request,
     ) -> Result<super::actor12::ProviderOutcome<u32>> {

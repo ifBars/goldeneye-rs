@@ -112,8 +112,7 @@ impl Session {
             "loader readiness user membership or descriptor differs"
         );
         ensure!(
-            self.request.level_hash() == 0x0181_016b
-                && descriptor.level_hashes == [self.request.level_hash(); 3],
+            descriptor.level_hashes == [self.request.level_hash(); 3],
             "loader readiness level binding differs"
         );
         Ok(managers)

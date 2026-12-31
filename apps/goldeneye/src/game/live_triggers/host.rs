@@ -148,24 +148,24 @@ impl Environment for Host<'_, '_> {
             .as_ref()?
             .contains(point)
     }
-    fn sound_muted(&mut self) -> Option<bool> {
+    fn flag_writes_muted(&mut self) -> Option<bool> {
         Some(false)
     }
-    fn sound_variant(&mut self, resource: u32) -> Option<u32> {
+    fn flag_value(&mut self, resource: u32) -> Option<u32> {
         self.resources.read(resource)
     }
 }
 
 impl Effects for Host<'_, '_> {
-    fn play_sound(&mut self, trigger: TriggerId, resource: u32, _: i32) -> Applied {
+    /// A `Generic`'s resource is a numbered flag, or names a sound.
+    fn store_flag(&mut self, trigger: TriggerId, resource: u32, value: i32) -> Applied {
         if resource >> 16 == SOUND_CLASS {
             let at = self.level.volumes.get(&trigger).map(|v| v.position);
             self.state.sounds.push(TriggerSound { resource, at });
-        } else {
-            // The index picks from a list whose format is not known.
+        } else if !self.resources.write(resource, value as u32) {
             self.state
                 .tally
-                .omit(format!("sound list {resource:#010x}"));
+                .omit(format!("trigger flag {resource:#010x}"));
         }
         Applied::Done
     }
@@ -281,6 +281,44 @@ impl Services for Host<'_, '_> {
                     hands.guns.keep_only(&self.level.default_guns);
                 }
             }
+            Work::Script(ScriptEffect::ObjectiveCount { key, count, total }) => {
+                let Some(objectives) = &mut self.state.objectives else {
+                    return Applied::Unavailable;
+                };
+                if let Some(record) = objectives.find(key) {
+                    self.state.hud.push(HudRequest::Count {
+                        token: record.row.title_text_raw,
+                        count,
+                        total,
+                    });
+                }
+            }
+            // Files are read when something asks for them.
+            Work::Script(
+                ScriptEffect::PreloadClear
+                | ScriptEffect::PreloadAdd { .. }
+                | ScriptEffect::PreloadSend,
+            ) => {}
+            Work::Script(effect) if self.state.characters.living.contains_key(&trigger) => {
+                let order = match effect {
+                    ScriptEffect::CharacterSmartObject(id) => {
+                        let Some(place) = self.level.smart_objects.get(&id) else {
+                            self.state.tally.omit("smart object that is not there");
+                            return Applied::Done;
+                        };
+                        CharacterOrder::Use(trigger, *place)
+                    }
+                    ScriptEffect::CharacterMode(mode) => CharacterOrder::Mode(trigger, mode),
+                    ScriptEffect::CharacterBank(bank) => CharacterOrder::Bank(trigger, bank),
+                    ScriptEffect::CharacterPath { path, from } => CharacterOrder::Path {
+                        trigger,
+                        path,
+                        from,
+                    },
+                    _ => return Applied::Unavailable,
+                };
+                self.state.characters.orders.push(order);
+            }
             // Only the gun itself is drawn; its item is not built.
             Work::Kind(KindEffect::RangeSpawn) if self.level.guns.contains_key(&trigger) => {
                 if !self.state.lying.contains(&trigger) {
@@ -339,6 +377,15 @@ impl Services for Host<'_, '_> {
             // The files are read when something asks for them, so the step's
             // load is always over.
             KindEffect::Radius74Step => return Some(KindReply::Flag(true)),
+            KindEffect::DoorwayBehind => {
+                let volume = self.level.volumes.get(&trigger)?;
+                let behind = ge_core::mission::trigger_handlers::range_use::behind(
+                    volume.position,
+                    volume.yaw,
+                    self.state.reference_point?,
+                );
+                return Some(KindReply::Flag(behind));
+            }
             // Every room is resident.
             KindEffect::Actor12InWindow => {
                 return self.player_inside(trigger).map(KindReply::Flag);

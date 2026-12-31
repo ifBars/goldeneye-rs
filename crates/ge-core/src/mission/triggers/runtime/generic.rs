@@ -1,6 +1,9 @@
 //! Generic (class 1e000001/subtype 1f000001) runtime: a radius volume that
-//! activates while the reference point is inside, optionally plays sounds,
-//! and spawns an attached item from its model token on entry.
+//! activates while the reference point is inside, keeps its state in an
+//! optional numbered flag, and spawns an attached item from its model token on entry.
+//!
+//! Kind 96, a destructible object, runs the same way. Its damage and the
+//! distance at which it has collision are not built.
 
 use super::{
     AttachedOp, Cx, Halt, Inside, KindRuntime, KindSeed, Message, Pending, Response, code, flags,
@@ -20,7 +23,11 @@ pub fn fade_alpha(distance_squared: f32, radius_squared: f32) -> f32 {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct GenericRuntime;
+pub struct GenericRuntime {
+    /// Kind 96, a destructible object. It is there or gone, without the fade
+    /// or the header bits Generic applies to its item.
+    pub object: bool,
+}
 
 fn generic_fields(cx: &Cx<'_>, id: TriggerId) -> Result<(u32, u32), Halt> {
     match cx.graph.node(id).kind_seed {
@@ -35,17 +42,17 @@ fn generic_fields(cx: &Cx<'_>, id: TriggerId) -> Result<(u32, u32), Halt> {
     }
 }
 
-fn play(cx: &mut Cx<'_>, id: TriggerId, resource: u32, index: i32) -> Result<(), Halt> {
+fn store(cx: &mut Cx<'_>, id: TriggerId, resource: u32, value: i32) -> Result<(), Halt> {
     cx.applied(
         id,
-        |host| host.play_sound(id, resource, index),
-        "trigger sound",
+        |host| host.store_flag(id, resource, value),
+        "trigger flag",
     )
 }
 
 impl GenericRuntime {
     /// The enter slot (+0x28) reached from a successful inactive poll.
-    fn enter(cx: &mut Cx<'_>, id: TriggerId, radius_bits: u32) -> Result<(), Halt> {
+    fn enter(&self, cx: &mut Cx<'_>, id: TriggerId, radius_bits: u32) -> Result<(), Halt> {
         let node = cx.graph.node(id);
         let model = node.word78;
         let variant = (node.property_mask & flags::property::WORD74 != 0).then_some(node.word74);
@@ -57,7 +64,7 @@ impl GenericRuntime {
             cx.graph.node_mut(id).attached = Some(item);
         }
         let node = cx.graph.node(id);
-        if node.attached.is_some() && f32::from_bits(radius_bits) != 0.0 {
+        if !self.object && node.attached.is_some() && f32::from_bits(radius_bits) != 0.0 {
             let radius_squared = node.radius_squared_bits.ok_or(Halt {
                 trigger: id,
                 reason: Pending::NotDerived("radius squared"),
@@ -80,6 +87,9 @@ impl KindRuntime for GenericRuntime {
             cx.exit(id)?;
             return Ok(Response::Deactivate);
         };
+        if self.object {
+            return Ok(Response::Keep);
+        }
         let header = cx.graph.node(id).header;
         if cx.graph.node(id).attached.is_some() && header & flags::header::ATTACHED_HIDE != 0 {
             cx.attached_op(id, AttachedOp::Hide)?;
@@ -109,11 +119,11 @@ impl KindRuntime for GenericRuntime {
         if resource != 0 {
             let value = cx
                 .host
-                .sound_variant(resource)
-                .ok_or_else(|| Halt::unavailable(id, "sound variant provider"))?;
+                .flag_value(resource)
+                .ok_or_else(|| Halt::unavailable(id, "trigger flag provider"))?;
             cx.graph.node_mut(id).variant_byte = (value % 10) as u8;
         }
-        Self::enter(cx, id, radius_bits)?;
+        self.enter(cx, id, radius_bits)?;
         Ok(Response::Activate)
     }
 
@@ -128,8 +138,8 @@ impl KindRuntime for GenericRuntime {
         };
         cx.graph.node_mut(id).mode_byte = mode;
         if resource != 0 {
-            let index = i32::from(cx.graph.node(id).variant_byte) + offset;
-            play(cx, id, resource, index)?;
+            let value = i32::from(cx.graph.node(id).variant_byte) + offset;
+            store(cx, id, resource, value)?;
         }
         Ok(Response::Keep)
     }
@@ -139,12 +149,12 @@ impl KindRuntime for GenericRuntime {
         if resource != 0 {
             let muted = cx
                 .host
-                .sound_muted()
-                .ok_or_else(|| Halt::unavailable(id, "sound mute byte"))?;
+                .flag_writes_muted()
+                .ok_or_else(|| Halt::unavailable(id, "flag mute byte"))?;
             if !muted {
                 let node = cx.graph.node(id);
-                let index = i32::from(node.variant_byte) + i32::from(node.mode_byte as i8);
-                play(cx, id, resource, index)?;
+                let value = i32::from(node.variant_byte) + i32::from(node.mode_byte as i8);
+                store(cx, id, resource, value)?;
             }
         }
         cx.common_exit(id)

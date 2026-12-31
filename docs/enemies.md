@@ -51,6 +51,9 @@ mid-fall, probably where loose-body physics takes over.
 - Grenades, rockets and melee strikes do not hurt enemies; bullets and silent
   takedowns do.
 - The room and animation checks of a silent takedown.
+- Script orders to play an animation mode, change the animation bank, follow a path
+  or use a place. Dam sends them; they are ignored and counted in the run report
+  as `orders_ignored`. Its cover spots are loaded and not used either.
 
 Tests use authored positions and a small authored level. The run report's
 `frame.enemies` counts spawns, deaths, shots and hits without coordinates. In the

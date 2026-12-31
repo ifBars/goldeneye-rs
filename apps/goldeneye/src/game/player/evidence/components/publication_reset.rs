@@ -7,6 +7,9 @@ use serde::Serialize;
 pub struct PublicationReset {
     pub stage: &'static str,
     pub level_code: Option<u32>,
+    /// The level's own gun is not in this inventory; the host hands it out.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub host_gun: bool,
     pub inventory_records: usize,
     pub current_slot: Option<u8>,
     pub metadata_slot: Option<u8>,
@@ -51,6 +54,7 @@ pub(super) fn build(player: &Owned) -> Option<PublicationReset> {
     Some(PublicationReset {
         stage: name(retained.cursor.stage()),
         level_code: retained.cursor.level_code(),
+        host_gun: retained.cursor.host_gun(),
         inventory_records: inventory.records().len(),
         current_slot: inventory.slots().c96,
         metadata_slot: inventory.slots().c98,

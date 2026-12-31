@@ -5,7 +5,7 @@ use crate::{
     frontend::{Assets, BLUE, WHITE},
     menu::view::sprite,
 };
-use ge_core::mission::Difficulty;
+use ge_core::mission::{Difficulty, session::CampaignLevel};
 use ge_render::frontend::Layer;
 
 pub fn layers(assets: &Assets, snapshot: &Snapshot) -> Vec<Layer> {
@@ -17,7 +17,8 @@ pub fn layers(assets: &Assets, snapshot: &Snapshot) -> Vec<Layer> {
     sprite(&mut out, 0x86000029, [305., 48., 335., 17.], WHITE);
     sprite(&mut out, 0x8600002b, [305., 65., 335., 3.], WHITE);
 
-    assets.text(&mut out, "Tutorial", 106., 96., 32., WHITE);
+    let level = CampaignLevel::try_from(snapshot.level_hash).map_or("", CampaignLevel::label);
+    assets.text(&mut out, level, 106., 96., 32., WHITE);
     // The controller admits only typed0..3 difficulty requests. A malformed
     // display snapshot never substitutes a source difficulty or exposes IDs.
     if let Ok(difficulty) = Difficulty::try_from(snapshot.difficulty) {
@@ -32,7 +33,7 @@ pub fn layers(assets: &Assets, snapshot: &Snapshot) -> Vec<Layer> {
         ),
         SessionStage::Loading => (
             "Loading mission",
-            &["Preparing the tutorial..."],
+            &["Preparing the level..."],
             "Press Back to return to the menu.",
         ),
         SessionStage::AwaitingWorld => (
@@ -68,7 +69,7 @@ pub fn layers(assets: &Assets, snapshot: &Snapshot) -> Vec<Layer> {
             "Return to the menu to continue exploring.",
         ),
         SessionStage::LevelExited => (
-            "Tutorial complete",
+            "Level complete",
             &["The next mission is not", "available yet."],
             "Return to the menu to play again.",
         ),

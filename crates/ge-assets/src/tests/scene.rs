@@ -540,3 +540,23 @@ fn incomplete_mode_cannot_silently_discard_a_corrupt_known_navigation_mesh() {
         }
     }
 }
+
+#[test]
+fn single_models_share_geometry_and_name_the_ones_that_cannot_be_drawn() {
+    let (d, t, tx) = placed_fixture();
+    let instances = [(0, 5.), (1, 6.), (0, 7.)].map(|(entity, x)| {
+        let mut model = crate::transform::IDENTITY;
+        model[12] = x;
+        ModelInstance { entity, model }
+    });
+    let (scene, left_out) = read_models(&d, &t, &tx, &instances).unwrap();
+    assert_eq!(left_out, [1]);
+    let batches = &scene.geometry.batches;
+    let placed: Vec<_> = batches
+        .iter()
+        .map(|batch| (batch.placement_index, batch.model[12]))
+        .collect();
+    assert_eq!(placed, [(Some(0), 5.), (Some(2), 7.)]);
+    assert_eq!(batches[0].first_index, batches[1].first_index);
+    assert_eq!(scene.geometry.vertices.len(), 4);
+}
