@@ -37,7 +37,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use ge_core::mission::session::NewGameRequest;
+use ge_core::mission::session::{CampaignLevel, NewGameRequest};
 
 pub use actors::Evidence as ActorDefinitionEvidence;
 pub use evidence::{Evidence, FailureCategory, SessionStage, Snapshot};
@@ -53,6 +53,13 @@ pub use world_hooks::loader::Evidence as LoaderEvidence;
 /// until an old non-interruptible asset read exits when this budget is full.
 const MAX_RETIRED: usize = 2;
 
+/// Where a one-player game begins instead of the Tutorial's start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entrance {
+    pub level: CampaignLevel,
+    pub start_point: u32,
+}
+
 pub struct Controller {
     path: PathBuf,
     profile: Option<profile::FreshCampaignProfile>,
@@ -67,6 +74,7 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
+    entrance: Option<Entrance>,
     /// The multiplayer level a split screen loads.
     versus_level: u32,
     hud: Vec<ge_render::frontend::Layer>,
@@ -112,6 +120,7 @@ impl Controller {
             versus_guns: None,
             duel_probe: false,
             duel_collect: false,
+            entrance: None,
             versus_level: ge_core::versus::VersusMap::Facility.level(),
             versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
@@ -135,6 +144,10 @@ impl Controller {
         self.versus_level_fixed = true;
     }
 
+    pub fn set_entrance(&mut self, entrance: Option<Entrance>) {
+        self.entrance = entrance;
+    }
+
     /// The menu's map, unless [`Self::set_versus_level`] already decided.
     pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
         if !self.versus_level_fixed {
@@ -154,6 +167,10 @@ impl Controller {
             (1..=split::MAX_PLAYERS).contains(&players),
             "unsupported local player count"
         );
+        let request = match self.entrance.filter(|_| players == 1) {
+            Some(entrance) => request.at(entrance.level, entrance.start_point),
+            None => request,
+        };
         let profile = self.named.as_ref().or(self.profile.as_ref()).cloned();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();

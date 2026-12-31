@@ -14,6 +14,7 @@ use ge_assets::{
     supplied_data::SuppliedData,
 };
 use ge_core::frame::step::StepGlobals;
+use ge_core::mission::session::CampaignLevel;
 use ge_core::mission::triggers::{
     self, CommonInput, Descriptor, MapContext, RowInput, Unsupported,
 };
@@ -287,6 +288,10 @@ impl OwnedWorld {
             fixups: 65_536 * 8,
             catalog_entries: 65_536,
         });
+        // The Tutorial's rows are all reconstructed, so there a gap is a defect.
+        if context.registry().current_hash() != CampaignLevel::Tutorial.hash() {
+            registry.accept_gaps();
+        }
         let mut animators = animators::Owned::default();
         let mut zones = zones::Worlds(&maps);
         let mut shapes = Vec::new();
@@ -380,11 +385,11 @@ impl OwnedWorld {
             audit.slots(registry.slots(activated)?);
             activated += 1;
         }
-        if registry.is_complete() {
+        if registry.is_usable() {
             registry.rebuild_catalog()?;
         }
         world_hooks.bind_world_scratch(registry.scratch())?;
-        let navigation = if registry.is_complete() {
+        let navigation = if registry.is_usable() {
             Some(navigation::Owned::build(context, &maps)?)
         } else {
             None

@@ -84,6 +84,11 @@ pub struct PlayOptions {
     /// so drops give ammunition and ask for swaps in turn.
     #[arg(long, requires = "dev_versus_duel")]
     pub dev_duel_collect: bool,
+    /// Developer-only: one-player games open this campaign level at an
+    /// entrance (1 unless named): LEVEL or LEVEL:ENTRANCE, such as
+    /// 0181013f:1 for Dam.
+    #[arg(long, value_name = "LEVEL", value_parser = campaign_entrance)]
+    pub dev_level: Option<crate::game::Entrance>,
     /// Developer-only Tutorial placement, counted in completed mission frames:
     /// FRAME:ROW stands the first player before the trigger of that map row,
     /// looking along it.
@@ -132,6 +137,15 @@ pub struct PlayOptions {
     pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
     pub window: crate::viewer::Options,
+}
+
+fn campaign_entrance(text: &str) -> Result<crate::game::Entrance, String> {
+    let (level, entrance) = text.split_once(':').unwrap_or((text, "1"));
+    let level = crate::parse_hash(level)?
+        .try_into()
+        .map_err(|error: anyhow::Error| error.to_string())?;
+    let start_point = entrance.parse().map_err(|_| "expected LEVEL:ENTRANCE")?;
+    Ok(crate::game::Entrance { level, start_point })
 }
 
 fn mouse_sensitivity(text: &str) -> Result<f64, String> {
@@ -464,6 +478,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     game.set_duel_probe(options.dev_versus_duel);
     game.set_duel_collect(options.dev_duel_collect);
     game.set_tour(visits, options.dev_aim_targets);
+    game.set_entrance(options.dev_level);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
     }

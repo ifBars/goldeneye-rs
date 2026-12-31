@@ -172,6 +172,7 @@ fn level() -> LiveTriggers {
             programs: HashMap::from([(id(GOAL), goal_program())]),
             unread_programs: Vec::new(),
             unread_sequences: Vec::new(),
+            gaps: Default::default(),
             volumes,
             start_points: HashMap::new(),
             sequences: HashMap::from([(id(CUE), sequence)]),

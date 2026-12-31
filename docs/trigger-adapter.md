@@ -187,6 +187,14 @@ the first player just before the trigger of that map row, looking along it,
 `targets_shot`, and `door_stopped_frames` in the movement evidence, show what
 happened.
 
+`--dev-level 0181013f` starts one-player games at Dam, and `--dev-level
+0181013f:ENTRANCE` at another of its start points. A level other than the
+Tutorial runs although some of its rows are of kinds that are not reconstructed.
+Those rows have no trigger, a message to one is reported as a stall, and
+`triggers.gaps` counts them by native type or kind. In the Tutorial such a row
+still stops the load. The wait for input that ends the original's loading
+screen is not reconstructed: evidence keeps naming it for Dam, while play goes on.
+
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
 `unread_sequences` each sequence with its reason, `objective_changes` every

@@ -132,6 +132,7 @@ pub(super) struct Level {
     /// Triggers whose map script exists but could not be read.
     pub unread_programs: Vec<TriggerId>,
     pub unread_sequences: Vec<UnreadSequence>,
+    pub gaps: BTreeMap<String, usize>,
     pub volumes: HashMap<TriggerId, Volume>,
     /// Numeric 0 of every StartPoint.
     pub start_points: HashMap<TriggerId, u32>,
@@ -454,6 +455,7 @@ impl LiveTriggers {
             halted_scripts: count(|node| node.script_halted()),
             unread_scripts: self.level.unread_programs.len(),
             unread_sequences: self.level.unread_sequences.clone(),
+            gaps: self.level.gaps.clone(),
             objective_rows: self
                 .state
                 .objectives

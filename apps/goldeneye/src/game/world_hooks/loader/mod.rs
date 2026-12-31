@@ -338,7 +338,7 @@ impl Run {
         self.wait(hook, registry, resources, &mut sources)?;
         hook.ensure_current()?;
         ensure!(
-            self.phase.current() == 18 && registry.is_complete(),
+            self.phase.current() == 18 && registry.is_usable(),
             "phase18 live registry is incomplete"
         );
         // This is the actual phase18 operation after the intervening providers

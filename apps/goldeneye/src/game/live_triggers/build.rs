@@ -1,5 +1,8 @@
 //! Builds the live triggers from the registered level.
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::{
@@ -16,7 +19,7 @@ use ge_core::mission::{
     },
 };
 
-use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, door};
+use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, door, evidence};
 use crate::{
     game::{original_gun::Rack, world::factory},
     mission::{MissionContext, world::TriggerMap},
@@ -41,7 +44,7 @@ pub(in crate::game) fn build(
     registry: &Registry,
     request: Request,
 ) -> Result<LiveTriggers> {
-    ensure!(registry.is_complete(), "trigger registry is incomplete");
+    ensure!(registry.is_usable(), "trigger registry is incomplete");
     let maps = context.trigger_maps()?;
     let seeds = registry
         .objects()
@@ -58,6 +61,7 @@ pub(in crate::game) fn build(
         programs: HashMap::new(),
         unread_programs: Vec::new(),
         unread_sequences: Vec::new(),
+        gaps: BTreeMap::new(),
         volumes: HashMap::new(),
         start_points: HashMap::new(),
         sequences: HashMap::new(),
@@ -65,6 +69,9 @@ pub(in crate::game) fn build(
         doors: HashMap::new(),
         default_guns: Vec::new(),
     };
+    for (_, _, reason) in registry.gaps() {
+        *level.gaps.entry(evidence::gap(reason)).or_default() += 1;
+    }
     place_guns(assets, &seeds, &mut level);
     for seed in &seeds {
         let trigger = registry.trigger(seed.id)?;
