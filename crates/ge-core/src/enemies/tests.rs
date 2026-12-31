@@ -246,10 +246,22 @@ fn a_player_recovers_after_a_while_and_returns_after_dying() {
     vitals.step(0., 3.9);
     assert_eq!(vitals.health(), 0.5);
     vitals.step(0., 1.);
-    assert!((vitals.health() - 0.68).abs() < 1e-4);
+    assert!((vitals.health() - 0.662).abs() < 1e-4);
     assert_eq!(vitals.step(1., FRAME), Some(VitalsEvent::Died));
     assert!(!vitals.alive());
     assert_eq!(vitals.step(1., 4.), None);
     assert_eq!(vitals.step(0., 1.), Some(VitalsEvent::Returned));
     assert_eq!((vitals.alive(), vitals.health()), (true, 1.));
+}
+
+#[test]
+fn a_new_target_gets_the_reaction_time_again() {
+    let mut guard = enemy(Role::Guard);
+    let first = player(0., 5.);
+    let steps = run(&mut guard, SOLDIER.reaction_seconds - FRAME, &[first], true);
+    assert_eq!(shots(&steps), 0);
+    let second = Target { slot: 1, ..first };
+    let steps = run(&mut guard, 2., &[second], true);
+    let shot = steps.iter().position(|step| step.shot.is_some()).unwrap();
+    assert!(shot as f32 * FRAME >= SOLDIER.reaction_seconds - 2. * FRAME);
 }

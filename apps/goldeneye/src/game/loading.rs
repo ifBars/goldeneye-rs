@@ -680,6 +680,9 @@ impl LoadedMission {
                 (_, Some(second)) => second.movement.held(),
                 _ => None,
             };
+            // A takedown and a swap need both hands.
+            let busy = self.weapons[slot].busy();
+            let held = held.map(|(device, held)| (device, if busy { Buttons::NONE } else { held }));
             // A takedown comes before anything else Use can do.
             let took_down = match pose {
                 Some(pose) if self.versus.is_none() && self.pickups.pressing(slot, held) => {
@@ -691,13 +694,10 @@ impl LoadedMission {
                 _ => false,
             };
             let weapon = &mut self.weapons[slot];
-            // A swap needs both hands.
-            let held = held
-                .map(|(device, held)| (device, if weapon.busy() { Buttons::NONE } else { held }));
-            let taken = self.pickups.step(slot, weapon, pose, held, seconds);
             if took_down {
-                self.pickups.spend(slot);
+                self.pickups.spend(slot, held);
             }
+            let taken = self.pickups.step(slot, weapon, pose, held, seconds);
             // A button or a door in reach takes the press, as a swap does.
             let used = took_down
                 || matches!(taken, ge_core::combat::Taken::Swapped(_))

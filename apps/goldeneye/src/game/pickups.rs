@@ -108,7 +108,8 @@ impl Pickups {
         let hand = &mut self.hands[slot];
         let use_pressed = use_pressed(held, hand.previous);
         hand.previous = held.map(|(_, buttons)| buttons);
-        hand.pressed = use_pressed;
+        // The dead do not open doors with their last press.
+        hand.pressed = use_pressed && pose.is_some();
         let placed = std::mem::take(&mut hand.placed);
         hand.note = hand
             .note
@@ -174,9 +175,9 @@ impl Pickups {
         use_pressed(held, self.hands[slot].previous)
     }
 
-    /// The last Use press went to something else.
-    pub fn spend(&mut self, slot: usize) {
-        self.hands[slot].pressed = false;
+    /// Something else took this Use press: [`Self::step`] will not see it.
+    pub fn spend(&mut self, slot: usize, held: Option<(ControlDevice, Buttons)>) {
+        self.hands[slot].previous = held.map(|(_, buttons)| buttons);
     }
 }
 

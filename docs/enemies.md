@@ -43,5 +43,5 @@ walk, fight and die, and report back to the scripts that wait for them.
 
 Tests use authored positions and a small authored level. The run report's
 `frame.enemies` counts spawns, deaths, shots and hits without coordinates. In the
-real level, guards spawned, a silent takedown worked and the reports reached the
-scripts. Enemies walking, shooting and being shot have not been seen there.
+real level, guards spawned, shot, hit and killed the player, and died to shots
+and a silent takedown. Enemies walking have not been seen there.

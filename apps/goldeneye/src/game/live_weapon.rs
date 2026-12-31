@@ -222,9 +222,9 @@ impl LiveWeapon {
         self.guns.held().is_some()
     }
 
-    /// What the gun in hand does to a mission's enemies.
+    /// What the gun that fired this frame's shot does to a mission's enemies.
     pub fn mission_damage(&self) -> Option<Falloff> {
-        Some(self.guns.held()?.spec().mission_damage)
+        self.spray.as_ref().map(|(_, spec)| spec.mission_damage)
     }
 
     pub fn ammo(&self) -> Option<Ammo> {

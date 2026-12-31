@@ -77,7 +77,7 @@ impl Senses {
             None => self.seen = None,
         }
         self.seen_seconds = match (before, target) {
-            (Some(_), Some(_)) => self.seen_seconds + seconds,
+            (Some(slot), Some(target)) if slot == target.slot => self.seen_seconds + seconds,
             _ => 0.,
         };
         Looked {

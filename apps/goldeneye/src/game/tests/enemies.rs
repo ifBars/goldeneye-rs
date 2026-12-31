@@ -171,6 +171,27 @@ fn a_takedown_needs_reach_height_facing_and_a_clear_way() {
 }
 
 #[test]
+fn an_enemy_in_combat_cannot_be_taken_down() {
+    let mut enemies = enemies(&[(54, [0.; 3])]);
+    enemies.hear([0., 0., 1.5], 0);
+    enemies.step(FRAME, &[], level(None));
+    let near = pose([0., 0., 1.5], std::f32::consts::PI);
+    assert!(!enemies.take_down(0, near, level(None)));
+}
+
+#[test]
+fn a_failed_floor_line_is_no_floor() {
+    let mut enemies = enemies(&[(72, [0.; 3])]);
+    for _ in 0..20 {
+        enemies.step(FRAME, &[target([0., 0., 20.])], |_, way, _| {
+            anyhow::ensure!(way[1] >= 0., "no floor");
+            Ok(None)
+        });
+    }
+    assert_eq!(enemies.seen()[0].position, [0.; 3]);
+}
+
+#[test]
 fn a_player_who_dies_goes_back_to_the_start() {
     let mut enemies = enemies(&[]);
     let start = pose([1., 0., 2.], 0.5);

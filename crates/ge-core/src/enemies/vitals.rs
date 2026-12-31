@@ -59,14 +59,16 @@ impl Vitals {
             }
             return None;
         }
+        let before = self.since_damage;
         self.since_damage += seconds;
         if let Some(Regeneration {
             delay_seconds,
             per_second,
         }) = Rules::DEFAULT.regeneration
-            && self.since_damage >= delay_seconds
         {
-            self.health = (self.health + per_second * seconds).min(1.);
+            // Only the part of this step past the delay restores health.
+            let active = (self.since_damage - delay_seconds.max(before)).max(0.);
+            self.health = (self.health + per_second * active).min(1.);
         }
         None
     }

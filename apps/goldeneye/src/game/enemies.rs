@@ -225,12 +225,13 @@ impl Enemies {
         }
     }
 
-    /// Use, next to an enemy: kills the nearest one without a sound. False if
+    /// Use, next to a calm enemy: kills the nearest one without a sound. False if
     /// none is in reach.
     pub fn take_down(&mut self, slot: usize, pose: PlayerPose, mut level: impl Level) -> bool {
         let chest = |[x, y, z]: [f32; 3]| [x, y + WALL_HEIGHT, z];
         let nearest = self
             .bodies()
+            .filter(|(index, _)| self.residents[*index].enemy.mood() == Mood::Calm)
             .filter_map(|(index, body)| {
                 let [x, y, z] = std::array::from_fn(|i| body.feet[i] - pose.position[i]);
                 let distance = f32::hypot(x, z);
@@ -461,7 +462,8 @@ fn walk(
             from[1] + STEP_HEIGHT,
             from[2] + way[2] * length,
         ];
-        let down = distance(over, [0., -1., 0.], STEP_HEIGHT * 2.)?;
+        // Zero is a line that failed or began in something solid, not a floor.
+        let down = distance(over, [0., -1., 0.], STEP_HEIGHT * 2.).filter(|down| *down > 0.)?;
         let place = [over[0], over[1] - down, over[2]];
         // Two who start too close may still walk apart.
         let free = others.iter().all(|&other| {
