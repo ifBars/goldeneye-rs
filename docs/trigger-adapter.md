@@ -134,10 +134,13 @@ in-mission frame in the `WorldTreePass` slot, before the player moves. If the
 graph cannot be built, the mission runs without triggers and the session
 evidence says why.
 
-In hidden runs of the real Tutorial the graph builds and no script halts, but no
-objective starts and no trigger asks for a hint. Triggers stall on the kind steps
-of the character spawns and on kind Radius88, which has no rules yet, and two
-trigger sequences could not be read.
+The opening objectives hang on a sequence. The StartPoint's script enables a
+Generic without a radius, which activates at once and creates the sequence its
+`+0x78` names. That sequence messages the Generic back, and the Generic's script
+sets the first objective and, some seconds later, the second. The host plays such
+sequences since the last hidden run of the real Tutorial, in which no objective
+started, so this chain is tested with authored data only. The second objective
+waits for the P99 of a `Range27`, which the host cannot give yet.
 
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
@@ -162,6 +165,9 @@ These answers are host choices or inferences, not reconstructed behaviour:
 - The difficulty is the one New Game asked for.
 - A sequence plays its clock and its messages, without pictures or sound. Only
   a record with exactly one message and one selector is accepted.
+- Command `0x16000054` holds a sequence's clock while its resource is zero.
+- Only a Radius03 records that its sequence ended; a Generic just lets go of it.
+- A Generic whose sequence cannot be read goes on without it.
 
 Sounds, item spawns, HUD markers and checkpoint stores are reached and counted
 as omitted. Pickups, enemies, line of sight, Radius74 and the default-weapon
