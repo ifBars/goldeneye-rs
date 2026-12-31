@@ -503,7 +503,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "Host settings persist; no profiles or campaign saves."
+      "basis": "Host settings and named player profiles persist; no original save format or campaign saves."
     },
     {
       "id": "platform.performance",

@@ -52,6 +52,8 @@ const MAX_RETIRED: usize = 2;
 pub struct Controller {
     path: PathBuf,
     profile: Option<profile::FreshCampaignProfile>,
+    /// The first player's saved name; replaces `profile` when present.
+    named: Option<profile::FreshCampaignProfile>,
     resource_states: resource_states::Shared,
     world_hooks: world_hooks::Shared,
     current: Option<loading::Worker>,
@@ -86,6 +88,7 @@ impl Controller {
         Self {
             path,
             profile,
+            named: None,
             resource_states: resource_states::Shared::from_constructor(),
             world_hooks: world_hooks::Shared::from_constructor(),
             current: None,
@@ -129,13 +132,19 @@ impl Controller {
         }
     }
 
+    /// Names the campaign profile of later sessions; `None` keeps the
+    /// original new-profile name.
+    pub fn set_profile_name(&mut self, name: Option<&ge_core::profile::Name>) {
+        self.named = name.map(profile::FreshCampaignProfile::named);
+    }
+
     /// `players` is one, or two for a split screen.
     pub fn start(&mut self, request: NewGameRequest, players: usize) -> Result<()> {
         ensure!(
             (1..=split::MAX_PLAYERS).contains(&players),
             "unsupported local player count"
         );
-        let profile = self.profile.clone();
+        let profile = self.named.as_ref().or(self.profile.as_ref()).cloned();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
         let level = self.versus_level;
