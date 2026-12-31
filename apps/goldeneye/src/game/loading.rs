@@ -282,7 +282,13 @@ impl LoadedMission {
         let Some(versus) = &mut self.versus else {
             return Ok(());
         };
-        let events = versus.step(seconds, [first, second], hits)?;
+        let grounded = [
+            self.movement.grounded(),
+            self.second
+                .as_ref()
+                .is_some_and(|second| second.movement.grounded()),
+        ];
+        let events = versus.step(seconds, [first, second], grounded, hits)?;
         let mut spawned = false;
         for event in events {
             match event {
@@ -485,6 +491,10 @@ impl Retained for LoadedMission {
                 probes[0] = Some(self.collect.stick(poses[0]));
             }
         }
+        let living = (0..MAX_PLAYERS)
+            .all(|slot| self.versus.as_ref().is_none_or(|versus| versus.alive(slot)));
+        let feet = |pose: Option<PlayerPose>| pose.filter(|_| living).map(|pose| pose.position);
+        self.movement.set_neighbour(feet(self.player_pose(1)));
         let mut players = request.players;
         for (player, weapon) in players.iter_mut().zip(&self.weapons) {
             if let Some(player) = player {
@@ -497,7 +507,9 @@ impl Retained for LoadedMission {
             .movement_pass(context, &mut self.movement, players[0], probes[0], elapsed)?;
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
+        let first = feet(self.player_pose(0));
         if let Some(second) = &mut self.second {
+            second.movement.set_neighbour(first);
             second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
         }
         if self.versus.is_none() {
