@@ -27,7 +27,8 @@ it.
   has no permanent score on screen.
 - **Match end:** the result for 4 seconds and the scoreboard from 5 seconds.
 - **Radar:** every living opponent, turning with the player. An arrowhead means
-  another floor, or a player past the disc's reach.
+  another floor, or a player past the disc's reach. `Rules::radar` can also turn it
+  off, or show opponents only where they last fired, for 3 seconds.
 
 ## From the disc
 
@@ -50,7 +51,7 @@ the disc is stored in the repository.
 
 - The ammunition panel, weapon name, grenade marker and the fixed reticles some
   weapons use.
-- The radar's option to show only players who fire, and its "off" option.
+- Silenced guns, which the original keeps off the radar.
 - The clock's last-seconds sound.
 
 `frame.versus.display` in the run report counts the lines cast at enemies and gives

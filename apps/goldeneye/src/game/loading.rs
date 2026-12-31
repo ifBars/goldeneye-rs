@@ -337,6 +337,11 @@ impl LoadedMission {
                 .map(|player| player.is_some_and(|local| local.input.scoreboard())),
             hits,
             events,
+            fired: std::array::from_fn(|slot| self.weapons[slot].events().fired),
+            radar: self
+                .versus
+                .as_ref()
+                .map_or_else(Default::default, |versus| versus.radar()),
         };
         let level = stage(&self.context, self.versus.as_ref());
         self.display.step(

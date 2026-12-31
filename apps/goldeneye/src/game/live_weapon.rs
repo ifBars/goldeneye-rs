@@ -164,7 +164,6 @@ impl LiveWeapon {
     }
 
     /// What the latest step did, for sounds and animation.
-    #[expect(dead_code, reason = "The mission sound queue will read it.")]
     pub fn events(&self) -> StepEvents {
         self.events
     }

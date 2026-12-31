@@ -154,6 +154,10 @@ impl Versus {
         self.game.status(slot)
     }
 
+    pub fn radar(&self) -> ge_core::versus::Radar {
+        self.game.rules().radar
+    }
+
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
     }

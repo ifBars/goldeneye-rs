@@ -13,7 +13,7 @@ mod reticle;
 pub use health::{Ring, low_health_opacity, ring};
 pub use marks::DamageMark;
 pub use messages::{Kill, MESSAGE_LINES};
-pub use radar::{Blip, Elevation, RIM};
+pub use radar::{Blip, Contact, Elevation, LastShot, RIM};
 pub use reticle::{ARM_LENGTH, gap};
 
 use crate::versus::MAX_PLAYERS;
@@ -41,8 +41,8 @@ pub struct Frame<'a> {
     pub hurt_from: &'a [f32],
     /// Everyone's deaths this frame.
     pub kills: &'a [Kill],
-    /// Offsets in metres to the living enemies, by slot.
-    pub enemies: [Option<[f32; 3]>; MAX_PLAYERS],
+    /// The enemies to mark on the radar, by slot.
+    pub enemies: [Option<Contact>; MAX_PLAYERS],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -53,7 +53,7 @@ pub struct Display {
     marks: Marks,
     messages: Messages,
     board: f32,
-    enemies: [Option<[f32; 3]>; MAX_PLAYERS],
+    enemies: [Option<Contact>; MAX_PLAYERS],
 }
 
 impl Display {

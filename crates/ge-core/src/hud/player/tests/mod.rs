@@ -101,7 +101,15 @@ fn the_scoreboard_fades_while_its_button_is_held() {
 
 fn enemy(offset: [f32; 3]) -> Frame<'static> {
     Frame {
-        enemies: [None, Some(offset), None, None],
+        enemies: [
+            None,
+            Some(Contact {
+                offset,
+                opacity: 1.,
+            }),
+            None,
+            None,
+        ],
         ..frame(0.1)
     }
 }
@@ -165,4 +173,17 @@ fn the_low_health_overlay_starts_below_35() {
     close(low_health_opacity(0.17), 0.2);
     close(low_health_opacity(0.01), 0.7);
     close(low_health_opacity(0.), 0.7);
+}
+
+#[test]
+fn a_shot_marks_its_place_for_three_seconds() {
+    let mut shot = LastShot::default();
+    assert_eq!(shot.mark(), None);
+    shot.step(Some([1.; 3]), 0.1);
+    shot.step(None, 2.);
+    assert_eq!(shot.mark(), Some(([1.; 3], 1.)));
+    shot.step(None, 0.5);
+    assert_eq!(shot.mark(), Some(([1.; 3], 0.5)));
+    shot.step(None, 0.5);
+    assert_eq!(shot.mark(), None);
 }
