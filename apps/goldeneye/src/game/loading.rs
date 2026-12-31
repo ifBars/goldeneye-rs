@@ -112,6 +112,8 @@ struct LoadedMission {
     /// Tutorial's for movement, zones and drawing.
     versus: Option<super::versus::Versus>,
     frame_input: Option<frame::Request>,
+    /// A trigger row to stand at, once no hint holds the mission.
+    visit: Option<u16>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
     pickups: super::pickups::Pickups,
     duel: super::duel::Duel,
@@ -443,6 +445,7 @@ impl Retained for LoadedMission {
     }
     fn begin_frame(&mut self, request: frame::Request) {
         self.hud.queue(request.hud_event);
+        self.visit = request.visit.or(self.visit);
         self.frame_input = Some(request);
     }
     fn world_tree_pass(&mut self, input: &FrameInput) -> Result<()> {
@@ -512,7 +515,7 @@ impl Retained for LoadedMission {
         if !self.enter_versus()? {
             return self.world.item_handler_passes();
         }
-        if let (None, Some(row)) = (&self.versus, request.visit) {
+        if let (None, Some(row)) = (&self.versus, self.visit.take()) {
             let trigger = self
                 .world
                 .trigger_stand(row)
@@ -719,6 +722,7 @@ pub(super) fn spawn(
             second,
             versus,
             frame_input: None,
+            visit: None,
             weapons: Default::default(),
             pickups: Default::default(),
             duel: Default::default(),
