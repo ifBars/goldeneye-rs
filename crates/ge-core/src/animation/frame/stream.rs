@@ -7,10 +7,16 @@ pub(super) struct Stream<'a> {
     floats: usize,
     float_start: usize,
     budget: Budget,
+    /// Halfwords of the seek table that opens every record.
+    seek: usize,
     work: Work,
 }
 impl<'a> Stream<'a> {
-    pub fn new(payload: &'a [u8], budget: Budget) -> Result<Self> {
+    /// Past the first 128 frames, `8029bb00` seeks through a table at the start of
+    /// each record: three halfwords (coefficient offset, first endpoint, key
+    /// offset) for every further 128. The keys after it still run on from the
+    /// first frame, so reading them in order needs only to step over the table.
+    pub fn new(payload: &'a [u8], frame_count: u16, budget: Budget) -> Result<Self> {
         let float_start = usize::from(u16_at(payload, 0)?)
             .checked_mul(4)
             .context("skeletal float offset overflow")?;
@@ -24,6 +30,7 @@ impl<'a> Stream<'a> {
             floats: float_start,
             float_start,
             budget,
+            seek: usize::from(frame_count.saturating_sub(1) >> 7) * 3,
             work: Work::default(),
         })
     }
@@ -61,7 +68,7 @@ impl<'a> Stream<'a> {
             "skeletal coefficients are outside payload"
         );
         let result = if requested {
-            let mut at = add(self.metadata, 4)?;
+            let mut at = add(self.metadata, 4 + self.seek * 2)?;
             let mut coefficients = self.floats;
             let mut endpoint = 0u32;
             loop {
@@ -156,7 +163,7 @@ impl<'a> Stream<'a> {
             "skeletal coefficients are outside payload"
         );
         let result = if requested {
-            let mut at = add(self.metadata, 4)?;
+            let mut at = add(self.metadata, 4 + self.seek * 2)?;
             let mut coefficients = self.floats;
             let mut endpoint = 0u32;
             let mut values = [None; 2];

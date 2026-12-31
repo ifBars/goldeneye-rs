@@ -1,10 +1,10 @@
 //! Explicit raw type-102 frame decoding, before root bias, format conversion,
 //! skin mapping or skeleton commit. Integer frames follow `8029bb00`; direct
 //! fractional frames follow `8029ca30`, including its one-pass endpoint search,
-//! unfused translation lerp and quaternion interpolation. Clips of up
-//! to [`MAXIMUM_FRAMES`] decode alike: segment lengths add up, so nothing in the
-//! records caps them at 128. Whether the original treats longer clips apart is not
-//! known. Auxiliary channels are not part of this payload: on
+//! unfused translation lerp and quaternion interpolation. Clips of up to
+//! [`MAXIMUM_FRAMES`] decode alike, but past 128 frames each record opens with a
+//! seek table that has to be stepped over. Auxiliary channels are not part of
+//! this payload: on
 //! the supported image its records end with the last bone's rotation, whatever
 //! the auxiliary count, so they stay undecoded here. Host f32/FMA ordering
 //! follows the source polynomial path; this does not establish native
@@ -35,7 +35,7 @@ pub fn decode(
         frame < u32::from(layout.frame_count),
         "skeletal frame index is out of range"
     );
-    let mut stream = Stream::new(payload, budget)?;
+    let mut stream = Stream::new(payload, layout.frame_count, budget)?;
     let mut result = DecodedFrame {
         frame,
         rotations: Vec::new(),
@@ -119,7 +119,7 @@ pub fn decode_fractional(
     let frames = [frames[0] as u32, frames[1] as u32];
     let fraction = position - truncated;
     let powers = frames.map(|frame| powers(frame, layout.frame_count));
-    let mut stream = Stream::new(payload, budget)?;
+    let mut stream = Stream::new(payload, layout.frame_count, budget)?;
     let mut result = DecodedFractionalFrame {
         position_bits,
         rotations: Vec::new(),
