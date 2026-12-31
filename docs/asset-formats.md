@@ -168,6 +168,24 @@ Raw flags, angles and scale remain available. This path submits 213,085 triangle
 in 1,996 draws from 135,003 unique buffer triangles, 177,811 corners and 91 textures.
 These counts include the static zones and supported placements, not a complete level.
 
+## Skin mesh parts (binding data unresolved)
+
+Skin body `+0x6c` addresses 0x14-byte part records, counted by the words at
+`+0x68`, `+0x70` and `+0x78`. Each record holds a relative pointer and a count of
+binding pointers, an opaque word, the root entity reference of the part's mesh
+at `+0xc`, and another opaque word. Each binding pointer addresses a count and
+two relative data pointers. The outline matches the
+[Eurochef metadata descriptions](https://github.com/eurotools/eurochef/blob/main/eurochef-edb/src/anim.rs),
+which also leave the two data blocks unnamed.
+
+How a vertex selects its bones and weights is therefore unknown, and so is the
+space its positions are stored in. First-person arms, the weapon and characters
+cannot be posed without it. `goldeneye skin-parts <disc> <resource> <skin>`
+prints the counts, block spans and byte ranges needed to work it out, without
+exporting the data. The reader has only synthetic tests; it has not run on the
+supported image. `GpuScene::update_vertices` replaces a model's vertices each
+frame and is ready for the posed result, but nothing in the game uses it yet.
+
 ## Native inspection rendering
 
 `ge-render` uploads decoded corner attributes, triangle indices and padded TPL

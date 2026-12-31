@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
-use ge_render::frontend::{Frontend, Layer, Quad};
+use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     GpuScene, ViewTarget,
     figure::{Figure, Figures},
@@ -72,7 +72,7 @@ pub struct GameSession {
     pub developer_startpoint_camera: bool,
     pub movement_probe: Option<[f32; 2]>,
     pub aim_mode: u8,
-    pub aim_style: AimStyle,
+    pub aim_style: Option<AimStyle>,
     pub mouse_sensitivity: f64,
     pub gameplay_input: crate::gameplay_input::script::Script,
     pub menu: Session,
@@ -109,11 +109,11 @@ pub fn run(
         developer_camera: session.developer_camera,
         developer_startpoint_camera: session.developer_startpoint_camera,
         movement_probe: session.movement_probe,
-        aim_style: session.aim_style,
+        aim_override: [session.aim_style; 2],
         local_players: LocalPlayers::new(
             1,
             session.aim_mode,
-            session.aim_style,
+            session.aim_style.unwrap_or_default(),
             session.mouse_sensitivity,
         ),
         mouse_captured: false,
@@ -248,8 +248,10 @@ struct GameplayGpu {
 struct GameplayPresentation<'a> {
     snapshot: Option<&'a crate::game::Snapshot>,
     /// One entry per player on screen. The first one's camera decides whether
-    /// the mission is drawn at all; one without an aim gets no marker.
+    /// the mission is drawn at all.
     views: Vec<PlayerView>,
+    /// The first player's hint text.
+    hud: &'a [Layer],
 }
 
 /// Stand-in colors for the first and second player's figures.
@@ -300,18 +302,30 @@ impl GameplayGpu {
     }
 }
 
-/// Each player's aim marker, inside that player's part of the window.
-fn aim_markers(views: &[PlayerView], size: [u32; 2]) -> Result<Vec<Layer>> {
-    let mut layers = Vec::new();
-    for (view, rect) in views.iter().zip(split::views(size, views.len())) {
-        let rect = rect.map(|n| n as f32);
-        if let (Some(camera), Some(aim)) = (&view.camera, view.aim)
-            && let Some(point) = aim.on_screen(camera, rect[2] / rect[3])?
-        {
-            layers.extend(crate::game::view::aim_marker(point, rect, size));
-        }
+/// One player's reticle, shot marks and readouts for a view of `size` pixels.
+fn status_layers(assets: &Assets, view: &PlayerView, size: [u32; 2]) -> Result<Vec<Layer>> {
+    let Some(camera) = &view.camera else {
+        return Ok(Vec::new());
+    };
+    let aspect = size[0] as f32 / size[1] as f32;
+    let aim = match view.aim {
+        Some(aim) => aim.on_screen(camera, aspect)?,
+        None => None,
+    };
+    let mut impacts = Vec::new();
+    for point in view.impacts.points() {
+        impacts.extend(camera.project(point, aspect)?);
     }
-    Ok(layers)
+    Ok(crate::game::status::layers(
+        &view.status,
+        aim,
+        &impacts,
+        size,
+        |out: &mut Vec<Layer>, text: &str, align, x, y, height, color| {
+            let x = x - align * assets.text_width(text, height);
+            assets.text(out, text, x, y, height, color);
+        },
+    ))
 }
 
 impl Native {
@@ -468,25 +482,26 @@ impl Native {
             .first()
             .and_then(|view| view.camera)
             .filter(|_| gameplay.snapshot.is_some() && self.gameplay.is_some());
+        let mut view_layers = Vec::new();
         let mut layers = if let Some(camera) = camera {
             match camera.source {
                 crate::game::presentation::CameraSource::DeveloperProbe => {
                     crate::game::view::developer_render_probe_layers(assets)
                 }
                 crate::game::presentation::CameraSource::Live => {
-                    aim_markers(&gameplay.views, size)?
+                    let rects = split::views(size, gameplay.views.len());
+                    for (view, &rect) in gameplay.views.iter().zip(&rects) {
+                        let layers = status_layers(assets, view, [rect[2], rect[3]])?;
+                        view_layers.push((rect, Fit::Fill, layers));
+                    }
+                    view_layers.push((rects[0], Fit::Letterbox, gameplay.hud.to_vec()));
+                    Vec::new()
                 }
             }
         } else if let Some(snapshot) = gameplay.snapshot {
             crate::game::view::layers(assets, snapshot)
         } else {
-            assets.layers(
-                &menu.state,
-                playback.stage(),
-                playback.elapsed(),
-                title,
-                menu.elapsed(),
-            )?
+            assets.layers(playback.stage(), playback.elapsed(), title, menu)?
         };
         for cue in title.take_cues() {
             playback.play_intro_cue(&cue)?;
@@ -503,6 +518,18 @@ impl Native {
                     size,
                     &gameplay.views,
                 )?;
+            for (rect, fit, layers) in &view_layers {
+                if !layers.is_empty() {
+                    self.gpu.encode_view_layers(
+                        &self.device,
+                        &mut encoder,
+                        &color,
+                        *rect,
+                        *fit,
+                        layers,
+                    )?;
+                }
+            }
             if !layers.is_empty() {
                 self.gpu.encode_layers_overlay(
                     &self.device,
@@ -568,8 +595,8 @@ struct App<'a> {
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     developer_startpoint_camera: bool,
     movement_probe: Option<[f32; 2]>,
-    /// The aiming style chosen for the single player.
-    aim_style: AimStyle,
+    /// `--aim-style`, until the player changes style with a key.
+    aim_override: [Option<AimStyle>; 2],
     /// Each local player's device and aiming style.
     local_players: LocalPlayers,
     /// The window holds and hides the cursor.
@@ -638,12 +665,16 @@ impl App<'_> {
             };
         }
         let effect = self.menu.input(input, &mut self.playback)?;
-        let start = match self.menu.state.take_command() {
+        let start = match self.menu.take_command() {
             Some(Command::NewGame(request)) => Some((request, 1)),
-            Some(Command::SplitScreen(request)) => Some((request, 2)),
+            Some(Command::SplitScreen(request, map)) => {
+                self.game.choose_versus_map(map);
+                Some((request, 2))
+            }
             None => None,
         };
         if let Some((request, players)) = start {
+            self.game.set_profile_name(self.menu.profiles.name(0));
             self.game.start(request, players)?;
             self.set_players(players);
             self.playback.set_session_suspended(true)?;
@@ -652,19 +683,19 @@ impl App<'_> {
     }
     /// Gives a new session's players their devices. A window cursor cannot
     /// point for one half of a split screen without straying into the other,
-    /// so two players start with centred aim; the single player gets the
-    /// chosen style back.
+    /// so two players start with centred aim whatever they saved.
     fn set_players(&mut self, players: usize) {
         self.local_players.set_count(players);
         for player in 0..players {
-            let style = match self.aim_style {
+            let saved = self.menu.profiles.aim_style(player);
+            let style = match self.aim_override[player].or(saved).unwrap_or_default() {
                 AimStyle::Original if players > 1 => AimStyle::Centred,
                 style => style,
             };
             self.local_players.set_style(player, style);
         }
     }
-    /// The centred and free styles hold the cursor while a mission is on
+    /// The centred style holds the cursor while a mission is on
     /// screen and a player aims with the mouse. Hidden and bounded probes never touch the host cursor.
     fn sync_mouse_capture(&mut self) {
         let player = self.local_players.mouse_player(&self.pads);
@@ -701,9 +732,8 @@ impl App<'_> {
     fn next_aim_style(&mut self, player: usize) {
         let style = self.local_players.style(player).next();
         self.local_players.set_style(player, style);
-        if self.local_players.count() == 1 {
-            self.aim_style = style;
-        }
+        self.aim_override[player] = None;
+        self.menu.profiles.set_aim_style(player, style);
         self.sync_mouse_capture();
         if let Some(state) = &self.native {
             state.window.set_title(&format!(
@@ -790,7 +820,15 @@ impl App<'_> {
             .as_ref()
             .map_or(self.size, |state| [state.config.width, state.config.height]);
         let areas = split::areas(size, self.local_players.count());
-        let players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        let mut players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        for (player, [_, _, width, height]) in players
+            .iter_mut()
+            .zip(split::views(size, self.local_players.count()))
+        {
+            if let Some(player) = player {
+                player.aim.aspect = width as f32 / height as f32;
+            }
+        }
         self.game.request_frame(now, players, self.movement_probe)?;
         if let Some(banks) = self.game.take_sound_banks() {
             self.playback.enter_level(banks);
@@ -820,11 +858,6 @@ impl App<'_> {
             self.scene_uploads += u32::try_from(state.upload_gameplay_world(world)?)?;
         }
         let mut views = self.game.views().to_vec();
-        for (player, view) in views.iter_mut().enumerate() {
-            if self.local_players.style(player) == AimStyle::Original {
-                view.aim = None;
-            }
-        }
         if views[0].camera.is_none() {
             views = vec![PlayerView {
                 camera: self.developer_camera,
@@ -861,6 +894,7 @@ impl App<'_> {
                 GameplayPresentation {
                     snapshot: self.game.snapshot(),
                     views,
+                    hud: self.game.hud_layers(),
                 },
             )?;
         if self.playback.stage() == Stage::Title && self.title.complete() {
@@ -941,7 +975,7 @@ impl App<'_> {
                             self.input(Input::Back)?;
                         }
                     } else if let Some(position) = self.last_cursor {
-                        let target = hit([position.x, position.y], size, &self.menu.state);
+                        let target = hit([position.x, position.y], size, &self.menu);
                         match target {
                             Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) => {
                                 if self.menu.select(index, &mut self.playback)? {
@@ -974,7 +1008,7 @@ impl App<'_> {
                 if self.playback.stage() == Stage::MainMenu
                     && !self.game.is_active()
                     && let Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) =
-                        hit([position.x, position.y], size, &self.menu.state)
+                        hit([position.x, position.y], size, &self.menu)
                 {
                     self.menu.select(index, &mut self.playback)?;
                 }
@@ -998,6 +1032,30 @@ impl App<'_> {
                     {
                         if !event.repeat {
                             self.next_aim_style(player);
+                        }
+                    } else if !self.game.is_active()
+                        && let Some(page) = self.menu.profiles.page_mut()
+                        && page.entry().is_some()
+                        && let Some(typed) = typed_text(&event.logical_key)
+                    {
+                        // Letters that move the cursor elsewhere are text here.
+                        let font = &self.assets.font.body;
+                        match typed {
+                            Typed::Erase => {
+                                page.erase();
+                            }
+                            Typed::Text(text) => {
+                                for character in text.chars() {
+                                    let mut units = [0; 2];
+                                    if character
+                                        .encode_utf16(&mut units)
+                                        .iter()
+                                        .all(|&unit| font.glyph(unit).is_some())
+                                    {
+                                        page.type_char(character);
+                                    }
+                                }
+                            }
                         }
                     } else if let Some(input) = key_input(&event.logical_key) {
                         if !event.repeat
@@ -1137,6 +1195,22 @@ impl ApplicationHandler for App<'_> {
                 state.window.request_redraw();
             }
         }
+    }
+}
+
+/// A key press while a name is being entered.
+enum Typed<'a> {
+    Text(&'a str),
+    Erase,
+}
+
+/// `None` leaves the key to the menu: Enter, Esc and the arrows.
+fn typed_text(key: &Key) -> Option<Typed<'_>> {
+    match key {
+        Key::Character(text) => Some(Typed::Text(text)),
+        Key::Named(NamedKey::Space) => Some(Typed::Text(" ")),
+        Key::Named(NamedKey::Backspace) => Some(Typed::Erase),
+        _ => None,
     }
 }
 

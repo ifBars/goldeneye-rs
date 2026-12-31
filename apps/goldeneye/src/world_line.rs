@@ -266,6 +266,18 @@ impl Runtime<'_> {
         Ok(())
     }
 }
+/// Where the line first meets the map, as a fraction of `delta`.
+pub(crate) fn map_parameter(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Option<f32>> {
+    let report = query_map(edb, map, input)?;
+    let line = &report["line"];
+    if line["hit"].is_null() {
+        return Ok(None);
+    }
+    let parameter = line["maximum_parameter"]
+        .as_f64()
+        .context("line hit has no parameter")?;
+    Ok(Some(parameter as f32))
+}
 pub fn query_map(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Value> {
     input.validate()?;
     let spatial = edb.map_spatial(map)?;

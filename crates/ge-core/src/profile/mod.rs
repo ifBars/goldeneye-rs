@@ -1,10 +1,8 @@
-//! Player profiles: the documented part of the original runtime record, its
-//! name field, and the host's profile page.
+//! The documented part of the original runtime profile record and its name
+//! field.
 //!
-//! [`record`] and [`Name`] describe runtime memory. The Wii save layout, the
-//! original profile pages and their character set are not reconstructed.
-//! [`menu`] is a host page that stands in for them.
-pub mod menu;
+//! These describe runtime memory. The Wii save layout, the original profile
+//! pages and their character set are not reconstructed.
 pub mod record;
 
 use std::fmt;

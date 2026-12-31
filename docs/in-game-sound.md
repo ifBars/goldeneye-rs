@@ -45,11 +45,12 @@ four digits shown. All sounds of a set play together.
 | Footstep | `03f9` left and `03fb` right |
 | A wall is hit | `113e` and `113f` |
 | Landing | `06fd`; a hard landing adds `15a9` |
+| Match clock | `24d5` once a second in the last 20 seconds, twice a second in the last 5 |
 | Weapon switch, a local player's death | Silent, as in the source |
 
 The single-player shot set is in banks that split screen does not load, so one
 player also hears the split-screen set for now. A weapon without a row sounds like
-the default pistol.
+the default pistol. Until the guns carry their source keys, all of them do.
 
 Banks searched, in order: `0x2d500001`, `0x2d500014`, `0x2d500019`, then the level
 row's `+0x50`, `+0x54` and `+0x58`.

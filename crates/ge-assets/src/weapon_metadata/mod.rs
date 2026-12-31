@@ -3,8 +3,10 @@
 use crate::{edb::Edb, spreadsheet};
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
+mod combat;
 mod default;
 mod sounds;
+pub use combat::{CombatRow, Damage, Mode, find_combat};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
 pub use sounds::{WeaponSounds, weapon_sounds};
 

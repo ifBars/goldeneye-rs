@@ -8,11 +8,8 @@
 //! rectangle width. Panel sprite elements are reported, not drawn, because
 //! their textures are not yet located.
 //!
-//! Not wired into live gameplay.
-#![expect(
-    dead_code,
-    reason = "The HUD adapter is staged until the mission loop owns a hint panel and notice list."
-)]
+//! `game::live_hud` owns one of these on the mission worker. The window
+//! uploads the same font atlases, so only draw layers cross the threads.
 mod text;
 
 use anyhow::{Context, Result};
@@ -21,11 +18,11 @@ use ge_assets::{
     tpl::RgbaImage,
 };
 use ge_core::hud::{
-    hints::PanelFrame,
+    hints::{PanelElement, PanelFrame, Visibility},
     notices::{NOTICE_FONT, Notice},
     text_box::{PixelRect, TextRequest, Viewport, text_box_rect},
 };
-use ge_render::frontend::Layer;
+use ge_render::frontend::{Layer, Quad};
 use std::collections::BTreeMap;
 
 pub use text::place_text;
@@ -38,6 +35,10 @@ pub const CANVAS: Viewport = Viewport {
 
 /// Fonts named by the hint panel and notice requests.
 const FONTS: [u32; 3] = [0x0700_002e, 0x0700_002f, 0x0700_0030];
+/// The window's single white texel.
+pub const SOLID: u32 = 0;
+const BACKING_MARGIN: f32 = 10.;
+const BACKING_ALPHA: f32 = 0.6;
 const TEXT_BUDGET: Budget = Budget {
     pages: 256,
     rows_per_page: 16_384,
@@ -49,10 +50,46 @@ pub struct HudFont {
     pub texture: u32,
 }
 
+/// The shared text lookup, separate from the fonts so tests can author it.
+pub trait TextSource {
+    fn units(&self, token: u32) -> Result<Option<Vec<u16>>>;
+}
+
+impl TextSource for Edb {
+    fn units(&self, token: u32) -> Result<Option<Vec<u16>>> {
+        Ok(self
+            .frontend_text(token, TEXT_BUDGET)?
+            .map(|text| text.text.encode_utf16().collect()))
+    }
+}
+
 pub struct HudAssets {
-    text: Edb,
-    pub fonts: BTreeMap<u32, HudFont>,
-    pub images: BTreeMap<u32, RgbaImage>,
+    text: Box<dyn TextSource>,
+    fonts: BTreeMap<u32, HudFont>,
+}
+
+fn read_font(edb: &Edb, id: u32) -> Result<HudFont> {
+    let font = edb
+        .frontend_font(id)?
+        .with_context(|| format!("HUD font {id:#010x} is absent"))?;
+    let texture = edb
+        .textures
+        .get(font.body.texture_selector_raw as usize)
+        .context("HUD font texture selector outside directory")?
+        .hash;
+    Ok(HudFont { font, texture })
+}
+
+/// Font atlases the window uploads for the layers built here.
+pub fn font_images(font_edb: &Edb) -> Result<BTreeMap<u32, RgbaImage>> {
+    let mut images = BTreeMap::new();
+    for id in FONTS {
+        let texture = read_font(font_edb, id)?.texture;
+        if let std::collections::btree_map::Entry::Vacant(slot) = images.entry(texture) {
+            slot.insert(font_edb.decode_texture(texture, 0, 0)?);
+        }
+    }
+    Ok(images)
 }
 
 /// Draw output plus requests the adapter could not present.
@@ -63,8 +100,43 @@ pub struct HudLayers {
     pub missing_text: Vec<u32>,
     /// Requests naming a font that is not loaded.
     pub missing_font: Vec<u32>,
-    /// Panel element updates that need sprite textures not yet located.
+    /// Panel elements to show that need sprite textures not yet located.
     pub undrawn_elements: usize,
+}
+
+/// A plain dark panel behind the hint text, standing in for the original
+/// backdrop sprite: the native text is half transparent and needs one.
+fn backing(frame: &PanelFrame, squeeze: bool) -> Option<Layer> {
+    let alpha = frame.elements.iter().find_map(|element| {
+        let backdrop = matches!(
+            element.element,
+            PanelElement::Backdrop | PanelElement::CompactBackdrop
+        );
+        (backdrop && element.visibility == Visibility::Show)
+            .then_some(element.alpha)
+            .flatten()
+    })?;
+    let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for text in &frame.texts {
+        let rect = text_box_rect(text.rect, CANVAS, squeeze);
+        let (x, y) = (rect.x as f32, rect.y as f32);
+        bounds = [
+            bounds[0].min(x - BACKING_MARGIN),
+            bounds[1].min(y - BACKING_MARGIN),
+            bounds[2].max(x + rect.width as f32 + BACKING_MARGIN),
+            bounds[3].max(y + rect.height as f32 + BACKING_MARGIN),
+        ];
+    }
+    let [left, top, right, bottom] = bounds;
+    Some(
+        Quad {
+            texture: SOLID,
+            rect: [left, top, right - left, bottom - top],
+            uv: [0., 0., 1., 1.],
+            color: [0., 0.03, 0.04, BACKING_ALPHA * f32::from(alpha) / 255.],
+        }
+        .into(),
+    )
 }
 
 impl HudAssets {
@@ -72,34 +144,19 @@ impl HudAssets {
         let text = assets.load_edb("o_text.edb")?;
         let font_edb = assets.load_edb("o_bondfont.edb")?;
         let mut fonts = BTreeMap::new();
-        let mut images = BTreeMap::new();
         for id in FONTS {
-            let font = font_edb
-                .frontend_font(id)?
-                .with_context(|| format!("HUD font {id:#010x} is absent"))?;
-            let texture = font_edb
-                .textures
-                .get(font.body.texture_selector_raw as usize)
-                .context("HUD font texture selector outside directory")?
-                .hash;
-            if let std::collections::btree_map::Entry::Vacant(slot) = images.entry(texture) {
-                slot.insert(font_edb.decode_texture(texture, 0, 0)?);
-            }
-            fonts.insert(id, HudFont { font, texture });
+            fonts.insert(id, read_font(&font_edb, id)?);
         }
-        Ok(Self {
-            text,
-            fonts,
-            images,
-        })
+        Ok(Self::new(Box::new(text), fonts))
+    }
+
+    pub fn new(text: Box<dyn TextSource>, fonts: BTreeMap<u32, HudFont>) -> Self {
+        Self { text, fonts }
     }
 
     /// Resolve a raw text token through the shared lookup.
     pub fn text(&self, token: u32) -> Result<Option<Vec<u16>>> {
-        Ok(self
-            .text
-            .frontend_text(token, TEXT_BUDGET)?
-            .map(|text| text.text.encode_utf16().collect()))
+        self.text.units(token)
     }
 
     fn draw(
@@ -126,9 +183,14 @@ impl HudAssets {
     /// byte consulted by the text-box setter.
     pub fn panel_layers(&self, frame: &PanelFrame, squeeze: bool) -> Result<HudLayers> {
         let mut out = HudLayers {
-            undrawn_elements: frame.elements.len(),
+            undrawn_elements: frame
+                .elements
+                .iter()
+                .filter(|element| element.visibility == Visibility::Show)
+                .count(),
             ..HudLayers::default()
         };
+        out.layers.extend(backing(frame, squeeze));
         for request in &frame.texts {
             self.request(&mut out, request, squeeze)?;
         }

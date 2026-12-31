@@ -2,7 +2,6 @@
 use crate::menu::view::sprite;
 use anyhow::{Context, Result, ensure};
 use ge_assets::{frontend_font::FrontendFont, resource::GameAssets, tpl::RgbaImage};
-use ge_core::frontend::State;
 use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Layer, Quad};
 use std::sync::Arc;
@@ -76,19 +75,45 @@ pub struct PlayOptions {
         requires_all = ["frames", "mute", "hidden"]
     )]
     pub dev_gameplay_input: Vec<String>,
+    /// Developer-only split-screen match that plays itself: the first player
+    /// shoots the second, who follows it to every spawn.
+    #[arg(long, requires_all = ["frames", "mute", "hidden"])]
+    pub dev_versus_duel: bool,
+    /// Developer-only HUD events, counted in completed mission frames:
+    /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
+    /// token). They bypass the mission's own triggers.
+    #[arg(long, value_name = "EVENT", requires_all = ["frames", "mute"])]
+    pub dev_hud: Vec<String>,
     /// Aim option value the pointer turn uses. The host default, 0, pitches
     /// with the pointer. The fresh profile stores 1 (`8022c160`, profile
     /// +0x15c), which levels the pitch unless aiming.
     #[arg(long, value_name = "MODE", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=1))]
     pub aim_mode: u8,
     /// How the mouse and sticks aim. `original` treats the cursor as the Wii
-    /// pointer; `centred` and `free` capture the mouse. F6 switches in a
-    /// mission.
-    #[arg(long, value_enum, default_value_t)]
-    pub aim_style: crate::gameplay_input::aim::AimStyle,
-    /// Mouse speed for the centred and free styles.
-    #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
-    pub mouse_sensitivity: f64,
+    /// pointer; `centred` captures it for ordinary mouse-look. F6 switches in
+    /// a mission. Overrides the players' saved choices.
+    #[arg(long, value_enum)]
+    pub aim_style: Option<crate::gameplay_input::aim::AimStyle>,
+    /// Mouse speed for the centred style; 1 by default.
+    #[arg(long, value_name = "SCALE", value_parser = mouse_sensitivity)]
+    pub mouse_sensitivity: Option<f64>,
+    /// Multiplayer level resource the split screen plays on, in place of the menu's choice.
+    #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
+    pub versus_level: Option<u32>,
+    /// Start missions with a gun, the P99 unless another is named. Its numbers
+    /// come from the disc, except the reload time. Left mouse or the right
+    /// trigger fires; R or the left face button reloads.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "GUN",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "p99"
+    )]
+    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
+    #[command(flatten)]
+    pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -181,6 +206,12 @@ impl Assets {
             credits_texture,
             fonts.decode_texture(credits_texture, 0, 0)?,
         );
+        // The in-mission HUD draws with these atlases on the same device. Its
+        // absence must not stop the menus; the mission reports the HUD fault.
+        match crate::hud::font_images(&fonts) {
+            Ok(hud) => images.extend(hud),
+            Err(error) => eprintln!("mission HUD fonts unavailable: {error:#}"),
+        }
         images.insert(
             0,
             RgbaImage {
@@ -207,6 +238,12 @@ impl Assets {
             credits_font,
             credits_texture,
         })
+    }
+    pub(crate) fn text_width(&self, text: &str, height: f32) -> f32 {
+        text.encode_utf16()
+            .filter_map(|code| self.font.body.glyph(code))
+            .map(|g| f32::from(g.width) * height / f32::from(g.height.max(1)))
+            .sum()
     }
     pub(crate) fn text(
         &self,
@@ -236,11 +273,10 @@ impl Assets {
     }
     pub fn layers(
         &self,
-        state: &State,
         stage: Stage,
         elapsed: f64,
         title: &mut crate::frontend_title::Scene,
-        menu_elapsed: f64,
+        menu: &crate::menu::session::Session,
     ) -> Result<Vec<Layer>> {
         let mut q = Vec::new();
         match stage {
@@ -289,7 +325,12 @@ impl Assets {
             }
             Stage::MainMenu => {}
         }
-        q.extend(crate::menu::view::layers(self, state, menu_elapsed));
+        q.extend(crate::menu::view::layers(
+            self,
+            &menu.state,
+            &menu.profiles,
+            menu.elapsed(),
+        ));
         Ok(q)
     }
 }
@@ -356,9 +397,15 @@ pub fn run(options: PlayOptions) -> Result<()> {
     );
     let movement_probe = (!options.dev_movement_stick.is_empty())
         .then(|| [options.dev_movement_stick[0], options.dev_movement_stick[1]]);
+    let hud_probe = crate::game::live_hud::probe::Script::parse(&options.dev_hud)?;
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
-    let session = crate::menu::session::Session::open(options.settings_file, options.menu_inputs)?;
+    let interactive = !options.window.hidden && options.window.frames.is_none();
+    let session = crate::menu::session::Session::open(
+        options.settings_file,
+        options.menu_inputs,
+        crate::profiles::Profiles::open(options.profiles, interactive),
+    )?;
     let path = disc_path(options.disc)?;
     let mut source = GameAssets::open(&path, "Filelist.bin")?;
     ensure!(
@@ -374,6 +421,16 @@ pub fn run(options: PlayOptions) -> Result<()> {
             None
         }
     };
+    let weapon = options
+        .stand_in_weapon
+        .map(|gun| gun.load(&mut source))
+        .transpose()?;
+    let versus_weapon = crate::game::original_gun::Gun::Sigmus9
+        .load(&mut source)
+        .unwrap_or_else(|error| {
+            eprintln!("the split screen uses a made-up pistol: {error:#}");
+            ge_core::combat::STAND_IN_PISTOL
+        });
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -383,6 +440,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
+    let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
+    game.arm(weapon);
+    game.arm_versus(versus_weapon);
+    game.set_duel_probe(options.dev_versus_duel);
+    if let Some(level) = options.versus_level {
+        game.set_versus_level(level);
+    }
     let result = super::frontend_window::run(
         &assets,
         &options.window,
@@ -395,12 +459,12 @@ pub fn run(options: PlayOptions) -> Result<()> {
             movement_probe,
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
-            mouse_sensitivity: options.mouse_sensitivity,
+            mouse_sensitivity: options.mouse_sensitivity.unwrap_or(1.),
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,
             menu: session,
-            game: crate::game::Controller::new(path, profile),
+            game,
         },
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {

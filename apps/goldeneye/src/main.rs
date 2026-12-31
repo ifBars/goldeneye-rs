@@ -34,6 +34,7 @@ mod navigation;
 mod path;
 mod placement_audit;
 mod portal_audit;
+mod profiles;
 mod request;
 mod spatial_audit;
 mod startup_resources;
@@ -88,6 +89,11 @@ enum Command {
     MissionContext {
         #[command(flatten)]
         options: mission::cli::Options,
+    },
+    /// Report the maps, trigger types and possible spawn points of multiplayer levels.
+    VersusMaps {
+        #[command(flatten)]
+        options: mission::arena::Options,
     },
     /// Check the local title visual program through repeated holds, color loops and its outro.
     FrontendTitleAudit {
@@ -317,6 +323,17 @@ enum Command {
         #[arg(long, num_args = 3, allow_hyphen_values = true)]
         target: Option<Vec<f32>>,
     },
+    /// Report a skin's mesh parts and the outline of its undecoded vertex-binding data.
+    SkinParts {
+        disc: PathBuf,
+        /// Resource virtual name or hash, for example a character EDB.
+        resource: String,
+        /// Skin reference; 0 selects the first skin.
+        #[arg(value_parser=parse_hash)]
+        skin: u32,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Decode 0x607 navigation mesh data; original traversal behavior remains unverified.
     EntityGraph {
         disc: PathBuf,
@@ -425,6 +442,7 @@ fn main() -> Result<()> {
     }) {
         Command::Play { options } => frontend::run(options)?,
         Command::MissionContext { options } => mission::cli::run(options)?,
+        Command::VersusMaps { options } => mission::arena::run(options)?,
         Command::FrontendTitleAudit { disc, output } => {
             let mut assets = GameAssets::open(&disc, "Filelist.bin")?;
             anyhow::ensure!(
@@ -884,6 +902,50 @@ fn main() -> Result<()> {
             io::stdout()
                 .lock()
                 .write_all(&serde_json::to_vec_pretty(&result)?)?;
+        }
+        Command::SkinParts {
+            disc,
+            resource,
+            skin,
+            output,
+        } => {
+            let edb = GameAssets::open(&disc, "Filelist.bin")?.load_edb(&resource)?;
+            let selected = edb
+                .skin(
+                    skin,
+                    ge_assets::skin::Budget {
+                        skins: 4096,
+                        bones: 4096,
+                    },
+                )?
+                .context("skin reference is absent")?;
+            let parts = edb.skin_parts(&selected, Default::default())?;
+            let meshes = parts
+                .iter()
+                .map(|part| match edb.entity_geometry_at(part.entity_index) {
+                    Ok(geometry) => serde_json::json!({
+                        "positions": geometry.vertices.iter()
+                            .map(|v| u32::from(v.position_index) + 1).max(),
+                        "corners": geometry.vertices.len(),
+                        "bounds": geometry.bounds,
+                    }),
+                    Err(error) => serde_json::json!({"error": format!("{error:#}")}),
+                })
+                .collect::<Vec<_>>();
+            let result = serde_json::json!({
+                "resource_hash": edb.header.hash,
+                "skin_hash": selected.descriptor().hash,
+                "bones": selected.bone_count(),
+                "parts": parts,
+                "meshes": meshes,
+                "scope": "Part records, mesh sizes and the outline of the vertex-binding data. Block spans run to the next known address and byte ranges are statistics; no vertex-to-bone binding is decoded.",
+            });
+            let json = serde_json::to_vec_pretty(&result)?;
+            if let Some(path) = output {
+                write_new(&path, &json)?;
+            } else {
+                println!("{}", String::from_utf8(json)?);
+            }
         }
         Command::EntityGraph {
             disc,

@@ -42,7 +42,7 @@ fn base(file: u32, map_hash: u32) -> Vec<u8> {
     bytes
 }
 
-pub(super) fn resource(file: u32, map_hash: u32, link: Option<(u32, u32, u32)>) -> Edb {
+pub(crate) fn resource(file: u32, map_hash: u32, link: Option<(u32, u32, u32)>) -> Edb {
     let mut bytes = base(file, map_hash);
     if let Some((file, map, flags)) = link {
         for (at, value) in [
@@ -62,14 +62,14 @@ pub(super) fn resource(file: u32, map_hash: u32, link: Option<(u32, u32, u32)>) 
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Point {
+pub(crate) struct Point {
     pub id: Option<u32>,
     pub flags: u32,
     pub position: [u32; 3],
     pub rotation: [u32; 3],
 }
 
-pub(super) fn startpoint_resource(file: u32, map_hash: u32, points: &[Point]) -> Edb {
+pub(crate) fn startpoint_resource(file: u32, map_hash: u32, points: &[Point]) -> Edb {
     assert!(points.len() <= 16);
     let mut bytes = base(file, map_hash);
     bytes.resize(0x1000, 0);

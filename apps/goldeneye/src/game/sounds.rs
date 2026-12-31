@@ -2,15 +2,21 @@
 //! takes them; nothing here can fail or delay a frame.
 use ge_core::{
     camera::CameraView,
+    combat::{ShotEnd, StepEvents},
     movement::body::CONTACT_GROUND,
     sound::{Cue, Footsteps, Listener, MAX_FRAME_EVENTS, SoundEvent, SoundQueue},
+    versus::{Event, VersusStatus},
 };
 
-use super::live_movement::Evidence;
+use super::{live_movement::Evidence, split::MAX_PLAYERS};
 use crate::mission::MissionContext;
 
 /// The most local players one PC seats.
 const PLAYERS: usize = 4;
+/// The guns carry no source key yet, so all sound like the default pistol.
+const WEAPON: u32 = 0;
+/// Plays while the match clock flashes.
+const CLOCK: u32 = 0x2d70_24d5;
 /// Level row words naming its sound banks.
 const BANK_WORDS: [usize; 3] = [0x50 / 4, 0x54 / 4, 0x58 / 4];
 
@@ -19,6 +25,8 @@ const BANK_WORDS: [usize; 3] = [0x50 / 4, 0x54 / 4, 0x58 / 4];
 pub(super) struct Sounds {
     pub queue: SoundQueue,
     feet: [Footsteps; PLAYERS],
+    match_running: bool,
+    clock_beat: Option<u32>,
 }
 
 impl Sounds {
@@ -33,6 +41,82 @@ impl Sounds {
                 .push(SoundEvent::by_player(Cue::Footstep { left }, player, at));
         }
     }
+
+    pub fn weapon(&mut self, slot: usize, at: [f32; 3], did: StepEvents) {
+        for (happened, cue) in [
+            (did.fired, Cue::Shot { weapon: WEAPON }),
+            (did.dry, Cue::DryFire { weapon: WEAPON }),
+            (did.reload_started, Cue::Reload { weapon: WEAPON }),
+        ] {
+            if happened {
+                self.by_slot(cue, slot, at);
+            }
+        }
+    }
+
+    pub fn impact(&mut self, end: &ShotEnd) {
+        match end {
+            ShotEnd::Player(hit) => self.by_slot(Cue::PlayerHit, hit.target, hit.point),
+            ShotEnd::World { point, .. } => {
+                self.queue.push(SoundEvent::at(Cue::WorldHit, *point));
+            }
+            ShotEnd::Miss => {}
+        }
+    }
+
+    /// The match's events; `at` is where the players stood before any respawn.
+    pub fn versus(&mut self, events: &[Event], at: [[f32; 3]; MAX_PLAYERS]) {
+        let starting = !self.match_running;
+        for event in events {
+            match *event {
+                Event::Spawned { .. } if starting => {
+                    if !std::mem::replace(&mut self.match_running, true) {
+                        self.queue.push(SoundEvent::everywhere(Cue::MatchStart));
+                    }
+                }
+                Event::Spawned { slot, pose } => {
+                    self.by_slot(Cue::Respawn, slot, pose.position);
+                }
+                Event::Died { slot, .. } => self.by_slot(Cue::PlayerDeath, slot, at[slot]),
+                Event::Ended { .. } => {
+                    self.match_running = false;
+                    self.queue.push(SoundEvent::everywhere(Cue::MatchEnd));
+                }
+            }
+        }
+    }
+
+    /// The last seconds of a timed match, as every player hears them.
+    pub fn clock(&mut self, status: Option<VersusStatus>) {
+        let beat = status
+            .filter(|status| status.result.is_none())
+            .and_then(|status| clock_beat(status.remaining_seconds?));
+        if beat != self.clock_beat && beat.is_some() {
+            self.queue
+                .push(SoundEvent::everywhere(Cue::Resource { sound: CLOCK }));
+        }
+        self.clock_beat = beat;
+    }
+
+    fn by_slot(&mut self, cue: Cue, slot: usize, at: [f32; 3]) {
+        if let Ok(player) = u8::try_from(slot) {
+            self.queue.push(SoundEvent::by_player(cue, player, at));
+        }
+    }
+}
+
+/// Which beat of the flashing clock this is: once a second in the last twenty
+/// seconds and twice a second in the last five.
+fn clock_beat(remaining: f32) -> Option<u32> {
+    const FLASHING: f32 = 20.;
+    const FAST: f32 = 5.;
+    (remaining > 0. && remaining <= FLASHING).then(|| {
+        if remaining <= FAST {
+            (remaining * 2.).ceil() as u32
+        } else {
+            (remaining + FAST).ceil() as u32
+        }
+    })
 }
 
 pub(super) fn level_banks(context: &MissionContext) -> Vec<u32> {

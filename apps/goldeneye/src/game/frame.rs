@@ -29,6 +29,19 @@ pub(super) struct Request {
     /// One entry per player; `None` stands still.
     pub players: [Option<LocalInput>; MAX_PLAYERS],
     pub movement_probe: Option<[f32; 2]>,
+    /// The gun each player gets when they start or respawn.
+    pub weapon: Option<ge_core::combat::WeaponSpec>,
+    /// Developer probe: the first player shoots the second.
+    pub duel_probe: bool,
+    /// A bounded developer probe's HUD event.
+    pub hud_event: Option<super::live_hud::probe::Event>,
+}
+
+/// The HUD one in-mission frame produced.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct HudFrame {
+    pub layers: Vec<ge_render::frontend::Layer>,
+    pub evidence: super::live_hud::Evidence,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,14 +49,19 @@ pub(super) struct Receipt {
     pub iteration: Iteration,
     /// What each player sees after this frame.
     pub views: [PlayerView; MAX_PLAYERS],
+    /// Per player; absent without a second player or a mission.
+    pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
     /// What this frame made audible.
     pub sounds: Vec<ge_core::sound::SoundEvent>,
     pub second_movement: Option<super::live_movement::Evidence>,
+    pub versus: Option<super::versus::Evidence>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
+    /// Present when this request ran an in-mission frame with a loaded HUD.
+    pub hud: Option<HudFrame>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -108,10 +126,13 @@ impl<C> WorkerLoop<C> {
             iteration,
             views: Default::default(),
             second_movement: None,
+            versus: None,
+            weapons: Default::default(),
             loader: None,
             movement: None,
             sounds: Vec::new(),
             player: None,
+            hud: None,
         }
     }
 }
@@ -137,8 +158,15 @@ pub struct Evidence {
     /// The split-screen guest's movement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub second_movement: Option<super::live_movement::Evidence>,
+    /// The split-screen match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub versus: Option<super::versus::Evidence>,
+    /// Each player's shots and ammunition.
+    pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
+    /// The text HUD, once a frame advanced it.
+    pub hud: Option<super::live_hud::Evidence>,
     pub scope: &'static str,
 }
 
@@ -166,6 +194,15 @@ impl Evidence {
         }
         if receipt.second_movement.is_some() {
             self.second_movement = receipt.second_movement.clone();
+        }
+        if receipt.versus.is_some() {
+            self.versus = receipt.versus.clone();
+        }
+        for (slot, weapon) in receipt.weapons.iter().enumerate() {
+            self.weapons[slot] = weapon.or(self.weapons[slot]);
+        }
+        if let Some(hud) = &receipt.hud {
+            self.hud = Some(hud.evidence.clone());
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

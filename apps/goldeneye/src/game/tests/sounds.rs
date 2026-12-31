@@ -45,3 +45,89 @@ fn pending_events_stay_bounded() {
     }
     assert_eq!(pending.events.len(), MAX_FRAME_EVENTS);
 }
+
+fn cues(sounds: &mut Sounds) -> Vec<Cue> {
+    sounds.queue.take().iter().map(|event| event.cue).collect()
+}
+
+#[test]
+fn guns_and_their_shots_are_heard_where_they_happen() {
+    let mut sounds = Sounds::default();
+    let did = StepEvents {
+        fired: true,
+        reload_started: true,
+        ..StepEvents::default()
+    };
+    sounds.weapon(1, [1., 0., 0.], did);
+    sounds.weapon(0, [0.; 3], StepEvents::default());
+    sounds.impact(&ShotEnd::World {
+        point: [4., 0., 0.],
+        distance: 3.,
+    });
+    sounds.impact(&ShotEnd::Miss);
+    let events = sounds.queue.take();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.cue, event.player))
+            .collect::<Vec<_>>(),
+        [
+            (Cue::Shot { weapon: WEAPON }, Some(1)),
+            (Cue::Reload { weapon: WEAPON }, Some(1)),
+            (Cue::WorldHit, None),
+        ]
+    );
+}
+
+#[test]
+fn a_match_starts_once_and_can_start_again() {
+    let pose = ge_core::versus::Pose {
+        position: [0.; 3],
+        yaw: 0.,
+    };
+    let spawned = |slot| Event::Spawned { slot, pose };
+    let died = Event::Died {
+        slot: 0,
+        killer: Some(1),
+    };
+    let ended = Event::Ended { winner: Some(1) };
+    let mut sounds = Sounds::default();
+    let mut step = |events: &[Event]| {
+        sounds.versus(events, [[0.; 3]; MAX_PLAYERS]);
+        cues(&mut sounds)
+    };
+    let both = [spawned(0), spawned(1)];
+    assert_eq!(step(&both), [Cue::MatchStart]);
+    assert_eq!(step(&[died]), [Cue::PlayerDeath]);
+    assert_eq!(step(&[spawned(0)]), [Cue::Respawn]);
+    assert_eq!(step(&[died, ended]), [Cue::PlayerDeath, Cue::MatchEnd]);
+    assert_eq!(step(&both), [Cue::MatchStart]);
+}
+
+#[test]
+fn the_clock_beeps_through_the_last_twenty_seconds() {
+    let status = |remaining, result| {
+        Some(VersusStatus {
+            score: 0,
+            opponent_score: 0,
+            target_score: 10,
+            remaining_seconds: Some(remaining),
+            respawn_seconds: None,
+            result,
+        })
+    };
+    let mut sounds = Sounds::default();
+    let mut beeps = |from: u32, to: u32| {
+        // Sixteen frames a second, counting down.
+        for frame in (to + 1..=from).rev() {
+            sounds.clock(status(frame as f32 / 16., None));
+        }
+        cues(&mut sounds).len()
+    };
+    assert_eq!(beeps(25 * 16, 20 * 16), 0);
+    assert_eq!(beeps(20 * 16, 5 * 16), 15);
+    assert_eq!(beeps(5 * 16, 0), 10);
+    sounds.clock(status(3., Some(ge_core::versus::MatchResult::Won)));
+    sounds.clock(None);
+    assert!(sounds.queue.take().is_empty());
+}

@@ -342,6 +342,20 @@ impl Edb {
         );
         crate::skin::textures_read(&self.data, &self.tables, reference, budget)
     }
+    /// Mesh parts of a retained skin and the outline of their binding data.
+    /// No vertex-to-bone binding is decoded.
+    pub fn skin_parts(
+        &self,
+        skin: &crate::skin::Skin,
+        budget: crate::skin::parts::PartBudget,
+    ) -> Result<Vec<crate::skin::parts::Part>> {
+        crate::skin::parts::read(
+            &self.data,
+            self.tables.get(2).context("missing entity directory")?,
+            skin,
+            budget,
+        )
+    }
     pub(crate) fn skin_texture_dependencies_for_skin(
         &self,
         skin: &crate::skin::Skin,
@@ -391,6 +405,40 @@ impl Edb {
         budget: crate::mission::startpoints::Budget,
     ) -> Result<Option<Vec<crate::mission::startpoints::StartPoint>>> {
         crate::mission::startpoints::read(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            budget,
+        )
+    }
+
+    /// Common pose of every trigger record with one native type.
+    pub fn mission_trigger_poses(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::startpoints::Budget,
+    ) -> Result<Option<Vec<crate::mission::startpoints::StartPoint>>> {
+        crate::mission::startpoints::read_type(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
+    /// Trigger record counts per native type for one map.
+    pub fn mission_trigger_type_counts(
+        &self,
+        reference: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<std::collections::BTreeMap<u32, usize>>> {
+        crate::mission::startpoints::type_counts(
             &self.data,
             self.tables
                 .get(6)

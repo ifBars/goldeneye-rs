@@ -19,13 +19,15 @@ Resume here, roughly in this order:
 1. Play New Game by hand and record what feels or looks wrong.
 2. Bind the trigger runtime, handlers and scripts to the live world, then
    objectives and hints, through to the Tutorial's level change.
-3. Draw the first-person arms and weapon, characters and the HUD.
+3. Draw the first-person arms and weapon, characters and the HUD. Hint and
+   notice text draws once something requests it. Arms, weapon and characters
+   wait on the skin [vertex binding](asset-formats.md#skin-mesh-parts-binding-data-unresolved).
 4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground
    probes and falling (`8010dbe0`), the walking animation action (`80132e00`)
    and the third-person pose (`80132340`).
 
 The table lists `ge-core` rule modules. Movement, camera, input, frame pacing and
-contacts now run in part of the live path; triggers, objectives and HUD do not.
+contacts now run in part of the live path, and so does the text HUD; triggers and objectives do not.
 The track sections below predate that wiring:
 
 | System | Module | Doc |
@@ -46,8 +48,8 @@ The original main menu has a Select Profile entry, and the player constructor
 reads the profile name. Profiles are therefore part of the reconstruction, not
 only a host feature. They also unblock the critical path.
 
-**Status:** the known record fields and the rules of a host profile page are in
-`ge-core::profile`; nothing stores or selects a profile yet. See
+**Status:** profiles with a name and an aiming style are saved on Windows, chosen
+in Select Profile and asked for on the first launch. See
 [player profiles](profiles.md), which lists what still needs analysis.
 
 ### 1a. Reconstruct the original profile model

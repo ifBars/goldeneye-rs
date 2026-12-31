@@ -2,12 +2,16 @@
 //! All non-Send source ownership remains in its worker; only typed state/counts
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
+mod duel;
 mod evidence;
 mod frame;
 mod host_aim;
+pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
+pub(crate) mod live_weapon;
 mod loading;
+pub(crate) mod original_gun;
 mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
@@ -15,6 +19,8 @@ mod resource_states;
 mod second;
 mod sounds;
 pub(crate) mod split;
+pub(crate) mod status;
+pub(crate) mod versus;
 pub mod view;
 mod world;
 mod world_hooks;
@@ -46,6 +52,8 @@ const MAX_RETIRED: usize = 2;
 pub struct Controller {
     path: PathBuf,
     profile: Option<profile::FreshCampaignProfile>,
+    /// The first player's saved name; replaces `profile` when present.
+    named: Option<profile::FreshCampaignProfile>,
     resource_states: resource_states::Shared,
     world_hooks: world_hooks::Shared,
     current: Option<loading::Worker>,
@@ -56,6 +64,17 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
+    /// The multiplayer level a split screen loads.
+    versus_level: u32,
+    hud: Vec<ge_render::frontend::Layer>,
+    hud_probe: live_hud::probe::Script,
+    /// The gun players start with; a single player goes without by default.
+    weapon: Option<ge_core::combat::WeaponSpec>,
+    /// The gun split-screen players carry when no other is chosen.
+    versus_weapon: Option<ge_core::combat::WeaponSpec>,
+    duel_probe: bool,
+    /// The command line chose the level, so the menu does not.
+    versus_level_fixed: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -70,6 +89,7 @@ impl Controller {
         Self {
             path,
             profile,
+            named: None,
             resource_states: resource_states::Shared::from_constructor(),
             world_hooks: world_hooks::Shared::from_constructor(),
             current: None,
@@ -79,6 +99,13 @@ impl Controller {
             sounds: Default::default(),
             views: Default::default(),
             players: 1,
+            hud: Vec::new(),
+            hud_probe: Default::default(),
+            weapon: None,
+            versus_weapon: None,
+            duel_probe: false,
+            versus_level: ge_core::versus::VersusMap::Facility.level(),
+            versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -89,15 +116,40 @@ impl Controller {
         }
     }
 
+    /// Authored HUD events for bounded developer probes.
+    pub(crate) fn with_hud_probe(mut self, probe: live_hud::probe::Script) -> Self {
+        self.hud_probe = probe;
+        self
+    }
+
+    pub fn set_versus_level(&mut self, level: u32) {
+        self.versus_level = level;
+        self.versus_level_fixed = true;
+    }
+
+    /// The menu's map, unless [`Self::set_versus_level`] already decided.
+    pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
+        if !self.versus_level_fixed {
+            self.versus_level = map.level();
+        }
+    }
+
+    /// Names the campaign profile of later sessions; `None` keeps the
+    /// original new-profile name.
+    pub fn set_profile_name(&mut self, name: Option<&ge_core::profile::Name>) {
+        self.named = name.map(profile::FreshCampaignProfile::named);
+    }
+
     /// `players` is one, or two for a split screen.
     pub fn start(&mut self, request: NewGameRequest, players: usize) -> Result<()> {
         ensure!(
             (1..=split::MAX_PLAYERS).contains(&players),
             "unsupported local player count"
         );
-        let profile = self.profile.clone();
+        let profile = self.named.as_ref().or(self.profile.as_ref()).cloned();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
+        let level = self.versus_level;
         let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
             let result = loading::spawn(
@@ -107,7 +159,7 @@ impl Controller {
                 profile,
                 resource_states,
                 attempt,
-                players,
+                loading::LocalMatch { players, level },
             );
             if result.is_err() {
                 world_hooks.invalidate();
@@ -153,6 +205,7 @@ impl Controller {
         self.render_world = None;
         self.sounds = Default::default();
         self.views = Default::default();
+        self.hud.clear();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -242,13 +295,17 @@ impl Controller {
                         self.fail(FailureCategory::Worker);
                     }
                 }
-                Ok(loading::Event::Frame(receipt)) => {
+                Ok(loading::Event::Frame(mut receipt)) => {
                     if !self.frame.in_flight {
                         self.fail(FailureCategory::Worker);
                         continue;
                     }
                     self.frame.completed(&receipt);
                     self.sounds.receive(receipt.sounds);
+                    // Paced-out requests keep the previous frame's layers.
+                    if let Some(hud) = receipt.hud.take() {
+                        self.hud = hud.layers;
+                    }
                     ensure!(
                         receipt
                             .views
@@ -308,6 +365,7 @@ impl Controller {
         self.render_world = None;
         self.sounds = Default::default();
         self.views = Default::default();
+        self.hud.clear();
         self.frame.cancelled();
     }
 
@@ -321,6 +379,7 @@ impl Controller {
         self.render_world = None;
         self.sounds = Default::default();
         self.views = Default::default();
+        self.hud.clear();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -359,12 +418,21 @@ impl Controller {
         let Some(worker) = self.current.as_ref() else {
             return Ok(false);
         };
+        let hud_event = self.hud_probe.due(self.frame.ran);
         match worker.frames.try_send(frame::Request {
             requested_at,
             players,
             movement_probe,
+            weapon: self
+                .weapon
+                .or(self.versus_weapon.filter(|_| self.players > 1)),
+            duel_probe: self.duel_probe,
+            hud_event,
         }) {
             Ok(()) => {
+                if hud_event.is_some() {
+                    self.hud_probe.sent();
+                }
                 self.frame.requested();
                 Ok(true)
             }
@@ -381,6 +449,11 @@ impl Controller {
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.views[0].camera
+    }
+
+    /// The live mission HUD on the 640x480 reference canvas.
+    pub(crate) fn hud_layers(&self) -> &[ge_render::frontend::Layer] {
+        &self.hud
     }
 
     /// One view per local player.
@@ -406,6 +479,21 @@ impl Controller {
                 sounds::listener(u8::try_from(player).ok()?, &view.camera?.view)
             })
             .collect()
+    }
+
+    /// Lets split-screen matches play themselves for a hidden check.
+    pub fn set_duel_probe(&mut self, enabled: bool) {
+        self.duel_probe = enabled;
+    }
+
+    /// The gun split-screen players carry.
+    pub fn arm_versus(&mut self, weapon: ge_core::combat::WeaponSpec) {
+        self.versus_weapon = Some(weapon);
+    }
+
+    /// Hands every player this gun at the start and after each respawn.
+    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
+        self.weapon = weapon;
     }
 
     pub fn evidence(&self) -> Evidence {
