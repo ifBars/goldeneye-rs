@@ -339,7 +339,7 @@ fn read_placed_entity(
         scene.nav_meshes.push(graph);
         Ok(CachedEntity::Navigation(index))
     } else {
-        let geometry = read_entity_geometry(data, tables, textures, entity.address as usize)?;
+        let geometry = read_entity_meshes(data, tables, textures, entity.address as usize)?;
         Ok(CachedEntity::Geometry(append_prototype(
             &mut scene.geometry,
             geometry,
@@ -434,6 +434,21 @@ pub(crate) fn read_entity_geometry(
     textures: &[Texture],
     address: usize,
 ) -> Result<Geometry> {
+    let geometry = read_entity_meshes(data, tables, textures, address)?;
+    ensure!(
+        !geometry.indices.is_empty(),
+        "placement entity has no supported triangles"
+    );
+    Ok(geometry)
+}
+
+/// Like [`read_entity_geometry`], but an entity of only empty meshes is valid.
+fn read_entity_meshes(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    address: usize,
+) -> Result<Geometry> {
     let b = Bytes(data);
     let mut geometry = Geometry::new(read_material_references(b, tables, textures)?, textures);
     let refs = &tables[1];
@@ -446,10 +461,6 @@ pub(crate) fn read_entity_geometry(
         seen: BTreeSet::new(),
     }
     .visit(address, 0)?;
-    ensure!(
-        !geometry.indices.is_empty(),
-        "placement entity has no supported triangles"
-    );
     Ok(geometry)
 }
 
@@ -612,6 +623,11 @@ impl Reader<'_, '_> {
             format & 0x0fffffff == 0x203,
             "unsupported Wii vertex-index format {format:#x}"
         );
+        // Placed marker meshes can hold no corners and no batches at all.
+        if position_count == 0 && batches == 0 {
+            self.geometry.meshes += 1;
+            return Ok(());
+        }
         ensure!(
             position_count > 0 && position_count <= 65536 && batches <= 65536,
             "invalid mesh counts"
