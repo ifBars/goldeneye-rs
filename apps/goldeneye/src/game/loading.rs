@@ -362,13 +362,19 @@ impl Retained for LoadedMission {
             probes = super::duel::Duel::sticks(poses).map(Some);
         }
         let players = request.players;
+        let living = (0..MAX_PLAYERS)
+            .all(|slot| self.versus.as_ref().is_none_or(|versus| versus.alive(slot)));
+        let feet = |pose: Option<PlayerPose>| pose.filter(|_| living).map(|pose| pose.position);
+        self.movement.set_neighbour(feet(self.player_pose(1)));
         let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world
             .movement_pass(context, &mut self.movement, players[0], probes[0], elapsed)?;
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
+        let first = feet(self.player_pose(0));
         if let Some(second) = &mut self.second {
+            second.movement.set_neighbour(first);
             second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
         }
         if self.versus.is_none() {

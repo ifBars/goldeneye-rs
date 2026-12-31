@@ -261,6 +261,8 @@ pub(super) struct LiveMovement {
     body: Option<PathBody>,
     motion: PlayerMotion,
     collision: StaticCollisionWorld,
+    /// Where the other local player's feet are, while they are alive.
+    neighbour: Option<[f32; 3]>,
     evidence: Evidence,
     pending: BTreeSet<&'static str>,
 }
@@ -286,12 +288,18 @@ impl LiveMovement {
                 ..Evidence::default()
             },
             pending: BTreeSet::new(),
+            neighbour: None,
             collision,
         })
     }
 
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
+    }
+
+    /// The other player to keep apart from in the next steps.
+    pub fn set_neighbour(&mut self, feet: Option<[f32; 3]>) {
+        self.neighbour = feet;
     }
 
     /// Whether the latest step stood on a floor.
@@ -639,6 +647,12 @@ impl LiveMovement {
             },
             || Ok(shape.extent()),
         )?;
+        if let Some(other) = self.neighbour {
+            let feet = |at: Vec4| [at[0], at[1], at[2]];
+            let [x, _, z] =
+                super::bodies::keep_apart(feet(before4), feet(pose.position), other, &shape, dt);
+            (pose.position[0], pose.position[2]) = (x, z);
+        }
         let order = item
             .rotation_mode_93()
             .context("player item contact Euler order is unknown")?;

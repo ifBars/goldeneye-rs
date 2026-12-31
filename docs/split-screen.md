@@ -37,7 +37,10 @@ side, so it cannot start inside a wall. Its camera uses the ordinary eye rules o
 a copy of the first-person skeleton's idle pose.
 
 The second player is not in the world's item lists. Triggers and actors do not
-see it, and the two players pass through each other.
+see it. `game/bodies.rs` keeps two living players one body width apart, before the
+walls are resolved: walking into the other stops or slides, bodies that overlap
+after a respawn drift apart, and walking away always works. The drift speed is
+authored, and the original's own contact between players is not reconstructed.
 
 `LoadedMission` offers each slot's pose, placement and an input freeze for match
 rules. Movement, zones and scenes only read the `MissionContext` they are given.
