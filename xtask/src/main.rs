@@ -1,3 +1,4 @@
+mod gaps;
 mod menu;
 mod mission;
 mod notice_packages;
@@ -66,6 +67,9 @@ fn main() -> Result<()> {
         Some("mission") => mission::run(Path::new(
             &args.next().context("usage: cargo xtask mission <disc>")?,
         )),
+        Some("gaps") => gaps::run(Path::new(
+            &args.next().context("usage: cargo xtask gaps <disc>")?,
+        )),
         Some("report") => report::generate(),
         Some("parity") => {
             let case_set = args.next().context(
@@ -102,7 +106,7 @@ fn main() -> Result<()> {
         Some("notices") => notices(),
         None | Some("help") | Some("--help") => {
             println!(
-                "cargo xtask <check|coverage|smoke <disc>|resources <disc>|navigation <disc>|paths <disc>|render <disc>|viewer <disc>|menu <disc>|startup <disc>|mission <disc>|parity <cases.json> <reference.json> <candidate.json>|report|package|notices>"
+                "cargo xtask <check|coverage|smoke <disc>|resources <disc>|navigation <disc>|paths <disc>|render <disc>|viewer <disc>|menu <disc>|startup <disc>|mission <disc>|gaps <disc>|parity <cases.json> <reference.json> <candidate.json>|report|package|notices>"
             );
             Ok(())
         }

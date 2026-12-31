@@ -16,6 +16,22 @@ const OR: u8 = 0x04;
 /// Opcodes whose handler is the invalid-opcode tail (`803b0b70`).
 const INVALID_OPS: [u8; 9] = [0x00, 0x01, 0x0a, 0x0e, 0x16, 0x18, 0x1c, 0x2e, 0x2f];
 
+/// Opcodes this module reconstructs. A test compares it with [`Vm::step`].
+const IMPLEMENTED: [u8; 23] = [
+    IF, AND, OR, 0x05, 0x06, 0x07, 0x0b, 0x0f, 0x10, 0x13, 0x14, 0x15, 0x17, 0x19, 0x1a, 0x1b,
+    0x1d, 0x1e, 0x1f, 0x20, 0x22, 0x23, 0x29,
+];
+
+/// Whether the interpreter has a rule for `op`. That includes the opcodes the
+/// original rejects or only prints; [`Missing::UndecodedOp`] covers the rest.
+pub fn decoded(op: u8) -> bool {
+    op >= 0xc2
+        || INVALID_OPS.contains(&op)
+        || IMPLEMENTED.contains(&op)
+        || super::ops::prints_unhandled(op)
+        || super::ops::IMPLEMENTED.contains(&op)
+}
+
 /// Native integer operator table `803ad8e0`. Index 0 and unknown indices
 /// yield zero; division by zero divides by one.
 pub fn arithmetic(operator: u8, a: u32, b: u32) -> u32 {
