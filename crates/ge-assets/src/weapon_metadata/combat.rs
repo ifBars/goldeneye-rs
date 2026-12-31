@@ -106,9 +106,36 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
 
 /// The registered row with this primary key (`4bxxxxxx`).
 pub fn find_combat_row(edb: &Edb, row_key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
-    find_registered(edb, maximum_rows, |primary_key, _| primary_key == row_key)?
+    find_registered(edb, maximum_rows, |row| row.primary_key == row_key)?
         .map(|inventory| read(edb, &inventory, maximum_rows))
         .transpose()
+}
+
+/// A row that replaces a gun's own while it has an attachment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Silenced,
+    /// What the grenade launcher under the gun fires.
+    Launcher,
+}
+
+/// The first registered row of this kind for an inventory key, as the original
+/// picks it (`8014b300`).
+pub fn find_combat_variant(
+    edb: &Edb,
+    key: u32,
+    variant: Variant,
+    maximum_rows: usize,
+) -> Result<Option<CombatRow>> {
+    find_registered(edb, maximum_rows, |row| {
+        let marked = match variant {
+            Variant::Silenced => row.byte_8_raw,
+            Variant::Launcher => row.byte_9_raw,
+        };
+        row.inventory_key == key && marked == 1
+    })?
+    .map(|inventory| read(edb, &inventory, maximum_rows))
+    .transpose()
 }
 
 fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result<CombatRow> {

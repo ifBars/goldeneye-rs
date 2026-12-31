@@ -115,18 +115,26 @@ fn a_silencer_takes_the_guns_other_row() {
         sidearm: None,
         perks: [None; 3],
     };
-    let find = |key: u32| {
-        Ok(Some(CombatRow {
-            magazine: if key == SILENCED[0].1 { 9 } else { 6 },
-            ..row()
-        }))
+    // Only gun 7 has a silenced row.
+    let find = |wanted| {
+        let silenced = wanted == Row::Variant(7, Variant::Silenced);
+        Ok(match wanted {
+            Row::Key(key) => Some(CombatRow {
+                inventory_key: key,
+                ..row()
+            }),
+            Row::Variant(..) => silenced.then(|| CombatRow {
+                magazine: 9,
+                ..row()
+            }),
+        })
     };
     let magazine = |key| {
         let guns = arsenal(silenced(key), find, |_, _| HANDLING).unwrap();
         guns.held().unwrap().spec().magazine
     };
-    assert_eq!(magazine(SILENCED[0].0), 9);
-    assert_eq!(magazine(5), 6, "no silenced row known");
+    assert_eq!(magazine(7), 9);
+    assert_eq!(magazine(5), 8, "no silenced row");
 }
 
 #[test]
@@ -160,7 +168,10 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
         sidearm: Some(gun(10, 0)),
         perks: [None; 3],
     };
-    let find = |key: u32| {
+    let find = |wanted| {
+        let Row::Key(key) = wanted else {
+            return Ok(None);
+        };
         Ok((key != 0).then(|| CombatRow {
             inventory_key: key + 1,
             ..row()
@@ -192,14 +203,14 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
 fn a_launcher_is_the_rifles_last_mode_with_its_own_row() {
     let loadout = |attachment_flags| Loadout {
         main: LoadoutGun {
-            row_key: LAUNCHERS[3].0,
+            row_key: 5,
             attachment_flags,
         },
         sidearm: None,
         perks: [None; 3],
     };
-    let find = |key: u32| {
-        Ok(Some(if key == LAUNCHERS[3].1 {
+    let find = |wanted| {
+        Ok(Some(if wanted == Row::Variant(1, Variant::Launcher) {
             CombatRow {
                 magazine: 1,
                 reserve_magazines: 2,

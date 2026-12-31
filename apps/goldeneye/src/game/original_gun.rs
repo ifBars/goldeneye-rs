@@ -3,7 +3,9 @@ use anyhow::{Context, Result, anyhow, ensure};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
-    weapon_metadata::{self, AccuracyRow, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
+    weapon_metadata::{
+        self, AccuracyRow, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode, Variant,
+    },
     weapon_static::{ARMS_RESOURCE, LoadBudget, ReloadTimes, WeaponTables},
 };
 use ge_core::combat::{
@@ -32,17 +34,6 @@ const SHELL_PELLETS: u32 = 5;
 const SPREAD_DEGREES: f32 = 0.225;
 /// Guns with a scope picture: the WA2000 and the Toros AV-400.
 const SCOPED: [u32; 2] = [0x0200_048b, 0x0200_0939];
-/// A silencer swaps the gun's row for a weaker one: the Anova DP3's and the
-/// WA2000's.
-const SILENCED: [(u32, u32); 2] = [(0x4b00_001d, 0x4b00_0022), (0x4b00_001c, 0x4b00_0048)];
-/// The rows of the launchers under four rifles: the AK-47, the Kallos-TT9, the
-/// Anova DP3 and the Terralite III.
-const LAUNCHERS: [(u32, u32); 4] = [
-    (0x4b00_000d, 0x4b00_0024),
-    (0x4b00_0036, 0x4b00_004a),
-    (0x4b00_001d, 0x4b00_0025),
-    (0x4b00_0012, 0x4b00_004b),
-];
 /// How fast a launched grenade falls, in units per second squared.
 const LAUNCHER_DROP: f32 = 9.81;
 /// Both sights on a gun raise its accuracy and lower the loss by this.
@@ -98,7 +89,7 @@ impl StartingGuns {
         let rack = Rack::load(assets)?;
         arsenal(
             loadout,
-            |row_key| rack.row(row_key),
+            |wanted| rack.row(wanted),
             |id, loading| rack.handling(id, loading),
         )
     }
@@ -122,7 +113,7 @@ impl Rack {
     /// or inventory key.
     pub fn gun(&self, key: u32, attachments: u32) -> Result<(u32, WeaponSpec)> {
         let row = if key >> 24 == 0x4b {
-            self.row(key)?
+            self.row(Row::Key(key))?
         } else {
             weapon_metadata::find_combat(&self.guns, key, ROW_LIMIT)?
         };
@@ -137,8 +128,13 @@ impl Rack {
         ))
     }
 
-    fn row(&self, row_key: u32) -> Result<Option<CombatRow>> {
-        weapon_metadata::find_combat_row(&self.guns, row_key, ROW_LIMIT)
+    fn row(&self, wanted: Row) -> Result<Option<CombatRow>> {
+        match wanted {
+            Row::Key(key) => weapon_metadata::find_combat_row(&self.guns, key, ROW_LIMIT),
+            Row::Variant(gun, variant) => {
+                weapon_metadata::find_combat_variant(&self.guns, gun, variant, ROW_LIMIT)
+            }
+        }
     }
 
     fn handling(&self, id: GunId, loading: Loading) -> Handling {
@@ -154,6 +150,14 @@ impl Rack {
                 HANDLING
             })
     }
+}
+
+/// Which row of the guns sheet to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Row {
+    Key(u32),
+    /// Another row of the gun with this inventory key.
+    Variant(u32, Variant),
 }
 
 /// What a gun's arms do to load it.
@@ -241,30 +245,24 @@ pub fn stand_in() -> Result<Arsenal> {
 
 fn arsenal(
     loadout: Loadout,
-    find: impl Fn(u32) -> Result<Option<CombatRow>>,
+    find: impl Fn(Row) -> Result<Option<CombatRow>>,
     handling: impl Fn(GunId, Loading) -> Handling,
 ) -> Result<Arsenal> {
     let guns = std::iter::once(loadout.main)
         .chain(loadout.sidearm)
         .map(|gun| {
             let sight = Sight::of(gun.attachment_flags);
-            let other = |rows: &[(u32, u32)], what: &str| {
-                rows.iter()
-                    .find(|(plain, _)| *plain == gun.row_key)
-                    .map(|(_, other)| *other)
-                    .with_context(|| format!("gun {:#010x} has no {what} row", gun.row_key))
-            };
-            let read = |row_key: u32| {
-                find(row_key)?.with_context(|| format!("the guns sheet has no row {row_key:#010x}"))
-            };
-            let silenced = (gun.attachment_flags & SILENCER != 0)
-                .then(|| other(&SILENCED, "silenced"))
-                .transpose()
-                .unwrap_or_else(|error| {
-                    eprintln!("{error:#} we know of, so it keeps its own numbers");
-                    None
-                });
-            let row = read(silenced.unwrap_or(gun.row_key))?;
+            let mut row = find(Row::Key(gun.row_key))?
+                .with_context(|| format!("the guns sheet has no row {:#010x}", gun.row_key))?;
+            if gun.attachment_flags & SILENCER != 0 {
+                match find(Row::Variant(row.inventory_key, Variant::Silenced))? {
+                    Some(silenced) => row = silenced,
+                    None => eprintln!(
+                        "gun {:#010x} has no silenced row and keeps its own numbers",
+                        gun.row_key
+                    ),
+                }
+            }
             let id = GunId {
                 inventory_key: row.inventory_key,
                 attachments: gun.attachment_flags,
@@ -273,7 +271,8 @@ fn arsenal(
                 .with_context(|| format!("gun {:#010x} is unusable", gun.row_key))?;
             let launcher = (gun.attachment_flags & LAUNCHER != 0)
                 .then(|| {
-                    let row = read(other(&LAUNCHERS, "launcher")?)?;
+                    let row = find(Row::Variant(row.inventory_key, Variant::Launcher))?
+                        .with_context(|| format!("gun {:#010x} has no launcher", gun.row_key))?;
                     launcher(&row, handling(id, Loading::Launcher))
                 })
                 .transpose()?;

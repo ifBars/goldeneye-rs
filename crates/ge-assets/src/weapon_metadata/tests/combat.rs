@@ -155,3 +155,21 @@ fn a_layout_that_does_not_line_up_is_an_error() {
         assert!(find_combat(&edb, ITEM + 1, 4).is_err(), "{at:#x}");
     }
 }
+
+#[test]
+fn a_marked_row_of_the_same_gun_is_its_variant() {
+    let mut b = fixture();
+    // The row under test becomes another row of the first one's gun.
+    put(&mut b, 0x804 + 0x24 + 4, ITEM);
+    let find = |b: &[u8], variant| {
+        let edb = Edb::parse(b.to_vec()).unwrap();
+        let row = find_combat_variant(&edb, ITEM, variant, 4).unwrap();
+        row.map(|row| row.magazine)
+    };
+    assert_eq!(find(&b, Variant::Silenced), None);
+    b[0x204 + 0x44 + 8] = 1;
+    assert_eq!(find(&b, Variant::Silenced), Some(12));
+    assert_eq!(find(&b, Variant::Launcher), None);
+    b[0x204 + 0x44 + 9] = 1;
+    assert_eq!(find(&b, Variant::Launcher), Some(12));
+}
