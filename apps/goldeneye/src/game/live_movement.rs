@@ -27,6 +27,7 @@ use ge_core::{
         locomotion,
         math::{Vec4, ZERO},
         stick::{self, Intake},
+        vault::{Edge, Kind, Vault},
     },
 };
 use serde::Serialize;
@@ -73,6 +74,9 @@ pub(crate) struct Evidence {
     pub static_contact_candidates: usize,
     pub resolved_contact_passes: u64,
     pub grounded_frames: u64,
+    /// Edges in the loaded maps, and moves over or onto them.
+    pub vault_edges: usize,
+    pub vaults: u64,
     pub floor_stable_frames: u64,
     pub wall_contact_frames: u64,
     pub wall_stopped_frames: u64,
@@ -112,6 +116,8 @@ pub(crate) struct Evidence {
 /// EDB owners stay in `MissionContext`; queries validate this list before use.
 struct StaticCollisionWorld {
     maps: Vec<(u32, u32, usize)>,
+    /// Each map's edges to vault or climb.
+    edges: Vec<Vec<Edge>>,
 }
 
 impl StaticCollisionWorld {
@@ -128,7 +134,30 @@ impl StaticCollisionWorld {
             })
             .collect::<Vec<_>>();
         ensure!(!maps.is_empty(), "live collision world has no loaded maps");
-        Ok(Self { maps })
+        let edges = context
+            .trigger_maps()?
+            .iter()
+            .map(|map| {
+                edges(map).unwrap_or_else(|error| {
+                    eprintln!("a map has no vaulting: {error:#}");
+                    Vec::new()
+                })
+            })
+            .collect();
+        Ok(Self { maps, edges })
+    }
+
+    fn select(
+        maps: &[crate::mission::world::TriggerMap<'_>],
+        at: [f32; 3],
+    ) -> Result<Option<usize>> {
+        ge_core::collision::world::select_loaded_world(maps.len(), at, |index| {
+            let bits = maps[index].data.descriptor.declared_bounds_bits;
+            Ok(ge_core::collision::world::StoredBounds {
+                minimum: bits[0].map(f32::from_bits),
+                maximum: bits[1].map(f32::from_bits),
+            })
+        })
     }
 
     fn validate(&self, context: &crate::mission::MissionContext) -> Result<()> {
@@ -158,15 +187,7 @@ impl StaticCollisionWorld {
         let origin: [f32; 3] = request.origin[..3]
             .try_into()
             .expect("three contact origin lanes");
-        let selected =
-            ge_core::collision::world::select_loaded_world(maps.len(), origin, |index| {
-                let bits = maps[index].data.descriptor.declared_bounds_bits;
-                Ok(ge_core::collision::world::StoredBounds {
-                    minimum: bits[0].map(f32::from_bits),
-                    maximum: bits[1].map(f32::from_bits),
-                })
-            })?;
-        let Some(index) = selected else {
+        let Some(index) = Self::select(&maps, origin)? else {
             return Ok(crate::mesh_query::LivePhysicsContacts::empty());
         };
         let map = &maps[index];
@@ -176,6 +197,19 @@ impl StaticCollisionWorld {
             request,
         )
     }
+}
+
+fn edges(map: &crate::mission::world::TriggerMap<'_>) -> Result<Vec<Edge>> {
+    let lines = map.source.map_edge_lines(map.data.descriptor.stored_hash)?;
+    Ok(lines
+        .into_iter()
+        .filter_map(|line| {
+            Some(Edge {
+                kind: Kind::from_raw(line.kind_raw)?,
+                points: line.points,
+            })
+        })
+        .collect())
 }
 
 struct LiveContactEnvironment<'a> {
@@ -260,6 +294,9 @@ pub(super) struct LiveMovement {
     motion: PlayerMotion,
     fall: super::live_fall::LiveFall,
     crouch: Crouch,
+    vault: Option<Vault>,
+    /// Use went down in the last frame and nothing has answered it yet.
+    use_pressed: bool,
     presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
     evidence: Evidence,
@@ -282,9 +319,12 @@ impl LiveMovement {
             motion: standing_motion(),
             fall: Default::default(),
             crouch: Crouch::default(),
+            vault: None,
+            use_pressed: false,
             presses: Default::default(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
+                vault_edges: collision.edges.iter().map(Vec::len).sum(),
                 pending: UNBOUND.to_vec(),
                 scope: SCOPE,
                 ..Evidence::default()
@@ -339,6 +379,7 @@ impl LiveMovement {
         self.motion = standing_motion();
         self.fall = Default::default();
         self.crouch = Crouch::default();
+        self.vault = None;
         self.locomotion = standing_locomotion();
         Ok(())
     }
@@ -368,6 +409,39 @@ impl LiveMovement {
         self.fall.falling()
     }
 
+    /// Whether Use went down in the last frame. The first to ask answers the
+    /// press, so what a press does is decided by the order of the callers.
+    pub fn take_use(&mut self) -> bool {
+        std::mem::take(&mut self.use_pressed)
+    }
+
+    /// Starts a vault or a climb if the player at `pose` can do one.
+    pub fn start_vault(
+        &mut self,
+        context: &crate::mission::MissionContext,
+        pose: PlayerPose,
+    ) -> Result<()> {
+        if self.vault.is_some() || self.fall.falling() {
+            return Ok(());
+        }
+        let map = StaticCollisionWorld::select(&context.trigger_maps()?, pose.position)?;
+        let Some(edges) = map.and_then(|map| self.collision.edges.get(map)) else {
+            return Ok(());
+        };
+        self.vault = Vault::start(edges, pose.position, pose.yaw, |origin, way, length| {
+            // An edge beside something unreadable counts as blocked.
+            super::level_line::trace(context, origin, way, length)
+                .map_or(Some(0.), |contact| contact.map(|contact| contact.distance))
+        });
+        self.evidence.vaults += u64::from(self.vault.is_some());
+        Ok(())
+    }
+
+    /// The player is on the way over or up and cannot use a gun.
+    pub fn vaulting(&self) -> bool {
+        self.vault.is_some()
+    }
+
     /// Damage from falls since the last call, as a fraction of full health.
     pub fn take_fall_damage(&mut self) -> Option<f32> {
         self.fall.take_damage()
@@ -382,6 +456,7 @@ impl LiveMovement {
         elapsed: Duration,
     ) -> Result<()> {
         self.held = None;
+        self.use_pressed = false;
         self.collision.validate(context)?;
         // Motion totals run on, so a player who gets a device back or thaws
         // does not turn by what they missed.
@@ -462,6 +537,9 @@ impl LiveMovement {
             || true,
             dt,
         );
+        // The GameCube's A does something else while Z is held.
+        let shifted = input.device == ControlDevice::GameCube && frame.held.contains(Buttons::ZR);
+        self.use_pressed = !shifted && self.presses.pressed(self.held, use_button(input.device));
         self.presses.end_frame(self.held);
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
@@ -631,6 +709,35 @@ impl LiveMovement {
         let aim_yaw = bounded_angle(word(0xcdc)? * word(0xce8)?);
         for (offset, value) in [(0xc5c, aim_pitch), (0xc60, aim_yaw), (0xc64, pitch)] {
             owners.reset.store_live_word(offset, value.to_bits())?;
+        }
+
+        if let Some(vault) = &mut self.vault {
+            let (position, yaw) = vault.step(dt);
+            if vault.finished() {
+                // The next step rebuilds the body from its constructor state,
+                // and a landing without a floor falls.
+                self.vault = None;
+                self.body = None;
+                self.motion = standing_motion();
+                self.fall = Default::default();
+            }
+            self.locomotion = standing_locomotion();
+            for offset in [0x99c, 0x9a0, 0x9a4] {
+                owners.reset.store_live_word(offset, 0)?;
+            }
+            let bits = [position[0], position[1], position[2], 0.].map(f32::to_bits);
+            let zone = crate::game::world::zones::player_origin(context, bits)?;
+            let yaw = wrap_pitch(yaw);
+            owners
+                .item
+                .set_pose(bits, [0., yaw, 0., 0.].map(f32::to_bits));
+            owners.item.set_zone(zone.callback_zone);
+            self.evidence.after = Some(position);
+            self.evidence.yaw = yaw;
+            self.evidence.pitch = pitch;
+            self.evidence.speed_coordinate = 0.;
+            self.publish_pending();
+            return Ok(());
         }
 
         // 8012a1d0 with +0x57c clear.
@@ -847,6 +954,14 @@ const fn crouch_button(device: ControlDevice) -> Buttons {
         ControlDevice::Remote => Buttons::C,
         ControlDevice::Classic => Buttons::A,
         ControlDevice::GameCube => Buttons::ONE_X,
+    }
+}
+
+/// Use in the fresh profile's preset for each device.
+const fn use_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote | ControlDevice::GameCube => Buttons::A,
+        ControlDevice::Classic => Buttons::B,
     }
 }
 

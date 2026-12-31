@@ -830,6 +830,10 @@ impl Edb {
     pub fn map_spatial(&self, hash: u32) -> Result<crate::spatial::MapSpatial> {
         crate::spatial::read(&self.data, &self.tables, hash)
     }
+    /// The edges of a map that players can vault or climb.
+    pub fn map_edge_lines(&self, hash: u32) -> Result<Vec<crate::edge_lines::EdgeLine>> {
+        crate::edge_lines::read_map(&self.data, &self.tables, hash)
+    }
     /// Only the selected zone reference, without decoding BSPs or other zones.
     pub fn map_zone_entity_reference(&self, hash: u32, zone: usize) -> Result<u32> {
         let map = crate::spatial::map_address(&self.data, &self.tables, hash)?;

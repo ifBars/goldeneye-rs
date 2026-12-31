@@ -19,7 +19,10 @@ use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
     local_users::name::{self, Caller, ProfileName},
 };
-use ge_core::{input::ControlDevice, versus::Damage};
+use ge_core::{
+    input::{Buttons, ControlDevice},
+    versus::Damage,
+};
 
 use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
@@ -158,9 +161,9 @@ impl LoadedMission {
         let mut bodies = Vec::new();
         let mut feet = [None; MAX_PLAYERS];
         for (slot, weapon) in self.weapons.iter_mut().enumerate() {
-            let (view, movement) = match (slot, &self.second) {
-                (0, _) => (views[0], &self.movement),
-                (_, Some(second)) => (views[slot], &second.movement),
+            let (view, movement) = match (slot, &mut self.second) {
+                (0, _) => (views[0], &mut self.movement),
+                (_, Some(second)) => (views[slot], &mut second.movement),
                 _ => continue,
             };
             // A match hands out weapons with its spawns.
@@ -179,7 +182,11 @@ impl LoadedMission {
                 aim: view.aim,
                 aspect,
             });
-            let held = held.filter(|_| acts);
+            // Both hands are busy on the way over an edge.
+            let held = held.filter(|_| acts).map(|(device, held)| {
+                let free = !movement.vaulting();
+                (device, if free { held } else { Buttons::NONE })
+            });
             if let Some(shot) = weapon.step(slot, held, sight, dt)? {
                 match weapon.launched(&shot) {
                     Some(rocket) => self.grenades.launch(rocket),
@@ -192,11 +199,16 @@ impl LoadedMission {
                 self.grenades.add(frag);
             }
             let stance = super::live_weapon::Stance {
-                steady: !movement.falling(),
+                steady: !movement.falling() && !movement.vaulting(),
                 push: movement.push(),
                 crouched: movement.crouch().crouched(),
             };
             weapon.aim(held, stance, dt);
+            if movement.take_use()
+                && let (true, Some(pose)) = (acts, view.pose)
+            {
+                movement.start_vault(map, pose)?;
+            }
         }
         let mut hits = self
             .grenades

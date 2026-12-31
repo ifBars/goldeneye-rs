@@ -27,6 +27,7 @@ pub mod fall;
 pub mod locomotion;
 pub mod math;
 pub mod stick;
+pub mod vault;
 
 #[cfg(test)]
 mod tests;
