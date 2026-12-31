@@ -10,11 +10,12 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Board, Body, ShotEnd};
+use ge_core::combat::{Board, Body, NoTarget, ShotEnd, assist_target};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
 };
+use ge_core::input::{ASSIST_FAR, ASSIST_NEAR};
 use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
     local_users::name::{self, Caller, ProfileName},
@@ -24,6 +25,8 @@ use ge_core::{
     versus::{Damage, Event as MatchEvent},
 };
 
+use super::duel::DuelProbe;
+use super::live_input::dual_analog;
 use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
     FailureCategory, SessionStage, Snapshot, WorldEvidence, frame,
@@ -34,6 +37,7 @@ use super::{
     world::OwnedWorld,
     world_hooks::loader::LateStatus,
 };
+use crate::gameplay_input::local_players::LocalInput;
 use crate::mission::MissionContext;
 
 #[derive(Debug, Clone)]
@@ -123,6 +127,7 @@ struct LoadedMission {
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
     pickups: super::pickups::Pickups,
     duel: super::duel::Duel,
+    assist_checks: [super::stick_aim::AssistChecks; MAX_PLAYERS],
     collect: super::duel_collect::Collect,
     hud: Stage,
 }
@@ -158,6 +163,86 @@ impl LoadedMission {
         }
     }
 
+    /// The enemy each player's aim assist reacts to, from the views the last
+    /// frame committed.
+    fn mark_enemies(&mut self, players: &mut [Option<LocalInput>; MAX_PLAYERS]) -> Result<()> {
+        if self.second.is_none() {
+            return Ok(());
+        }
+        let views = self.views();
+        for (slot, player) in players.iter_mut().enumerate() {
+            let Some(LocalInput { input, aim }) = player else {
+                continue;
+            };
+            aim.enemy = if dual_analog(input.device) && aim.stick.assist {
+                self.assist_enemy(slot, &views, aim.aspect)?
+            } else {
+                None
+            };
+        }
+        Ok(())
+    }
+
+    fn assist_enemy(
+        &mut self,
+        slot: usize,
+        views: &[PlayerView; MAX_PLAYERS],
+        aspect: f32,
+    ) -> Result<Option<[f32; 3]>> {
+        let checks = &mut self.assist_checks[slot];
+        let acts = self
+            .versus
+            .as_ref()
+            .is_none_or(|versus| versus.can_act(slot));
+        let (true, Some(camera), Some(aim)) = (acts, views[slot].camera, views[slot].aim) else {
+            checks.idle += 1;
+            return Ok(None);
+        };
+        if !self.weapons[slot].ready() {
+            checks.gun += 1;
+            return Ok(None);
+        }
+        let enemies: Vec<_> = views
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != slot)
+            .filter_map(|(_, view)| Some(Body::player(view.pose?.position, view.crouch)))
+            .collect();
+        if enemies.is_empty() {
+            checks.no_enemy += 1;
+            return Ok(None);
+        }
+        let context = stage(&self.context, self.versus.as_ref());
+        let eye = camera.view.eye;
+        let visible = |point| {
+            super::live_weapon::clear_line(context, eye, point).unwrap_or_else(|error| {
+                if checks.sight_failures == 0 {
+                    eprintln!("Aim assist could not test its line of sight: {error:#}");
+                }
+                checks.sight_failures += 1;
+                false
+            })
+        };
+        let enemy = match assist_target(eye, aim.direction(&camera, aspect)?, enemies, visible) {
+            Ok(enemy) => enemy,
+            Err(NoTarget::Aside) => {
+                checks.aside += 1;
+                return Ok(None);
+            }
+            Err(NoTarget::Hidden) => {
+                checks.hidden += 1;
+                return Ok(None);
+            }
+        };
+        let ground = (enemy[0] - eye[0]).hypot(enemy[2] - eye[2]);
+        if (ASSIST_NEAR..=ASSIST_FAR).contains(&ground) {
+            checks.met += 1;
+        } else {
+            checks.distance += 1;
+        }
+        Ok(Some(enemy))
+    }
+
     /// Both players' shots leave from the cameras this frame committed. Every
     /// shot meets the same two bodies, so two players can hit each other in
     /// one frame.
@@ -168,7 +253,9 @@ impl LoadedMission {
                 .as_ref()
                 .is_none_or(|versus| versus.can_act(slot))
         };
-        let duel = request.duel_probe.then(|| self.duel.trigger());
+        // The gamepad duel holds its buttons on the pad itself.
+        let duel =
+            matches!(request.duel_probe, Some(DuelProbe::Pointer)).then(|| self.duel.trigger());
         let mut shots = Vec::new();
         let mut bodies = Vec::new();
         for (slot, weapon) in self.weapons.iter_mut().enumerate() {
@@ -339,7 +426,9 @@ impl LoadedMission {
                 MatchEvent::Ended { .. } => self.pickups.clear(),
             }
         }
-        if let (true, true, Some(pose)) = (spawned, request.duel_probe, self.player_pose(0)) {
+        if let (true, true, Some(pose)) =
+            (spawned, request.duel_probe.is_some(), self.player_pose(0))
+        {
             self.place_player(1, pose.position, pose.yaw)?;
         }
         for slot in 0..MAX_PLAYERS {
@@ -556,23 +645,28 @@ impl Retained for LoadedMission {
             return self.world.item_handler_passes();
         }
         let mut probes = [request.movement_probe; MAX_PLAYERS];
-        if request.duel_probe {
-            let poses = std::array::from_fn(|slot| self.player_pose(slot));
-            probes = super::duel::Duel::sticks(poses).map(Some);
-            if request.duel_collect {
-                probes[0] = Some(self.collect.stick(poses[0]));
-            }
-        }
         let living = (0..MAX_PLAYERS)
             .all(|slot| self.versus.as_ref().is_none_or(|versus| versus.alive(slot)));
         let feet = |pose: Option<PlayerPose>| pose.filter(|_| living).map(|pose| pose.position);
         self.movement.set_neighbour(feet(self.player_pose(1)));
         let mut players = request.players;
+        if let Some(probe) = request.duel_probe {
+            let poses = std::array::from_fn(|slot| self.player_pose(slot));
+            probes = super::duel::Duel::sticks(probe, poses).map(Some);
+            if request.duel_collect {
+                probes[0] = Some(self.collect.stick(poses[0]));
+            }
+            if let DuelProbe::Pad { assist } = probe {
+                players[0] = Some(self.duel.pad(assist, poses));
+                probes[0] = None;
+            }
+        }
         for (player, weapon) in players.iter_mut().zip(&self.weapons) {
             if let Some(player) = player {
                 player.aim.sights = weapon.raised();
             }
         }
+        self.mark_enemies(&mut players)?;
         let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world
@@ -617,13 +711,19 @@ impl Retained for LoadedMission {
         self.world.player_progress()
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
-        Some(self.movement.evidence().clone())
+        Some(super::live_movement::Evidence {
+            assist_checks: self.assist_checks[0],
+            ..self.movement.evidence().clone()
+        })
     }
     fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
         self.sounds.queue.take()
     }
     fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
-        Some(self.second.as_ref()?.evidence().clone())
+        Some(super::live_movement::Evidence {
+            assist_checks: self.assist_checks[1],
+            ..self.second.as_ref()?.evidence().clone()
+        })
     }
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         self.world.in_mission_update_completed()
@@ -773,6 +873,7 @@ pub(super) fn spawn(
             weapons: Default::default(),
             pickups: Default::default(),
             duel: Default::default(),
+            assist_checks: Default::default(),
             collect: Default::default(),
             hud: Stage::new(hud),
         })

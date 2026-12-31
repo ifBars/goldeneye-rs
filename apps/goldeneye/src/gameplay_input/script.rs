@@ -11,6 +11,8 @@ enum Action {
     Press(Input, bool),
     /// Window fractions, x right and y down.
     Cursor([f64; 2]),
+    /// Raw mouse counts, x right and y down.
+    Mouse([f64; 2]),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -23,7 +25,7 @@ pub struct Script {
 fn event(text: &str) -> Result<(u32, Action)> {
     let mut parts = text.splitn(3, ':');
     let (Some(frame), Some(kind), Some(value)) = (parts.next(), parts.next(), parts.next()) else {
-        bail!("expected FRAME:down|up|cursor:VALUE");
+        bail!("expected FRAME:down|up|cursor|mouse:VALUE");
     };
     let frame = frame.parse().context("frame number")?;
     let action = match kind {
@@ -39,6 +41,15 @@ fn event(text: &str) -> Result<(u32, Action)> {
                 "cursor fractions lie in 0..=1"
             );
             Action::Cursor(position)
+        }
+        "mouse" => {
+            let (x, y) = value.split_once(',').context("mouse needs X,Y")?;
+            let counts: [f64; 2] = [x.parse()?, y.parse()?];
+            ensure!(
+                counts.iter().all(|v| v.is_finite()),
+                "mouse counts are finite"
+            );
+            Action::Mouse(counts)
         }
         other => bail!("unknown event kind {other:?}"),
     };
@@ -72,6 +83,7 @@ impl Script {
                 Action::Press(Input::Mouse(button), pressed) => {
                     mapper.mouse_button(button, pressed);
                 }
+                Action::Mouse(counts) => mapper.mouse_moved(counts),
                 Action::Cursor([x, y]) => {
                     // The last column and row stay inside the window.
                     let position = [

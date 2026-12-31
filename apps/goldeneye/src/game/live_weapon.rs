@@ -161,6 +161,11 @@ impl LiveWeapon {
         }
     }
 
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        self.guns.ready()
+    }
+
     /// How the gun in hand looks this frame.
     pub fn grip(&self) -> Grip {
         Grip {
@@ -374,6 +379,17 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
         reload_pressed: presses.pressed(held, reload)
             && !(matches!(device, ControlDevice::GameCube) && buttons_held.contains(Buttons::ZR)),
     }
+}
+
+/// The level does not block the way between two points.
+pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> Result<bool> {
+    let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
+    let length = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if length <= 0. {
+        return Ok(true);
+    }
+    let direction = delta.map(|v| v / length);
+    Ok(level_distance(context, from, direction, length)?.is_none())
 }
 
 /// Distance to the static level along a unit direction, up to `range`, from the

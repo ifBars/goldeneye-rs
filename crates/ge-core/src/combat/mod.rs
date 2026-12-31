@@ -5,6 +5,7 @@
 //! the original's rules; see `docs/combat.md` for what is authored.
 mod accuracy;
 mod arsenal;
+mod assist_target;
 mod pickup;
 mod shot;
 mod sights;
@@ -12,6 +13,7 @@ mod weapon;
 
 pub use accuracy::{Accuracy, Steadiness, scatter};
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
+pub use assist_target::{NoTarget, assist_target};
 pub use pickup::{DROPPED_REACH, Dropped, Ground, Reach, Taken, random_fill, take_placed};
 pub use shot::{
     Board, Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, nearest_board,
@@ -29,6 +31,9 @@ mod accuracy_tests;
 #[cfg(test)]
 #[path = "tests/arsenal.rs"]
 mod arsenal_tests;
+#[cfg(test)]
+#[path = "tests/assist_target.rs"]
+mod assist_target_tests;
 #[cfg(test)]
 #[path = "tests/sights.rs"]
 mod sights_tests;

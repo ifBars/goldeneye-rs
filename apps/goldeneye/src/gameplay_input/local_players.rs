@@ -4,7 +4,7 @@
 //! device used. With two players a device belongs to one of them and stays
 //! there until it is unplugged.
 use super::{
-    aim::{AimInput, AimStyle, RADIANS_PER_COUNT},
+    aim::{AimInput, AimStyle, RADIANS_PER_COUNT, StickSettings},
     devices::ChannelFrame,
     keyboard::Activity,
     player::{ActiveDevice, PadPresses, PlayerInput, Source},
@@ -102,6 +102,15 @@ impl LocalPlayers {
 
     pub fn set_style(&mut self, player: usize, style: AimStyle) {
         self.players[player].aim.style = style;
+    }
+
+    #[expect(dead_code, reason = "Saved profiles will set it.")]
+    pub fn set_stick(&mut self, player: usize, stick: StickSettings) {
+        self.players[player].aim.stick = stick;
+    }
+
+    pub fn sensitivity(&self, player: usize) -> f64 {
+        self.players[player].sensitivity
     }
 
     /// Scales mouse motion; 1 is the ordinary speed.
