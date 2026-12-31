@@ -82,9 +82,9 @@ pub(in crate::game) fn build(
                 shape: (seed.property_mask & property::SHAPE != 0).then(|| shape(map, trigger)),
             },
         );
-        if door::is_door(request.level, seed.kind, seed.word78) {
+        if let Some(kind) = door::Kind::of(request.level, seed.kind, seed.word78) {
             let volume = &level.volumes[&seed.id];
-            let closed = door::closed(volume.position, volume.yaw);
+            let closed = kind.closed(volume.position, volume.yaw);
             level.doors.insert(seed.id, closed);
         }
         if seed.property_mask & property::ANIMATOR != 0 && seed.animator_index_raw >= 0 {

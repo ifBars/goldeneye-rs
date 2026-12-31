@@ -13,7 +13,7 @@ use ge_core::mission::{
         AnimatorId, AnimatorRequest, TriggerId,
         runtime::{
             AnimatorStart, Applied, AttachedOp, AttachedOutcome, Effects, Environment, HintOutcome,
-            ItemHandle, Message, Services, Work, code, creation_gate, distance_squared,
+            ItemHandle, Message, Services, Work, creation_gate, distance_squared,
         },
     },
 };
@@ -195,19 +195,11 @@ impl Effects for Host<'_, '_> {
         item: Option<ItemHandle>,
         op: AttachedOp,
     ) -> AttachedOutcome {
-        // The exit doors belong to a sequence and hear its messages.
+        // Some doors and covers belong to a sequence and hear its messages.
         if let AttachedOp::Message(message) = op
-            && self.level.doors.contains_key(&trigger)
+            && let Some(door) = self.level.doors.get(&trigger)
         {
-            match message.code() {
-                code::FLAG_10 => {
-                    self.state.doors.open.insert(trigger);
-                }
-                code::FLAG_11 => {
-                    self.state.doors.open.remove(&trigger);
-                }
-                _ => {}
-            }
+            self.state.doors.heard(trigger, door.kind, message);
         }
         match op {
             AttachedOp::Spawn { .. } => {

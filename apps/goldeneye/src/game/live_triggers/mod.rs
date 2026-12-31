@@ -139,8 +139,8 @@ pub(super) struct Level {
     pub sequences: HashMap<TriggerId, Sequence>,
     /// Guns by the `Range27` that gives them.
     pub guns: HashMap<TriggerId, Placed>,
-    /// Doorways that a closed door blocks, by the trigger that owns the door.
-    pub doors: HashMap<TriggerId, Board>,
+    /// Doors and covers, by the trigger that owns them.
+    pub doors: HashMap<TriggerId, door::Barrier>,
     /// Inventory keys of the two guns script op 0x7f accepts.
     pub default_guns: Vec<u32>,
 }

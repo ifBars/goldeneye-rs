@@ -366,8 +366,19 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
 
 /// Distance to the static level along a shot, from the maps of `context`.
 fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
+    let delta = shot.direction.map(|value| value * shot.range);
+    let parameter = level_parameter(context, shot.origin, delta)?;
+    Ok(parameter.map(|parameter| parameter * shot.range))
+}
+
+/// The share of `delta` at which a line first meets the static level.
+pub(super) fn level_parameter(
+    context: &MissionContext,
+    origin: [f32; 3],
+    delta: [f32; 3],
+) -> Result<Option<f32>> {
     let maps = context.trigger_maps()?;
-    let selected = select_loaded_world(maps.len(), shot.origin, |index| {
+    let selected = select_loaded_world(maps.len(), origin, |index| {
         let bits = maps[index].data.descriptor.declared_bounds_bits;
         Ok(StoredBounds {
             minimum: bits[0].map(f32::from_bits),
@@ -379,8 +390,8 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
     };
     let map = &maps[index];
     let line = LineSnapshot {
-        origin: shot.origin,
-        delta: shot.direction.map(|value| value * shot.range),
+        origin,
+        delta,
         constructor_delta: None,
         maximum_parameter: 1.,
         filter_slot: LINE_FILTER_SLOT,
@@ -389,9 +400,7 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
+    crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)
 }
 
 #[cfg(test)]

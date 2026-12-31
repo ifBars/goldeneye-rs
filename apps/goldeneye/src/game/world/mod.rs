@@ -164,6 +164,11 @@ impl OwnedWorld {
         self.triggers.as_ref().ok()?.stand(row)
     }
 
+    pub fn take_crouch(&mut self) -> bool {
+        let triggers = self.triggers.as_mut().ok();
+        triggers.is_some_and(|triggers| triggers.take_crouch())
+    }
+
     /// The level's closed doors.
     pub fn barriers(&self) -> Vec<ge_core::combat::Board> {
         let triggers = self.triggers.as_ref().ok();

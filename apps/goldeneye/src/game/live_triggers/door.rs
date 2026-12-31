@@ -12,7 +12,7 @@ use ge_core::{
         trigger_scripts::program::events,
         triggers::{
             TriggerId, TriggerKind,
-            runtime::{Message, header},
+            runtime::{Message, code, header},
         },
     },
 };
@@ -20,12 +20,10 @@ use ge_core::{
 use super::{Frame, Hands, LiveTriggers, Resources};
 
 const TUTORIAL: u32 = 0x0181_016b;
-/// The sequence of the Tutorial's exit doors, which a Generic plays.
+/// Sequences that Generics of the Tutorial play: its exit doors and the two
+/// covers of its vent.
 const EXIT_DOORS: u32 = 0x0400_000f;
-/// Closed size of every door the Tutorial has.
-const HALF_WIDTH: f32 = 1.25;
-const HEIGHT: f32 = 2.25;
-const HALF_THICKNESS: f32 = 0.03;
+const VENT_COVER: u32 = 0x0400_0000;
 
 const OPEN: u32 = 0x4108_0010;
 const CLOSE: u32 = 0x4108_0011;
@@ -51,26 +49,73 @@ pub(super) struct Doors {
     /// Doors that no longer offer Use.
     pub held: HashSet<TriggerId>,
     pub used: u64,
+    /// A cover came off, which leaves the player crouched.
+    pub crouches: bool,
 }
 
-/// Whether this trigger owns a door.
-pub(super) fn is_door(level: u32, kind: TriggerKind, definition: u32) -> bool {
-    kind == TriggerKind::Range82
-        || (level == TUTORIAL
-            && kind == TriggerKind::Generic
-            && definition & 0x7fff_ffff == EXIT_DOORS)
+impl Doors {
+    /// A message for the sequence that plays this barrier.
+    pub fn heard(&mut self, id: TriggerId, kind: Kind, message: Message) {
+        match (message.code(), kind) {
+            (code::FLAG_10, Kind::Door) => {
+                self.open.insert(id);
+            }
+            (code::FLAG_11, Kind::Door) => {
+                self.open.remove(&id);
+            }
+            (code::FLAG_10 | code::FLAG_11, Kind::Cover) => {
+                self.crouches |= self.open.insert(id);
+            }
+            _ => {}
+        }
+    }
 }
 
-/// The closed door of a trigger that stands at `position`. Doors that are not
-/// turned by quarters get the box around them.
-pub(super) fn closed(position: [f32; 3], yaw: f32) -> Board {
-    let (sin, cos) = yaw.sin_cos();
-    let half = |along: f32, across: f32| along.abs() * HALF_WIDTH + across.abs() * HALF_THICKNESS;
-    let [x, y, z] = position;
-    let (half_x, half_z) = (half(cos, sin), half(sin, cos));
-    Board {
-        low: [x - half_x, y, z - half_z],
-        high: [x + half_x, y + HEIGHT, z + half_z],
+/// What stands in the way until a message removes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::game) enum Kind {
+    /// Opens on 0x10 and closes on 0x11.
+    Door,
+    /// Comes off for good on either message.
+    Cover,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::game) struct Barrier {
+    pub kind: Kind,
+    pub closed: Board,
+}
+
+impl Kind {
+    /// What this trigger owns, if anything.
+    pub fn of(level: u32, trigger: TriggerKind, definition: u32) -> Option<Self> {
+        match (trigger, definition & 0x7fff_ffff) {
+            (TriggerKind::Range82, _) => Some(Self::Door),
+            (TriggerKind::Generic, EXIT_DOORS) if level == TUTORIAL => Some(Self::Door),
+            (TriggerKind::Generic, VENT_COVER) if level == TUTORIAL => Some(Self::Cover),
+            _ => None,
+        }
+    }
+
+    /// It closed, for a trigger at `position`, in the original's size. One that
+    /// is not turned by quarters gets the box around it.
+    pub fn closed(self, position: [f32; 3], yaw: f32) -> Barrier {
+        // Doors stand on their trigger; covers are centred on it.
+        let ([width, height, thickness], drop) = match self {
+            Self::Door => ([2.5, 2.25, 0.06], 0.),
+            Self::Cover => ([1.1, 1.1, 0.14], 0.55),
+        };
+        let (sin, cos) = yaw.sin_cos();
+        let half = |along: f32, across: f32| (along.abs() * width + across.abs() * thickness) / 2.;
+        let [x, y, z] = position;
+        let (half_x, half_z, y) = (half(cos, sin), half(sin, cos), y - drop);
+        Barrier {
+            kind: self,
+            closed: Board {
+                low: [x - half_x, y, z - half_z],
+                high: [x + half_x, y + height, z + half_z],
+            },
+        }
     }
 }
 
@@ -80,8 +125,13 @@ impl LiveTriggers {
         let doors = self.level.doors.iter();
         doors
             .filter(|(id, _)| !self.state.doors.open.contains(id))
-            .map(|(_, door)| *door)
+            .map(|(_, door)| door.closed)
             .collect()
+    }
+
+    /// Whether the first player has to go down, once.
+    pub fn take_crouch(&mut self) -> bool {
+        std::mem::take(&mut self.state.doors.crouches)
     }
 
     /// Works the buttons and doors that refreshed in this pass, then leaves the

@@ -738,7 +738,7 @@ fn doorway() -> LiveTriggers {
     let volume = level.level.volumes.get_mut(&id(CUE)).unwrap();
     volume.position = [2.0, 0.0, 0.0];
     volume.radius_squared = Some(f32::MAX);
-    let closed = door::closed([2.0, 0.0, 0.0], 0.0);
+    let closed = door::Kind::Door.closed([2.0, 0.0, 0.0], 0.0);
     level.level.doors = HashMap::from([(id(CUE), closed)]);
     level
 }
@@ -764,7 +764,10 @@ fn a_button_unlocks_a_door_that_opens_and_closes_behind_the_player() {
     let nothing = (None, false);
     assert_eq!(reach(&mut level, 20.0, false), nothing);
     assert_eq!(reach(&mut level, 2.0, false), nothing, "the door is locked");
-    assert_eq!(level.barriers(), [door::closed([2.0, 0.0, 0.0], 0.0)]);
+    assert_eq!(
+        level.barriers(),
+        [door::Kind::Door.closed([2.0, 0.0, 0.0], 0.0).closed]
+    );
 
     // A press that comes before the offer stays free for a gun.
     reach(&mut level, 20.0, false);
@@ -824,16 +827,43 @@ fn an_enemy_opens_its_own_door_and_the_player_cannot() {
 }
 
 #[test]
-fn a_closed_door_is_turned_with_its_trigger() {
+fn barriers_have_the_original_size_and_turn_with_their_trigger() {
+    use door::Kind;
     let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3);
-    let door = door::closed([1.0, 2.0, 3.0], std::f32::consts::FRAC_PI_2);
-    assert!(near(door.low, [0.97, 2.0, 1.75]), "{door:?}");
-    assert!(near(door.high, [1.03, 4.25, 4.25]), "{door:?}");
-    assert!(door::is_door(
-        0x0181_016b,
-        TriggerKind::Generic,
-        0x8400_000f
-    ));
-    assert!(!door::is_door(LEVEL, TriggerKind::Generic, 0x8400_000f));
-    assert!(!door::is_door(LEVEL, TriggerKind::Range0c, 0x8400_0005));
+    let door = Kind::Door.closed([1.0, 2.0, 3.0], std::f32::consts::FRAC_PI_2);
+    assert!(near(door.closed.low, [0.97, 2.0, 1.75]), "{door:?}");
+    assert!(near(door.closed.high, [1.03, 4.25, 4.25]), "{door:?}");
+    let cover = Kind::Cover.closed([1.0, 2.0, 3.0], std::f32::consts::PI);
+    assert!(near(cover.closed.low, [0.45, 1.45, 2.93]), "{cover:?}");
+    assert!(near(cover.closed.high, [1.55, 2.55, 3.07]), "{cover:?}");
+
+    let tutorial = |kind, definition| Kind::of(0x0181_016b, kind, definition);
+    assert_eq!(
+        tutorial(TriggerKind::Generic, 0x8400_000f),
+        Some(Kind::Door)
+    );
+    assert_eq!(
+        tutorial(TriggerKind::Generic, 0x8400_0000),
+        Some(Kind::Cover)
+    );
+    assert_eq!(tutorial(TriggerKind::Generic, 0x8400_0001), None);
+    assert_eq!(Kind::of(LEVEL, TriggerKind::Generic, 0x8400_0000), None);
+    assert_eq!(Kind::of(LEVEL, TriggerKind::Range0c, 0x8400_0005), None);
+}
+
+#[test]
+fn a_cover_comes_off_once_and_leaves_the_player_crouched() {
+    use ge_core::mission::triggers::runtime::Message;
+    let mut level = level();
+    let cover = door::Kind::Cover;
+    level.level.doors = HashMap::from([(id(CUE), cover.closed([0.0; 3], 0.0))]);
+    let mut hear = |code: u32| {
+        let doors = &mut level.state.doors;
+        doors.heard(id(CUE), cover, Message::new(0x4108_0000 | code));
+        (level.barriers().len(), level.take_crouch())
+    };
+    assert_eq!(hear(0x76), (1, false));
+    assert_eq!(hear(0x11), (0, true));
+    assert_eq!(hear(0x10), (0, false));
+    assert_eq!(hear(0x11), (0, false), "it does not come back");
 }

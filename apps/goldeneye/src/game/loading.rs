@@ -463,6 +463,9 @@ impl Retained for LoadedMission {
         let requests = self.world.trigger_pass(&input.step, stance, &mut hands)?;
         let (taken, offer) = (hands.taken, hands.offer);
         self.pickups.placed(0, taken, offer);
+        if self.world.take_crouch() {
+            self.movement.lower();
+        }
         let barriers = self.world.barriers();
         if let Some(second) = &mut self.second {
             second.movement.set_barriers(barriers.clone());

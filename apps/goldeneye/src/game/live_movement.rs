@@ -24,8 +24,9 @@ use ge_core::{
             pass::{self, ItemComponent, PassEnvironment},
             record::{ContactRecord, RecordTriangle, TriangleSource},
             request::ContactRequest,
+            shape::{BODY_SHAPE_OFFSET, PhysicsShape},
         },
-        crouch::Crouch,
+        crouch::{CROUCHED_BODY, Crouch, STANDING_ROOM},
         locomotion,
         math::{Vec4, ZERO},
         stick::{self, Intake},
@@ -152,6 +153,24 @@ impl StaticCollisionWorld {
             );
         }
         Ok(())
+    }
+
+    /// Whether nothing in the level is right above a player's feet for as far
+    /// as standing up needs. The original's probe is not reconstructed.
+    fn room_to_stand(
+        &self,
+        context: &crate::mission::MissionContext,
+        feet: [f32; 3],
+    ) -> Result<bool> {
+        // Starts a little up so the floor itself does not count.
+        const LIFT: f32 = 0.2;
+        let [x, y, z] = feet;
+        let above = super::live_weapon::level_parameter(
+            context,
+            [x, y + LIFT, z],
+            [0., STANDING_ROOM - LIFT, 0.],
+        )?;
+        Ok(above.is_none())
     }
 
     fn collect(
@@ -373,6 +392,10 @@ impl LiveMovement {
         x.hypot(y).min(1.)
     }
 
+    pub fn lower(&mut self) {
+        self.crouch.lower();
+    }
+
     pub fn crouch(&self) -> Crouch {
         self.crouch
     }
@@ -468,14 +491,13 @@ impl LiveMovement {
             dt,
         )?;
         self.held = Some((input.device, frame.held));
-        // The body keeps its standing collision shape, so wherever the player
-        // is there is room to stand up.
-        self.crouch.step(
-            self.presses.pressed(self.held, crouch_button(input.device)),
-            !self.fall.falling(),
-            || true,
-            dt,
-        );
+        let toggles = self.presses.pressed(self.held, crouch_button(input.device));
+        let room = !toggles
+            || !self.crouch.crouched()
+            || self
+                .collision
+                .room_to_stand(context, item_pose(owners.item).position)?;
+        self.crouch.step(toggles, !self.fall.falling(), || room, dt);
         self.presses.end_frame(self.held);
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
@@ -683,10 +705,13 @@ impl LiveMovement {
             None,
             &euler_order4_matrix,
         )?;
-        let shape = ge_core::movement::contact::shape::PhysicsShape::from_physics_owner(
-            owners.physics,
-            ge_core::movement::contact::shape::BODY_SHAPE_OFFSET,
-        )?;
+        let (shape, height) = if self.crouch.crouched() {
+            let [height, width] = CROUCHED_BODY;
+            (PhysicsShape::upright(height, width), height)
+        } else {
+            let shape = PhysicsShape::from_physics_owner(owners.physics, BODY_SHAPE_OFFSET)?;
+            (shape, BODY_HEIGHT)
+        };
         let outcome = body.step(
             &mut pose,
             FrameTiming {
@@ -717,7 +742,7 @@ impl LiveMovement {
         )?;
         for barrier in &self.barriers {
             let [from, to] = [before4, pose.position].map(|[x, y, z, _]| [x, y, z]);
-            let held = barrier::hold(barrier, shape.extent(), BODY_HEIGHT, from, to);
+            let held = barrier::hold(barrier, shape.extent(), height, from, to);
             if held != to {
                 self.evidence.door_stopped_frames += 1;
                 pose.position[..3].copy_from_slice(&held);

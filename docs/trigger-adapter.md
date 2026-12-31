@@ -171,7 +171,10 @@ on the ground. The press sends the trigger its side message and 0x10, posts even
 (close), 0xa5 (unlock), 0xa9 (both) and 0xa6 (no more Use). It closes once the
 player is as far away as numeric 5 says, and some doors open for a living enemy in
 reach instead of a press. The Tutorial's exit doors belong to a `Generic`'s
-sequence and follow the same 0x10 and 0x11.
+sequence and follow the same 0x10 and 0x11. So do the two covers of its vent, which
+come off for good near the end of the sequence their button starts, and leave the
+player crouched. The original crouches at frame 50 of the first sequence and shows
+the player pulling the cover away.
 
 A closed door is an upright box of the original doors' size that stops both
 players (`ge_core::movement::barrier`) and shots, and is drawn as a plain board.
