@@ -139,9 +139,7 @@ pub fn run(
         retry_at: None,
         #[cfg(windows)]
         gamepads: start_gamepads(options),
-        phones: session
-            .phones
-            .and_then(|address| start_phones(options, address)),
+        phones: session.phones.and_then(|address| start_phones(address)),
         pads: Default::default(),
         menu_pad: Default::default(),
         last_pump: Instant::now(),
@@ -694,15 +692,10 @@ fn aim_style_key(key: PhysicalKey) -> Option<usize> {
     }
 }
 
-/// Bounded and hidden probes never open the network. A server that cannot start
-/// is reported, and the game runs without phones.
-fn start_phones(
-    options: &Options,
-    address: Option<std::net::Ipv4Addr>,
-) -> Option<crate::phone_join::PhoneJoin> {
-    if options.hidden || options.frames.is_some() {
-        return None;
-    }
+/// Only an explicit `--phones` gets here, also in a hidden check that uses a
+/// local browser as the phone. A server that cannot start is reported, and the
+/// game runs without phones.
+fn start_phones(address: Option<std::net::Ipv4Addr>) -> Option<crate::phone_join::PhoneJoin> {
     crate::phone_join::PhoneJoin::start(address)
         .inspect_err(|error| eprintln!("phones cannot join: {error:#}"))
         .ok()

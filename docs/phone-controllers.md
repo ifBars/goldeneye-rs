@@ -37,7 +37,7 @@ be the wrong one. `--phone-address 192.168.1.5` chooses another.
 | Right side: drag to turn and look | None; the drag turns the view directly |
 | Fire, Aim | Right trigger, left trigger |
 | Use, Crouch, Reload | A, B, X |
-| Throw, Melee, Swap | Right shoulder, D-pad up, D-pad right |
+| Throw, Melee, Swap | Right shoulder, left shoulder, D-pad right |
 | Hold to leave | Start |
 
 A drag that begins on a button still turns the view, so one thumb can fire and
@@ -68,8 +68,7 @@ Sound stays on the PC. Menus are not streamed.
 
 ## Who can connect
 
-- Nothing listens without `--phones`. Hidden and bounded probe runs never
-  listen.
+- Nothing listens without `--phones`. The repository's own probes never pass it.
 - The server binds one private IPv4 address, not every interface, and refuses
   peers outside private ranges.
 - Joining needs the code on the screen, new for each run. Five wrong codes lock
@@ -100,6 +99,10 @@ generic pad, on the last free Wii channel, with an instance id from
 `phone_view.rs` draws a phone player's view offscreen after the window's own
 frame, and `ge_render::stream::ViewStream` reads it back without waiting for the
 GPU. The phone's writer thread compresses and sends it.
+
+A hidden check can use a browser on the same computer as the phone, which also
+avoids the firewall: add `--phones --phone-address 127.0.0.1` to a `--hidden
+--frames N` run. The address and code are printed at start.
 
 To work on the page without the game, with a moving test picture as the view:
 
