@@ -44,22 +44,37 @@ fn the_gamepad_duel_keeps_its_target_in_aim_assist_range() {
     assert_eq!([walks(5.), walks(8.5)], [1., 0.]);
 }
 
+/// Whichever way the stick moves the player, it stays near the target.
 #[test]
-fn the_gamepad_aims_sidesteps_and_never_looks() {
-    let mut duel = Duel::default();
-    let mut sides = [false; 2];
-    for _ in 0..2 * SIDESTEP_PERIOD {
-        let local = duel.pad(false);
-        assert!(!local.aim.stick.assist);
-        let ChannelInput::Remote(sample) = local.input.sample else {
-            panic!("a Classic record");
+fn the_gamepad_keeps_crossing_its_target() {
+    for (yaw, direction) in [(0_f32, 1.), (0., -1.), (2., 1.)] {
+        let mut duel = Duel::default();
+        let target = PlayerPose {
+            position: [8. * yaw.sin(), 0., 8. * yaw.cos()],
+            yaw,
         };
-        let RemoteExtension::Classic(classic) = sample.extension else {
-            panic!("a Classic record");
-        };
-        assert_eq!(classic.right_stick, [0.; 2]);
-        assert_ne!(classic.hold & ClassicButton::Zl.kpad_bit(), 0);
-        sides[usize::from(classic.left_stick[0] > 0.)] = true;
+        let mut offset = 0_f32;
+        let mut crossings = 0;
+        for _ in 0..600 {
+            let first = PlayerPose {
+                position: [offset * yaw.cos(), 0., -offset * yaw.sin()],
+                yaw,
+            };
+            let local = duel.pad(false, [Some(first), Some(target)]);
+            assert!(!local.aim.stick.assist);
+            let ChannelInput::Remote(sample) = local.input.sample else {
+                panic!("a Classic record");
+            };
+            let RemoteExtension::Classic(classic) = sample.extension else {
+                panic!("a Classic record");
+            };
+            assert_eq!(classic.right_stick, [0.; 2]);
+            assert_ne!(classic.hold & ClassicButton::Zl.kpad_bit(), 0);
+            let before = offset;
+            offset += classic.left_stick[0] * direction * 2.6 / 60.;
+            crossings += u32::from(before.signum() != offset.signum());
+            assert!(offset.abs() < 1.5, "{offset}");
+        }
+        assert!(crossings > 8, "{crossings}");
     }
-    assert_eq!(sides, [true; 2]);
 }

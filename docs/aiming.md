@@ -52,24 +52,22 @@ the original's own aimed speeds instead.
   The remaining difference halves about every 22 ms.
 - `StickSettings` holds each player's speeds, sideways then up and down: 0.75
   and 0.3 from the hip, 0.525 and 0.2 aimed. At full stick that is 133 and 67
-  degrees per second, and 93 and 45 aimed. It also holds invert and the aim
+  degrees per second. The aimed speeds are also multiplied by 0.78 at a view of
+  38 degrees or wider, falling evenly to 0.35 at 15, so they are at most 73 and
+  35 degrees per second. It also holds invert and the aim
   assist switch, which starts on.
 - **Aim assist slows turning** to 40% from the hip and 65% aimed, fading over
-  0.125 s, while an enemy 5.5 to 25 units away along the ground is near the aim
-  line.
+  0.125 s, while the aim is on an enemy 5.5 to 25 units away along the ground.
 - **It pulls the view sideways** towards that enemy only while the player aims
   down the sights and pushes the move stick: 20 degrees per second at 5.5 units
   down to 1 at 25, times the push. Turning against the pull stops it, and the
   sideways slowdown, for that frame.
 
-`ge_core::combat::assist_target` picks the enemy: the nearest living one within
-4 degrees of the aim line that the level does not hide. It needs a gun in hand
-that is not reloading or being switched.
-
-Two parts are native stand-ins. The original scales the aimed speeds by the
-gun's zoom with numbers that have not been read; here only views narrower than
-0.7 of the ordinary one slow them. The exact shape of its 4 degree cone is not
-confirmed.
+`ge_core::combat::assist_target` picks the enemy: the nearest living one the
+level does not hide whose body the aim line meets, or misses by at most 0.0028 of
+the distance (3 cm at 10 units). It needs a gun in hand that is not reloading or
+being switched. The numbers are the original's; the body is the stand-in capsule
+that shots use.
 
 ## Hidden checks
 
@@ -77,9 +75,11 @@ These need `--hidden --mute --frames`, and split screen chosen with
 `--menu-inputs`:
 
 - `--dev-versus-duel --dev-duel-pad on` gives the first player a gamepad that
-  aims, fires and sidesteps without touching the look stick, about 8 units from
-  the target. The movement report counts `assist_slow_frames` and
-  `assist_pull_frames`. With `off` both stay zero and the view never turns.
+  aims, fires and sidesteps across the target without touching the look stick,
+  about 8 units away. The movement report counts `assist_slow_frames` and
+  `assist_pull_frames`, and `assist_checks` counts what each frame's check met
+  first: no gun, aim off the body, hidden, out of range, or all met. With `off`
+  all stay zero and the view never turns.
 - `--dev-gameplay-input 60:mouse:9000,9000` with the original style pushes the
   held pointer to the bottom right corner of its half. In the movement report
   `last_cursor` ends near `[1, 1]`, the corner of that half, `turn_frames` rises

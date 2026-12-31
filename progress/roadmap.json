@@ -110,10 +110,10 @@
       "domain": "Rendering",
       "title": "Characters and first-person weapons",
       "acceptance": "Render posed, skinned characters, hands and weapons with matching attachments.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 4,
-      "progress": 0,
-      "basis": ""
+      "progress": 25,
+      "basis": "Split screen poses the other player's skinned model from the game's movement clips, and a player sees their own arms with a pistol in one idle clip; no enemies, other weapons, original clip selection or lighting. Seen working in Facility matches."
     },
     {
       "id": "render.ui",

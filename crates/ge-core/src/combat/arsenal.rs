@@ -108,6 +108,31 @@ impl Arsenal {
         !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
     }
 
+    /// How far out of sight a switch has the gun in hand, from 0 to 1.
+    pub fn lowered(&self) -> f32 {
+        let Some(handling) = self.held().map(|gun| gun.spec().handling) else {
+            return 0.;
+        };
+        let share = |left: f32, whole: f32| {
+            if whole > 0. {
+                (left / whole).clamp(0., 1.)
+            } else {
+                0.
+            }
+        };
+        match self.switch {
+            Switch::Idle => 0.,
+            Switch::Lowering { left, .. } => 1. - share(left, handling.lower),
+            Switch::Raising { left } => share(left, handling.raise),
+        }
+    }
+
+    /// Seconds into a running reload, and its whole length.
+    pub fn reload(&self) -> Option<[f32; 2]> {
+        let gun = self.held()?;
+        Some([gun.weapon.reload_seconds()?, gun.spec().handling.reload])
+    }
+
     pub fn switching(&self) -> bool {
         self.switch != Switch::Idle
     }

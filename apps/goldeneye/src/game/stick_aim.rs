@@ -1,12 +1,35 @@
 //! How a dual-analog player's right stick turns the view, with the original
 //! aim assist (`8010c420`, `8010c880`).
 use crate::gameplay_input::aim::{AimInput, StickSettings};
-use ge_core::input::{AssistInputs, LOOK_GAIN, TurnSettings, yaw_input, yaw_step};
+use ge_core::{
+    combat::HIP_VIEW_DEGREES,
+    input::{AssistInputs, LOOK_GAIN, TurnSettings, ZoomScale, yaw_input, yaw_step},
+};
+use serde::Serialize;
 
-/// The narrowest view, against the ordinary one, that leaves the aimed turn
-/// speeds alone. The original scales them by the gun's zoom with numbers that
-/// have not been read, so slowing for scopes is a native stand-in.
-const FULL_SPEED_ZOOM: f32 = 0.7;
+/// The aimed speeds' scale by view angle in degrees (`805e04a8..805e04b4`).
+const ZOOM_DEGREES: [f32; 2] = [15., 38.];
+const ZOOM_SPEEDS: [f32; 2] = [0.35, 0.78];
+
+/// Frames of a gamepad player with aim assist on, by what the check met first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct AssistChecks {
+    /// The player cannot act, or has no view yet.
+    pub idle: u64,
+    /// No gun ready to fire.
+    pub gun: u64,
+    /// The other player is dead or absent.
+    pub no_enemy: u64,
+    /// The aim passes the enemy by.
+    pub aside: u64,
+    /// The level hides the enemy.
+    pub hidden: u64,
+    /// Sight tests that failed, which count as hidden.
+    pub sight_failures: u64,
+    /// The enemy is nearer or farther than assist reaches.
+    pub distance: u64,
+    pub met: u64,
+}
 
 #[derive(Default)]
 pub(super) struct StickAim {
@@ -37,9 +60,15 @@ pub(super) struct StickTurn {
 /// Puts the player's own speeds into the original's turn settings.
 pub(super) fn with_speeds(mut settings: TurnSettings, aim: &AimInput) -> TurnSettings {
     let StickSettings { hip, aimed, .. } = aim.stick;
-    let scope = (aim.sights.zoom / FULL_SPEED_ZOOM).min(1.);
     let speeds = if aim.sights.aiming {
-        aimed.map(|speed| speed * scope)
+        let half = (HIP_VIEW_DEGREES.to_radians() * 0.5).tan() * aim.sights.zoom;
+        let factor = ZoomScale {
+            zoom: (half.atan() * 2.).to_degrees(),
+            range: ZOOM_DEGREES,
+            scale: ZOOM_SPEEDS,
+        }
+        .factor();
+        aimed.map(|speed| speed * factor)
     } else {
         hip
     };

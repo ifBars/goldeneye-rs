@@ -17,7 +17,9 @@ use super::{
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
+use crate::{
+    character::Grip, gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot,
+};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -105,6 +107,11 @@ impl LiveWeapon {
         self.note_gun();
     }
 
+    /// Buttons down in the next frame count as already held.
+    pub fn forget_presses(&mut self) {
+        self.presses.end_frame(None);
+    }
+
     fn note_gun(&mut self) {
         self.evidence.ammo = self.ammo();
         self.evidence.handling = self.guns.held().map(|gun| gun.spec().handling);
@@ -162,6 +169,16 @@ impl LiveWeapon {
     /// A gun is in hand and neither reloading nor being switched.
     pub fn ready(&self) -> bool {
         self.guns.ready()
+    }
+
+    /// How the gun in hand looks this frame.
+    pub fn grip(&self) -> Grip {
+        Grip {
+            raised: self.sights.amount(),
+            shots: self.evidence.shots,
+            lowered: self.guns.lowered(),
+            reload: self.guns.reload(),
+        }
     }
 
     pub fn armed(&self) -> bool {
@@ -345,9 +362,9 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
 
 /// Distance to the static level along a shot, from the maps of `context`.
 /// The level does not block the way between two points.
-pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> bool {
+pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> Result<bool> {
     let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
-    matches!(level_parameter(context, from, delta), Ok(None))
+    Ok(level_parameter(context, from, delta)?.is_none())
 }
 
 fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {

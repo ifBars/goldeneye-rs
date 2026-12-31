@@ -99,6 +99,7 @@ pub(crate) struct Evidence {
     /// Dual-analog frames an enemy slowed the turn, and pulled the view.
     pub assist_slow_frames: u64,
     pub assist_pull_frames: u64,
+    pub assist_checks: stick_aim::AssistChecks,
     pub last_cursor: [f32; 2],
     pub last_look: [f32; 2],
     /// Item Euler y before the first commit and after the latest one.
@@ -352,6 +353,11 @@ impl LiveMovement {
     /// The device and buttons of the latest frame that read input.
     pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
         self.held
+    }
+
+    /// Buttons down in the next frame count as already held.
+    pub fn forget_presses(&mut self) {
+        self.presses.end_frame(None);
     }
 
     /// How far the move stick was pushed in the last frame, from 0 to 1.

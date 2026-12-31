@@ -10,11 +10,12 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, ShotEnd, assist_target};
+use ge_core::combat::{Body, NoTarget, ShotEnd, assist_target};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
 };
+use ge_core::input::{ASSIST_FAR, ASSIST_NEAR};
 use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
     local_users::name::{self, Caller, ProfileName},
@@ -111,6 +112,7 @@ struct LoadedMission {
     frame_input: Option<frame::Request>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
     duel: super::duel::Duel,
+    assist_checks: [super::stick_aim::AssistChecks; MAX_PLAYERS],
     hud: Stage,
 }
 
@@ -146,43 +148,82 @@ impl LoadedMission {
 
     /// The enemy each player's aim assist reacts to, from the views the last
     /// frame committed.
-    fn mark_enemies(&self, players: &mut [Option<LocalInput>; MAX_PLAYERS]) -> Result<()> {
+    fn mark_enemies(&mut self, players: &mut [Option<LocalInput>; MAX_PLAYERS]) -> Result<()> {
         if self.second.is_none() {
             return Ok(());
         }
         let views = self.views();
-        let context = stage(&self.context, self.versus.as_ref());
         for (slot, player) in players.iter_mut().enumerate() {
             let Some(LocalInput { input, aim }) = player else {
                 continue;
             };
-            aim.enemy = None;
-            let acts = self
-                .versus
-                .as_ref()
-                .is_none_or(|versus| versus.can_act(slot));
-            let assisted = dual_analog(input.device) && aim.stick.assist;
-            let view = views[slot];
-            if let (true, Some(camera), Some(point)) = (
-                assisted && acts && self.weapons[slot].ready(),
-                view.camera,
-                view.aim,
-            ) {
-                let enemies = views
-                    .iter()
-                    .enumerate()
-                    .filter(|(other, _)| *other != slot)
-                    .filter_map(|(_, view)| Some(Body::player(view.pose?.position, view.crouch)));
-                let eye = camera.view.eye;
-                aim.enemy = assist_target(
-                    eye,
-                    point.direction(&camera, aim.aspect)?,
-                    enemies,
-                    |point| super::live_weapon::clear_line(context, eye, point),
-                );
-            }
+            aim.enemy = if dual_analog(input.device) && aim.stick.assist {
+                self.assist_enemy(slot, &views, aim.aspect)?
+            } else {
+                None
+            };
         }
         Ok(())
+    }
+
+    fn assist_enemy(
+        &mut self,
+        slot: usize,
+        views: &[PlayerView; MAX_PLAYERS],
+        aspect: f32,
+    ) -> Result<Option<[f32; 3]>> {
+        let checks = &mut self.assist_checks[slot];
+        let acts = self
+            .versus
+            .as_ref()
+            .is_none_or(|versus| versus.can_act(slot));
+        let (true, Some(camera), Some(aim)) = (acts, views[slot].camera, views[slot].aim) else {
+            checks.idle += 1;
+            return Ok(None);
+        };
+        if !self.weapons[slot].ready() {
+            checks.gun += 1;
+            return Ok(None);
+        }
+        let enemies: Vec<_> = views
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != slot)
+            .filter_map(|(_, view)| Some(Body::player(view.pose?.position, view.crouch)))
+            .collect();
+        if enemies.is_empty() {
+            checks.no_enemy += 1;
+            return Ok(None);
+        }
+        let context = stage(&self.context, self.versus.as_ref());
+        let eye = camera.view.eye;
+        let visible = |point| {
+            super::live_weapon::clear_line(context, eye, point).unwrap_or_else(|error| {
+                if checks.sight_failures == 0 {
+                    eprintln!("Aim assist could not test its line of sight: {error:#}");
+                }
+                checks.sight_failures += 1;
+                false
+            })
+        };
+        let enemy = match assist_target(eye, aim.direction(&camera, aspect)?, enemies, visible) {
+            Ok(enemy) => enemy,
+            Err(NoTarget::Aside) => {
+                checks.aside += 1;
+                return Ok(None);
+            }
+            Err(NoTarget::Hidden) => {
+                checks.hidden += 1;
+                return Ok(None);
+            }
+        };
+        let ground = (enemy[0] - eye[0]).hypot(enemy[2] - eye[2]);
+        if (ASSIST_NEAR..=ASSIST_FAR).contains(&ground) {
+            checks.met += 1;
+        } else {
+            checks.distance += 1;
+        }
+        Ok(Some(enemy))
     }
 
     /// Both players' shots leave from the cameras this frame committed. Every
@@ -368,6 +409,7 @@ impl Retained for LoadedMission {
             aim: self.movement.aim_point(),
             pose: self.world.player_pose(),
             crouch: self.movement.crouch().amount(),
+            falling: self.movement.falling(),
             ..PlayerView::default()
         };
         let second = self.second.as_ref().map(|second| second.view());
@@ -383,6 +425,7 @@ impl Retained for LoadedMission {
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
             view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();
+            view.grip = weapon.grip();
             let zoom = weapon.raised().zoom;
             view.camera = view.camera.map(|camera| camera.zoomed(zoom));
         }
@@ -432,6 +475,14 @@ impl Retained for LoadedMission {
         // both players and the last committed cameras.
         if self.hud.holds_mission() {
             self.hud_pass(&request, input.step.seconds_step);
+            // The button that continues past the hint must not also act.
+            self.movement.forget_presses();
+            if let Some(second) = &mut self.second {
+                second.movement.forget_presses();
+            }
+            for weapon in &mut self.weapons {
+                weapon.forget_presses();
+            }
             return Ok(());
         }
         // Source order: the component tick (v19c) precedes the commit, then
@@ -446,7 +497,7 @@ impl Retained for LoadedMission {
             let poses = std::array::from_fn(|slot| self.player_pose(slot));
             probes = super::duel::Duel::sticks(probe, poses).map(Some);
             if let DuelProbe::Pad { assist } = probe {
-                players[0] = Some(self.duel.pad(assist));
+                players[0] = Some(self.duel.pad(assist, poses));
                 probes[0] = None;
             }
         }
@@ -486,10 +537,16 @@ impl Retained for LoadedMission {
         self.world.player_progress()
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
-        Some(self.movement.evidence().clone())
+        Some(super::live_movement::Evidence {
+            assist_checks: self.assist_checks[0],
+            ..self.movement.evidence().clone()
+        })
     }
     fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
-        Some(self.second.as_ref()?.evidence().clone())
+        Some(super::live_movement::Evidence {
+            assist_checks: self.assist_checks[1],
+            ..self.second.as_ref()?.evidence().clone()
+        })
     }
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         self.world.in_mission_update_completed()
@@ -593,7 +650,7 @@ pub(super) fn spawn(
             let scenes = presentation::World::prepare(&versus.map)?;
             Ok::<_, anyhow::Error>((versus, scenes))
         });
-        let (versus, render_world) = match versus {
+        let (versus, mut render_world) = match versus {
             Some(Ok((versus, scenes))) => (Some(versus), scenes),
             Some(Err(error)) => {
                 eprintln!(
@@ -604,6 +661,19 @@ pub(super) fn spawn(
             }
             None => (None, presentation::World::prepare(&context)?),
         };
+        // Only another player's view shows a player's character.
+        if local.players > 1 {
+            render_world.character = crate::character::Model::load(&mut assets)
+                .inspect_err(|error| {
+                    eprintln!("player character unavailable; drawing box figures: {error:#}");
+                })
+                .ok()
+                .map(Box::new);
+        }
+        render_world.arms = crate::character::Arms::load(&mut assets)
+            .inspect_err(|error| eprintln!("first-person arms unavailable: {error:#}"))
+            .ok()
+            .map(Box::new);
         let stage = stage(&context, versus.as_ref());
         let movement = super::live_movement::LiveMovement::build(stage)?;
         let second = (local.players > 1)
@@ -623,6 +693,7 @@ pub(super) fn spawn(
             frame_input: None,
             weapons: Default::default(),
             duel: Default::default(),
+            assist_checks: Default::default(),
             hud: Stage::new(hud),
         })
     })

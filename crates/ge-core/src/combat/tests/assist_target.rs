@@ -1,4 +1,4 @@
-use super::{Body, STAND_IN_BODY, assist_target};
+use super::{Body, NoTarget, STAND_IN_BODY, assist_target};
 
 const EYE: [f32; 3] = [0., 1.5, 0.];
 const AHEAD: [f32; 3] = [0., 0., 1.];
@@ -11,14 +11,14 @@ fn at(x: f32, z: f32) -> Body {
 }
 
 #[test]
-fn only_a_body_near_the_aim_line_counts() {
+fn only_a_body_on_the_aim_line_counts() {
     let find = |x| assist_target(EYE, AHEAD, [at(x, 10.)], |_| true);
-    // Four degrees is 0.7 to the side at 10.
-    assert_eq!(find(0.6), Some([0.6, 1.5, 10.]));
-    assert_eq!(find(0.8), None);
+    // The body is 0.35 wide to each side, and 0.028 more counts at 10.
+    assert_eq!(find(0.36), Ok([0.36, 1.4, 10.]));
+    assert_eq!(find(0.39), Err(NoTarget::Aside));
     assert_eq!(
         assist_target(EYE, AHEAD, [at(0., -10.)], |_| true),
-        None,
+        Err(NoTarget::Aside),
         "behind"
     );
 }
@@ -27,8 +27,8 @@ fn only_a_body_near_the_aim_line_counts() {
 fn aiming_at_any_height_of_the_body_counts() {
     let down = |angle: f32| [0., -angle.sin(), angle.cos()];
     let find = |angle| assist_target(EYE, down(angle), [at(0., 10.)], |_| true);
-    assert!(find(0.1).is_some(), "at the legs");
-    assert_eq!(find(0.3), None, "at the floor in front");
+    assert!(find(0.1).is_ok(), "at the legs");
+    assert_eq!(find(0.3), Err(NoTarget::Aside), "at the floor in front");
 }
 
 #[test]
@@ -38,5 +38,8 @@ fn the_nearest_visible_body_wins() {
     assert_eq!(near[2], 8.);
     let far = assist_target(EYE, AHEAD, bodies, |point| point[2] > 10.).unwrap();
     assert_eq!(far[2], 20.);
-    assert_eq!(assist_target(EYE, AHEAD, bodies, |_| false), None);
+    assert_eq!(
+        assist_target(EYE, AHEAD, bodies, |_| false),
+        Err(NoTarget::Hidden)
+    );
 }
