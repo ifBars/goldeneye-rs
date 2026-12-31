@@ -235,6 +235,7 @@ struct GameplayGpu {
 struct GameplayPresentation<'a> {
     snapshot: Option<&'a crate::game::Snapshot>,
     camera: Option<crate::game::presentation::CameraSnapshot>,
+    hud: &'a [Layer],
 }
 
 impl Native {
@@ -389,7 +390,7 @@ impl Native {
                 crate::game::presentation::CameraSource::DeveloperProbe => {
                     crate::game::view::developer_render_probe_layers(assets)
                 }
-                crate::game::presentation::CameraSource::Live => Vec::new(),
+                crate::game::presentation::CameraSource::Live => gameplay.hud.to_vec(),
             }
         } else if let Some(snapshot) = gameplay.snapshot {
             crate::game::view::layers(assets, snapshot)
@@ -676,6 +677,7 @@ impl App<'_> {
                 GameplayPresentation {
                     snapshot: self.game.snapshot(),
                     camera: gameplay_camera,
+                    hud: self.game.hud_layers(),
                 },
             )?;
         if self.playback.stage() == Stage::Title && self.title.complete() {

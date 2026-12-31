@@ -35,7 +35,8 @@ of the N64 game.
 > **Early prototype, not a playable game yet.** The current build runs the
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
 > where you can walk and look around with keyboard and mouse. There is no
-> combat, no visible weapon or characters, no HUD and no objectives.
+> combat and no visible weapon or characters. Objectives and on-screen hints are
+> connected but have not been tried in the real level yet.
 
 ## Status
 
@@ -57,7 +58,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
-| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested, not wired into the game |
+| Triggers, objectives and HUD | 🟨 **Partial**: triggers, scripts, objectives and hint text run in the mission; tested on synthetic levels only |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
@@ -139,6 +140,7 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Strafe left / right | A / D | Left stick |
 | Turn | Move the cursor toward the left or right edge | Right stick |
 | Look up / down | Move the cursor toward the top or bottom edge | Right stick |
+| Continue past a hint | E or left click | A or B |
 | Return to menu | Esc | Start |
 
 The mouse works like the Wii pointer, not PC mouse-look: distance from the

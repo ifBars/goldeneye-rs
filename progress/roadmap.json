@@ -143,7 +143,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "Hint, notice and sprite rules are tested but not drawn in the game."
+      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; reticle, ammo and health are missing."
     },
     {
       "id": "render.cinematics",
@@ -213,7 +213,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Tutorial triggers are constructed at load; the connected runtime, handlers and scripts are tested but unwired."
+      "basis": "Tutorial triggers are constructed at load; the runtime, handlers and scripts run in the live mission, tested on synthetic levels only."
     },
     {
       "id": "sim.animation",
@@ -373,7 +373,7 @@
       "state": "in_progress",
       "weight": 8,
       "progress": 10,
-      "basis": "Objective and script rules are tested but unwired."
+      "basis": "Objectives and scripts run in the live mission, tested on synthetic levels only."
     },
     {
       "id": "campaign.gadgets",

@@ -20,8 +20,12 @@ use ge_core::mission::session::{
 };
 
 use super::{
-    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, player::update::Progress,
-    presentation, profile::FreshCampaignProfile, world::OwnedWorld,
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame,
+    live_hud::{LiveHud, stage::Stage},
+    player::update::Progress,
+    presentation,
+    profile::FreshCampaignProfile,
+    world::OwnedWorld,
     world_hooks::loader::LateStatus,
 };
 use crate::mission::MissionContext;
@@ -68,6 +72,10 @@ pub(super) trait Retained {
     fn player_progress(&self) -> Option<Progress> {
         None
     }
+    /// The HUD the latest in-mission frame produced, once.
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        None
+    }
     /// A dispatched frame completed its in-mission update.
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         Ok(None)
@@ -85,6 +93,7 @@ struct LoadedMission {
         Option<[f32; 2]>,
         u8,
     )>,
+    hud: Stage,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -112,11 +121,20 @@ impl Retained for LoadedMission {
         self.world.camera_snapshot()
     }
     fn begin_frame(&mut self, request: frame::Request) {
+        self.hud.queue(request.hud_event);
         self.frame_input = Some((request.input, request.movement_probe, request.aim_mode));
     }
     fn world_tree_pass(&mut self, input: &FrameInput) -> Result<()> {
-        // No live HUD exists yet, so these requests are only counted.
-        self.world.trigger_pass(&input.step).map(drop)
+        if self.hud.holds_mission() {
+            return Ok(());
+        }
+        let requests = self.world.trigger_pass(&input.step)?;
+        let (sample, ..) = self
+            .frame_input
+            .context("mission frame input was not captured")?;
+        self.hud
+            .request(self.world.hud_player(), &sample, &requests);
+        Ok(())
     }
     fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {
         self.world.trigger_evidence()
@@ -125,19 +143,29 @@ impl Retained for LoadedMission {
         let (sample, probe, aim_mode) = self
             .frame_input
             .context("mission frame input was not captured")?;
-        // Source order: the component tick (v19c) precedes the commit, then
-        // physics, then the handler update poses the skeleton.
-        self.world.player_animation_stage(&input.step)?;
-        self.world.movement_pass(
-            &self.context,
-            &mut self.movement,
-            sample,
-            probe,
-            aim_mode,
-            Duration::from_secs_f32(input.step.seconds_step),
-        )?;
-        // Movement runs first so the pose and eye read the moved player item.
-        self.world.item_handler_passes()
+        // A blocking hint, one this frame's triggers showed included, holds
+        // the player and the last committed camera.
+        if !self.hud.holds_mission() {
+            // Source order: the component tick (v19c) precedes the commit, then
+            // physics, then the handler update poses the skeleton.
+            self.world.player_animation_stage(&input.step)?;
+            self.world.movement_pass(
+                &self.context,
+                &mut self.movement,
+                sample,
+                probe,
+                aim_mode,
+                Duration::from_secs_f32(input.step.seconds_step),
+            )?;
+            // Movement runs first so the pose and eye read the moved player item.
+            self.world.item_handler_passes()?;
+        }
+        self.hud
+            .advance(self.world.hud_player(), &sample, input.step.seconds_step);
+        Ok(())
+    }
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        self.hud.take_frame()
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -234,6 +262,9 @@ pub(super) fn spawn(
         )?;
         let render_world = presentation::World::prepare(&context)?;
         let movement = super::live_movement::LiveMovement::build(&context)?;
+        let hud = LiveHud::load(&mut assets)
+            .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
+            .ok();
         Ok(LoadedMission {
             _assets: assets,
             context,
@@ -241,6 +272,7 @@ pub(super) fn spawn(
             render_world: Some(render_world),
             movement,
             frame_input: None,
+            hud: Stage::new(hud),
         })
     })
 }
@@ -428,6 +460,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
     receipt.triggers = retained.trigger_evidence();
+    receipt.hud = retained.take_hud();
     Ok(())
 }
 

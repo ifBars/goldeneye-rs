@@ -76,6 +76,11 @@ pub struct PlayOptions {
         requires_all = ["frames", "mute", "hidden"]
     )]
     pub dev_gameplay_input: Vec<String>,
+    /// Developer-only HUD events, counted in completed mission frames:
+    /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
+    /// token). They bypass the mission's own triggers.
+    #[arg(long, value_name = "EVENT", requires_all = ["frames", "mute"])]
+    pub dev_hud: Vec<String>,
     /// Aim option value the pointer turn uses. The host default, 0, pitches
     /// with the pointer. The fresh profile stores 1 (`8022c160`, profile
     /// +0x15c), which levels the pitch unless aiming.
@@ -166,6 +171,12 @@ impl Assets {
             credits_texture,
             fonts.decode_texture(credits_texture, 0, 0)?,
         );
+        // The in-mission HUD draws with these atlases on the same device. Its
+        // absence must not stop the menus; the mission reports the HUD fault.
+        match crate::hud::font_images(&fonts) {
+            Ok(hud) => images.extend(hud),
+            Err(error) => eprintln!("mission HUD fonts unavailable: {error:#}"),
+        }
         images.insert(
             0,
             RgbaImage {
@@ -341,6 +352,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     );
     let movement_probe = (!options.dev_movement_stick.is_empty())
         .then(|| [options.dev_movement_stick[0], options.dev_movement_stick[1]]);
+    let hud_probe = crate::game::live_hud::probe::Script::parse(&options.dev_hud)?;
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let session = crate::menu::session::Session::open(options.settings_file, options.menu_inputs)?;
@@ -383,7 +395,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
                 &options.dev_gameplay_input,
             )?,
             menu: session,
-            game: crate::game::Controller::new(path, profile),
+            game: crate::game::Controller::new(path, profile).with_hud_probe(hud_probe),
         },
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {

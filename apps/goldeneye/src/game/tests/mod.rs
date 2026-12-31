@@ -468,6 +468,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
                 }),
                 ..live_triggers::Evidence::default()
             }),
+            hud: None,
         }))
         .unwrap();
     controller.poll().unwrap();

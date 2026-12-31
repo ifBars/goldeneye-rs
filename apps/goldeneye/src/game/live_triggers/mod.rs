@@ -64,10 +64,6 @@ pub(super) trait Resources {
 
 /// What one pass wants shown, in the order the triggers issued it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "no live HUD reads the tokens yet")
-)]
 pub(super) enum HudRequest {
     ShowHint(u32),
     HideHint(u32),

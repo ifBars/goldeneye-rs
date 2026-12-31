@@ -4,6 +4,7 @@
 mod actors;
 mod evidence;
 mod frame;
+pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
 mod live_triggers;
@@ -50,6 +51,8 @@ pub struct Controller {
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
     camera: Option<presentation::CameraSnapshot>,
+    hud: Vec<ge_render::frontend::Layer>,
+    hud_probe: live_hud::probe::Script,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -71,6 +74,8 @@ impl Controller {
             snapshot: None,
             render_world: None,
             camera: None,
+            hud: Vec::new(),
+            hud_probe: Default::default(),
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -79,6 +84,12 @@ impl Controller {
             failed: 0,
             retired_worker_failures: 0,
         }
+    }
+
+    /// Authored HUD events for bounded developer probes.
+    pub(crate) fn with_hud_probe(mut self, probe: live_hud::probe::Script) -> Self {
+        self.hud_probe = probe;
+        self
     }
 
     pub fn start(&mut self, request: NewGameRequest) -> Result<()> {
@@ -127,6 +138,7 @@ impl Controller {
         );
         self.render_world = None;
         self.camera = None;
+        self.hud.clear();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -215,12 +227,16 @@ impl Controller {
                         self.fail(FailureCategory::Worker);
                     }
                 }
-                Ok(loading::Event::Frame(receipt)) => {
+                Ok(loading::Event::Frame(mut receipt)) => {
                     if !self.frame.in_flight {
                         self.fail(FailureCategory::Worker);
                         continue;
                     }
                     self.frame.completed(&receipt);
+                    // Paced-out requests keep the previous frame's layers.
+                    if let Some(hud) = receipt.hud.take() {
+                        self.hud = hud.layers;
+                    }
                     if let Some(camera) = receipt.camera {
                         ensure!(
                             camera.source == presentation::CameraSource::Live,
@@ -283,6 +299,7 @@ impl Controller {
         }
         self.render_world = None;
         self.camera = None;
+        self.hud.clear();
         self.frame.cancelled();
     }
 
@@ -295,6 +312,7 @@ impl Controller {
         self.world_hooks.invalidate();
         self.render_world = None;
         self.camera = None;
+        self.hud.clear();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -334,13 +352,18 @@ impl Controller {
         let Some(worker) = self.current.as_ref() else {
             return Ok(false);
         };
+        let hud_event = self.hud_probe.due(self.frame.ran);
         match worker.frames.try_send(frame::Request {
             requested_at,
             input,
             movement_probe,
             aim_mode,
+            hud_event,
         }) {
             Ok(()) => {
+                if hud_event.is_some() {
+                    self.hud_probe.sent();
+                }
                 self.frame.requested();
                 Ok(true)
             }
@@ -357,6 +380,11 @@ impl Controller {
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.camera
+    }
+
+    /// The live mission HUD on the 640x480 reference canvas.
+    pub(crate) fn hud_layers(&self) -> &[ge_render::frontend::Layer] {
+        &self.hud
     }
 
     pub fn evidence(&self) -> Evidence {

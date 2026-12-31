@@ -26,6 +26,15 @@ pub(super) struct Request {
     pub movement_probe: Option<[f32; 2]>,
     /// The aim option value the pointer turn settings use.
     pub aim_mode: u8,
+    /// A bounded developer probe's HUD event.
+    pub hud_event: Option<super::live_hud::probe::Event>,
+}
+
+/// The HUD one in-mission frame produced.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct HudFrame {
+    pub layers: Vec<ge_render::frontend::Layer>,
+    pub evidence: super::live_hud::Evidence,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +48,8 @@ pub(super) struct Receipt {
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
     pub triggers: Option<super::live_triggers::Evidence>,
+    /// Present when this request ran an in-mission frame with a loaded HUD.
+    pub hud: Option<HudFrame>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -106,6 +117,7 @@ impl<C> WorkerLoop<C> {
             movement: None,
             player: None,
             triggers: None,
+            hud: None,
         }
     }
 }
@@ -131,6 +143,8 @@ pub struct Evidence {
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub triggers: Option<super::live_triggers::Evidence>,
+    /// The text HUD, once a frame advanced it.
+    pub hud: Option<super::live_hud::Evidence>,
     pub scope: &'static str,
 }
 
@@ -155,6 +169,9 @@ impl Evidence {
         }
         if receipt.movement.is_some() {
             self.movement = receipt.movement.clone();
+        }
+        if let Some(hud) = &receipt.hud {
+            self.hud = Some(hud.evidence.clone());
         }
         if receipt.player.is_some() {
             self.player = receipt.player;
