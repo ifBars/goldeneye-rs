@@ -31,6 +31,8 @@ receipts stale; the displayed prior result is useful history, not a current pass
 Local evidence and original game data stay under ignored `local/` or as ignored
 user-owned images. CI runs synthetic checks without uploading those files.
 
+For an opt-in synthetic workload, see [native profiling](profiling.md).
+
 For dashboard development only, install Bun and Node 24. First run
 `cargo xtask report` from the repository root, then run from
 `tools/dashboard`:

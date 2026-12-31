@@ -48,3 +48,8 @@ opt-level = 1
 [profile.release]
 lto = "thin"
 strip = true
+
+[profile.profiling]
+inherits = "release"
+debug = 2
+strip = false
