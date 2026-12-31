@@ -14,7 +14,7 @@ use crate::mission::world::InstanceId;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Call {
-    Sound {
+    Flag {
         trigger: u64,
         resource: u32,
         index: i32,
@@ -99,7 +99,7 @@ impl Environment for FakeHost {
 
 impl Effects for FakeHost {
     fn store_flag(&mut self, trigger: TriggerId, resource: u32, index: i32) -> Applied {
-        self.calls.push(Call::Sound {
+        self.calls.push(Call::Flag {
             trigger: trigger.get(),
             resource,
             index,

@@ -122,6 +122,10 @@ impl Descriptor {
     pub fn is_aux_ac(self) -> bool {
         self.class == 0x1e00_0007 && self.subtype == 0x1f00_00ac
     }
+    /// An object that can be destroyed.
+    pub fn is_object96(self) -> bool {
+        self.class == 0x1e00_0001 && self.subtype == 0x1f00_0096
+    }
     /// An area switch.
     pub fn is_switch9a(self) -> bool {
         self.class == 0x1e00_0004 && self.subtype == 0x1f00_009a
@@ -180,6 +184,8 @@ impl Descriptor {
             Some(TriggerKind::Switch9a)
         } else if self.is_doorway99() {
             Some(TriggerKind::Doorway99)
+        } else if self.is_object96() {
+            Some(TriggerKind::Object96)
         } else {
             None
         }
@@ -212,6 +218,8 @@ pub enum TriggerKind {
     AuxAc,
     Switch9a,
     Doorway99,
+    /// Shares Generic's construction, flag and exit.
+    Object96,
 }
 
 impl TriggerKind {
@@ -238,7 +246,8 @@ impl TriggerKind {
             | Self::Radius88
             | Self::AuxAc
             | Self::Switch9a
-            | Self::Doorway99 => FactoryStatus::Status1,
+            | Self::Doorway99
+            | Self::Object96 => FactoryStatus::Status1,
         }
     }
 }

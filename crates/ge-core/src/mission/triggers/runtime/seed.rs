@@ -84,7 +84,7 @@ impl NodeSeed {
         }
         let common = trigger.common();
         let (radius_squared_bits, kind_seed, mode, numeric) = match trigger.kind() {
-            TriggerKind::Generic => {
+            TriggerKind::Generic | TriggerKind::Object96 => {
                 let state = trigger
                     .generic()
                     .ok_or_else(|| anyhow::anyhow!("generic trigger lacks derived state"))?;
@@ -254,6 +254,7 @@ fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
             )
         }
         TriggerKind::Generic
+        | TriggerKind::Object96
         | TriggerKind::StartPoint
         | TriggerKind::CommonBe
         | TriggerKind::Active91

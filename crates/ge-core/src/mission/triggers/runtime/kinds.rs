@@ -37,11 +37,20 @@ impl Kinds {
         Self::default()
     }
 
-    /// Handlers reconstructed by the trigger core: Generic and CommonBe.
+    /// Handlers reconstructed by the trigger core: Generic, Object96 and CommonBe.
     pub fn reconstructed() -> Self {
         let mut kinds = Self::empty();
         kinds
-            .register(TriggerKind::Generic, Box::new(super::GenericRuntime))
+            .register(
+                TriggerKind::Generic,
+                Box::new(super::GenericRuntime::default()),
+            )
+            .expect("fresh registry");
+        kinds
+            .register(
+                TriggerKind::Object96,
+                Box::new(super::GenericRuntime { object: true }),
+            )
             .expect("fresh registry");
         kinds
             .register(TriggerKind::CommonBe, Box::new(super::CommonBeRuntime))

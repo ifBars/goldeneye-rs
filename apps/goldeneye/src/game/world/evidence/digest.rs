@@ -29,6 +29,7 @@ impl Fingerprint {
             TriggerKind::Shape71 => 17,
             TriggerKind::Radius88 => 18,
             TriggerKind::AuxAc => 19,
+            TriggerKind::Object96 => 22,
             TriggerKind::Switch9a => 20,
             TriggerKind::Doorway99 => 21,
         });

@@ -54,7 +54,7 @@ pub enum Coverage {
 pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
     use Coverage::*;
     match kind {
-        TriggerKind::Generic | TriggerKind::CommonBe => [SharedRuntime; 3],
+        TriggerKind::Generic | TriggerKind::Object96 | TriggerKind::CommonBe => [SharedRuntime; 3],
         TriggerKind::A3 | TriggerKind::Radius06 | TriggerKind::Radius74 | TriggerKind::Radius88 => {
             [Here, Here, DefaultReceive]
         }

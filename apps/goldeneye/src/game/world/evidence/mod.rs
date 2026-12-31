@@ -393,7 +393,8 @@ impl Audit {
                 "world audit factory status differs from kind"
             );
             ensure!(
-                trigger.generic().is_some() == (trigger.kind() == TriggerKind::Generic),
+                trigger.generic().is_some()
+                    == matches!(trigger.kind(), TriggerKind::Generic | TriggerKind::Object96),
                 "world audit derived generic state differs from kind"
             );
             ensure!(
@@ -540,7 +541,7 @@ impl Audit {
                 TriggerKind::Radius88 => radius88_triggers += 1,
                 TriggerKind::AuxAc => auxac_triggers += 1,
                 // Not in the Tutorial, whose tables this evidence describes.
-                TriggerKind::Switch9a | TriggerKind::Doorway99 => {}
+                TriggerKind::Switch9a | TriggerKind::Doorway99 | TriggerKind::Object96 => {}
             }
             active_triggers += usize::from(trigger.runtime_flags_raw() & 1 != 0);
             self.hash.trigger_state(trigger);

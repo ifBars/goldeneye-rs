@@ -87,7 +87,7 @@ impl Trigger {
                     }
                 }
             }
-            TriggerKind::Generic => {
+            TriggerKind::Generic | TriggerKind::Object96 => {
                 let state = super::generic::State::from_serialized(
                     self.common.numeric[0],
                     self.common.numeric[1],
