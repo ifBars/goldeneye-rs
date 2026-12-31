@@ -150,7 +150,7 @@ fn native_texture_depth_alpha_and_unaligned_readback() {
     for (index, batch) in scene.geometry.batches.iter_mut().enumerate() {
         batch.first_index = 0;
         batch.model = ge_assets::transform::placement(
-            [if index == 0 { -0.8 } else { 0.8 }, 0., 0.],
+            [if index == 0 { 0.8 } else { -0.8 }, 0., 0.],
             [0.; 3],
             [0.5; 3],
         )

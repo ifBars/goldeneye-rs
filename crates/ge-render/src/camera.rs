@@ -53,8 +53,10 @@ impl Camera {
             "invalid camera depth range"
         );
         let z = normalize(sub(self.eye, self.target))?;
-        let x = normalize(cross([0.0, 1.0, 0.0], z))?;
-        let y = cross(z, x);
+        // The game's world is left-handed: with Y up, looking along +Z puts +X
+        // on the right.
+        let x = normalize(cross(z, [0.0, 1.0, 0.0]))?;
+        let y = cross(x, z);
         let view = [
             x[0],
             y[0],
@@ -131,7 +133,7 @@ impl OrbitCamera {
         );
         let offset = sub(self.camera.eye, self.camera.target);
         let distance = length(offset);
-        let yaw = offset[0].atan2(offset[2]) + radians[0];
+        let yaw = offset[0].atan2(offset[2]) - radians[0];
         let pitch = ((offset[1] / distance).asin() + radians[1]).clamp(-1.55, 1.55);
         let direction = [
             yaw.sin() * pitch.cos(),
@@ -153,8 +155,8 @@ impl OrbitCamera {
         );
         let offset = sub(self.camera.eye, self.camera.target);
         let z = normalize(offset)?;
-        let right = normalize(cross([0., 1., 0.], z))?;
-        let up = cross(z, right);
+        let right = normalize(cross(z, [0., 1., 0.]))?;
+        let up = cross(right, z);
         let units =
             2. * length(offset) * (self.camera.vertical_fov_degrees.to_radians() * 0.5).tan()
                 / viewport_height;
