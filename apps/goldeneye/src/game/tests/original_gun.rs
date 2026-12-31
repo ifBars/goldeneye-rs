@@ -19,6 +19,7 @@ fn row() -> CombatRow {
         modes_raw: [0x4b10_0003, u32::MAX, u32::MAX, u32::MAX],
         single_player: damage(70.),
         multiplayer: damage(40.),
+        multiplayer_aimed_view: 28.,
         reserve_key: 0,
         magazine_key: 0,
     }
@@ -30,6 +31,7 @@ fn a_row_becomes_a_weapon_with_its_multiplayer_numbers() {
     assert_eq!((spec.magazine, spec.reserve), (8, 24));
     assert_eq!((spec.shot_interval, spec.range), (0.25, 100.));
     assert_eq!(spec.mode, FireMode::Burst(3));
+    assert_eq!(spec.aimed_view, 28.);
     assert!((spec.damage.at(0.) - 0.4).abs() < 1e-6);
     assert!((spec.damage.at(30.) - 0.1).abs() < 1e-6);
     assert!(ge_core::combat::Weapon::new(spec).is_ok());

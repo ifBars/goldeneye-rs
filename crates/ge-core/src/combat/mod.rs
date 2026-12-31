@@ -5,10 +5,12 @@
 //! the original's rules; see `docs/combat.md` for what is authored.
 mod arsenal;
 mod shot;
+mod sights;
 mod weapon;
 
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
+pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{
     Ammo, Controls, Falloff, FireMode, STAND_IN_PISTOL, StepEvents, Weapon, WeaponSpec,
 };
@@ -16,5 +18,8 @@ pub use weapon::{
 #[cfg(test)]
 #[path = "tests/arsenal.rs"]
 mod arsenal_tests;
+#[cfg(test)]
+#[path = "tests/sights.rs"]
+mod sights_tests;
 #[cfg(test)]
 mod tests;

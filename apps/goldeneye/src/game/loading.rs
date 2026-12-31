@@ -193,7 +193,9 @@ impl LoadedMission {
                 aim: view.aim,
                 aspect,
             });
-            shots.extend(weapon.step(slot, held.filter(|_| acts), sight, dt)?);
+            let held = held.filter(|_| acts);
+            shots.extend(weapon.step(slot, held, sight, dt)?);
+            weapon.aim(held, !movement.falling(), dt);
         }
         let map = stage(&self.context, self.versus.as_ref());
         let mut hits = Vec::new();
@@ -337,6 +339,8 @@ impl Retained for LoadedMission {
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
             view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();
+            let zoom = weapon.raised().zoom;
+            view.camera = view.camera.map(|camera| camera.zoomed(zoom));
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {
@@ -372,7 +376,12 @@ impl Retained for LoadedMission {
             let poses = std::array::from_fn(|slot| self.player_pose(slot));
             probes = super::duel::Duel::sticks(poses).map(Some);
         }
-        let players = request.players;
+        let mut players = request.players;
+        for (player, weapon) in players.iter_mut().zip(&self.weapons) {
+            if let Some(player) = player {
+                player.aim.sights = weapon.raised();
+            }
+        }
         let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world

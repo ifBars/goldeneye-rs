@@ -58,6 +58,8 @@ pub struct WeaponSpec {
     pub reload_time: f32,
     pub range: f32,
     pub mode: FireMode,
+    /// View angle while aiming, top to bottom, in degrees.
+    pub aimed_view: f32,
 }
 
 /// Seconds of summed frame times that may be missing when a wait ends.
@@ -72,6 +74,7 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     reload_time: 1.5,
     range: 200.,
     mode: FireMode::Semi,
+    aimed_view: 35.,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -130,6 +133,10 @@ impl Weapon {
             .iter()
             .all(|value| value.is_finite() && *value >= 0.),
             "weapon numbers must be finite and not negative"
+        );
+        ensure!(
+            spec.aimed_view > 0. && spec.aimed_view < 180.,
+            "weapon aimed view is not an angle"
         );
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
         ensure!(

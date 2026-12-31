@@ -49,7 +49,9 @@ fn a_switch_cancels_a_reload() {
         reload_pressed: true,
         ..Controls::default()
     };
+    assert!(guns.ready());
     assert!(guns.step(reload, DT).reload_started);
+    assert!(!guns.ready());
     guns.switch_next();
     guns.switch_next();
     for _ in 0..600 {

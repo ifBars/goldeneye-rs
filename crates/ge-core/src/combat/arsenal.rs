@@ -95,6 +95,11 @@ impl Arsenal {
         self.guns.get(self.held)
     }
 
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
+    }
+
     pub fn switching(&self) -> bool {
         self.switching > 0.
     }

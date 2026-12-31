@@ -22,6 +22,10 @@ the heights that divide the body are authored.
   in hand. These rules follow the original; the half second a switch takes and
   the switch button (the 1 key, a pad's top face button) are authored. Nothing
   places or drops guns in the world yet.
+- `Sights` raises the gun while aim is held: 0.24 seconds in and 0.2 out, as in
+  the original. The view narrows from 49 degrees to the gun's own angle, which
+  comes from its row. The easing between them is authored. Reloading, switching
+  and falling lower the gun.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
@@ -42,7 +46,10 @@ steps it after that player's camera is committed:
    filter. Characters, moving objects and glass are not tested. If the query
    fails, the shot passes through walls; the frame evidence counts such failures
    and the first one is printed.
-4. An orange dot marks each impact for 0.6 seconds, visible through walls.
+4. Aim is the right mouse button or the left trigger. `LiveWeapon::raised` hands
+   the zoom to the player's camera and to the next frame's movement, which walks
+   at the aiming speed. See [aiming](aiming.md) for how it slows turning.
+5. An orange dot marks each impact for 0.6 seconds, visible through walls.
 
 A match must resolve every player's shot against the same bodies before it
 applies damage, so frame order cannot decide a duel.
@@ -65,7 +72,7 @@ once.
 
 ## Not done
 
-- Reload times, spread, recoil, bullet flight, damage zones and sounds.
+- Reload times, spread and its change while aiming, recoil, bullet flight, damage zones and sounds.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
 - Pickups in the world, dropped guns and grenades.

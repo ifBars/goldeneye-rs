@@ -25,6 +25,7 @@ fn spec() -> WeaponSpec {
         reload_time: 0.5,
         range: 50.,
         mode: FireMode::Semi,
+        aimed_view: 30.,
     }
 }
 
@@ -154,6 +155,10 @@ fn unusable_numbers_are_rejected() {
         },
         WeaponSpec {
             mode: FireMode::Burst(0),
+            ..spec()
+        },
+        WeaponSpec {
+            aimed_view: 0.,
             ..spec()
         },
         WeaponSpec {

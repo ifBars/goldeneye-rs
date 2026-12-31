@@ -42,13 +42,18 @@ impl Default for LiveFall {
 impl LiveFall {
     /// Movement for this frame while the player is falling and cannot steer.
     pub fn displacement(&self, dt: f32) -> Option<Vec4> {
-        (self.state.fall_distance > ON_FOOT_DROP).then(|| self.state.air_velocity.map(|v| v * dt))
+        self.falling()
+            .then(|| self.state.air_velocity.map(|v| v * dt))
+    }
+
+    pub fn falling(&self) -> bool {
+        self.state.fall_distance > ON_FOOT_DROP
     }
 
     /// Reads the contacts of the frame's movement. `velocity` is the player's
     /// world velocity, kept once a fall starts.
     pub fn observe(&mut self, body: &PathBody, velocity: Vec4, dt: f32) {
-        if self.state.fall_distance <= ON_FOOT_DROP {
+        if !self.falling() {
             self.state.air_velocity = [velocity[0], 0., velocity[2], 0.];
         }
         self.state.dt = dt;

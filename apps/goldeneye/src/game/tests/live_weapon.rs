@@ -163,3 +163,33 @@ fn every_layout_switches_guns_once_per_press() {
         assert_eq!(magazine(button), 5);
     }
 }
+
+#[test]
+fn every_layout_aims_while_the_button_is_held_and_the_gun_is_ready() {
+    for (device, button, reload) in [
+        (ControlDevice::Remote, Buttons::Z, Buttons::MINUS),
+        (ControlDevice::Classic, Buttons::ZL, Buttons::TWO_Y),
+        (ControlDevice::GameCube, Buttons::L, Buttons::B),
+    ] {
+        let mut weapon = armed();
+        let mut frames = |buttons, steady, count: usize| {
+            for _ in 0..count {
+                let held = Some((device, buttons));
+                weapon.step(0, held, centred(), DT).unwrap();
+                weapon.aim(held, steady, DT);
+            }
+            weapon.raised()
+        };
+        assert_eq!(frames(Buttons::NONE, true, 1), Raised::default());
+        let aimed = frames(button, true, 30);
+        assert!(aimed.aiming && aimed.zoom < 0.8, "{device:?} {aimed:?}");
+        assert_eq!(frames(button, false, 30), Raised::default(), "falling");
+        assert!(frames(button, true, 1).aiming);
+        assert!(!frames(Buttons::NONE, true, 1).aiming);
+        // A shot makes room for a reload, which lowers the gun.
+        let fire = super::buttons(device).0;
+        frames(fire, true, 1);
+        frames(Buttons::NONE, true, 30);
+        assert!(!frames(button | reload, true, 1).aiming, "{device:?}");
+    }
+}

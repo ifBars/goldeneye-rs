@@ -97,9 +97,10 @@ impl MovementFacts {
     }
 
     /// `8010c290(..., 1)` for the reached single-player branch.
-    pub fn speed_factor(&self) -> f32 {
+    /// `raised`: the host aims down the sights, which `aiming` does not show.
+    pub fn speed_factor(&self, raised: bool) -> f32 {
         use super::live_movement::{AIM_SPEED, CROUCH_AIM_SPEED, CROUCH_SPEED, STAND_SPEED};
-        let base = match (self.crouched, self.aiming) {
+        let base = match (self.crouched, self.aiming || raised) {
             (false, false) => STAND_SPEED,
             (false, true) => AIM_SPEED,
             (true, false) => CROUCH_SPEED,

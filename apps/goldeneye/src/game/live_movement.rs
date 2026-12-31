@@ -342,6 +342,11 @@ impl LiveMovement {
         self.held
     }
 
+    /// The player left the ground in a fall and cannot aim.
+    pub fn falling(&self) -> bool {
+        self.fall.falling()
+    }
+
     /// Damage from falls since the last call, as a fraction of full health.
     pub fn take_fall_damage(&mut self) -> Option<f32> {
         self.fall.take_damage()
@@ -369,7 +374,11 @@ impl LiveMovement {
             "aim option {} is not reconstructed",
             aim.mode
         );
-        let mut motion = self.host_aim.take_motion(aim.motion);
+        let zoom = aim.sights.zoom;
+        let mut motion = self
+            .host_aim
+            .take_motion(aim.motion)
+            .map(|angle| angle * zoom);
         if self.frozen {
             motion = [0.; 2];
         }
@@ -445,10 +454,10 @@ impl LiveMovement {
         let intake = movement_intake(command.raw_move, command.movement)?;
 
         // 8010c880: velocity, then the turn and pitch rates.
-        let rates = turn_rate(settings, facts.look_lock, aim_mode);
+        let rates = turn_rate(settings, facts.look_lock, aim_mode).map(|rate| rate * zoom);
         let mut ctx = locomotion::Context {
             dt,
-            speed_factor: facts.speed_factor(),
+            speed_factor: facts.speed_factor(aim.sights.aiming),
             yaw_velocity: 0.,
             turn_rate: rates[0],
             unclamped_move: false,

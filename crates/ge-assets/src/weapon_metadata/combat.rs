@@ -40,6 +40,8 @@ pub struct CombatRow {
     pub single_player: Damage,
     /// `+0xc4..=+0xd0`.
     pub multiplayer: Damage,
+    /// `+0x10c`: view angle while aiming in multiplayer, in degrees.
+    pub multiplayer_aimed_view: f32,
     /// `+0x188` and `+0x18c`: the ammunition items' inventory keys.
     pub reserve_key: u32,
     pub magazine_key: u32,
@@ -97,7 +99,7 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         .group(0, 0x44, budget)?
         .context("weapon combat primary group absent")?;
     let words = primary.words::<17>(index)?;
-    let damage = |group: usize| -> Result<Damage> {
+    let normal = |group: usize| -> Result<[u32; NORMAL_BYTES / 4]> {
         let rows = sheet
             .group(group, NORMAL_BYTES, budget)?
             .with_context(|| format!("weapon combat group {group} absent"))?;
@@ -110,15 +112,19 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
             row[0] == inventory.primary_key,
             "weapon combat group {group} row belongs to another weapon"
         );
+        Ok(row)
+    };
+    let damage = |row: &[u32]| {
         let [near, near_distance, far_distance, far] =
             [1, 2, 3, 4].map(|at| f32::from_bits(row[at]));
-        Ok(Damage {
+        Damage {
             near,
             near_distance,
             far_distance,
             far,
-        })
+        }
     };
+    let multiplayer = normal(2)?;
     let row = CombatRow {
         inventory_key: inventory.inventory_key,
         magazine: primary.row(index)?[0x0d],
@@ -127,8 +133,10 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         projectile_speed: f32::from_bits(words[0x14 / 4]),
         projectile_life: f32::from_bits(words[0x40 / 4]),
         modes_raw: std::array::from_fn(|at| words[0x28 / 4 + at]),
-        single_player: damage(1)?,
-        multiplayer: damage(2)?,
+        single_player: damage(&normal(1)?),
+        multiplayer: damage(&multiplayer),
+        // Runtime `+0xc4` is the first word after the group's key.
+        multiplayer_aimed_view: f32::from_bits(multiplayer[1 + (0x10c - 0xc4) / 4]),
         reserve_key: inventory.ammunition_raw[0],
         magazine_key: inventory.ammunition_raw[1],
     };
@@ -137,7 +145,8 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         [
             row.rounds_per_second,
             row.projectile_speed,
-            row.projectile_life
+            row.projectile_life,
+            row.multiplayer_aimed_view
         ]
         .into_iter()
         .chain(sets.into_iter().flat_map(|set| [

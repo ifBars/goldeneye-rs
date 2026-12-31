@@ -109,6 +109,7 @@ fn spec(row: &CombatRow) -> Result<WeaponSpec> {
         reload_time: RELOAD_SECONDS,
         range: row.projectile_speed * row.projectile_life,
         mode,
+        aimed_view: row.multiplayer_aimed_view,
     })
 }
 

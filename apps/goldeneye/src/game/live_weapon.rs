@@ -5,13 +5,13 @@
 use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
-    combat::{Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, StepEvents, resolve_shot},
+    combat::{Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, StepEvents, resolve_shot},
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
 
 use super::presentation::{AimPoint, CameraSnapshot};
-use crate::{mission::MissionContext, world_line::LineSnapshot};
+use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -29,6 +29,8 @@ pub(crate) struct Evidence {
     pub level_query_failures: u64,
     pub reloads: u64,
     pub ammo: Option<Ammo>,
+    /// Frames spent aiming down the sights.
+    pub aimed_frames: u64,
 }
 
 /// World points of recent shots and the seconds each has left.
@@ -66,6 +68,7 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct LiveWeapon {
     guns: Arsenal,
+    sights: Sights,
     /// The device and its buttons down in the last frame that ran. `None` after
     /// a pause: whatever is down then was pressed for something else.
     previous: Option<(ControlDevice, Buttons)>,
@@ -85,6 +88,25 @@ impl LiveWeapon {
     #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
+    }
+
+    /// Raises or lowers the gun, after [`Self::step`]. `steady` is false for a
+    /// player who cannot aim now.
+    pub fn aim(&mut self, held: Option<(ControlDevice, Buttons)>, steady: bool, dt: f32) {
+        let pressed = held.is_some_and(|(device, held)| held.contains(aim_button(device)));
+        let gun = self
+            .guns
+            .held()
+            .filter(|_| pressed && steady && self.guns.ready());
+        self.sights.step(gun.map(|gun| gun.spec().aimed_view), dt);
+        self.evidence.aimed_frames += u64::from(self.sights.aiming());
+    }
+
+    pub fn raised(&self) -> Raised {
+        Raised {
+            aiming: self.sights.aiming(),
+            zoom: self.sights.zoom(),
+        }
     }
 
     pub fn armed(&self) -> bool {
@@ -220,6 +242,16 @@ const fn buttons(device: ControlDevice) -> (Buttons, Buttons) {
         ControlDevice::Remote => (Buttons::B, Buttons::MINUS),
         ControlDevice::Classic => (Buttons::ZR, Buttons::TWO_Y),
         ControlDevice::GameCube => (Buttons::R, Buttons::B),
+    }
+}
+
+/// Aim, from the same presets. The right mouse button is the Remote's Z and a
+/// generic pad's left trigger the Classic's ZL.
+const fn aim_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote => Buttons::Z,
+        ControlDevice::Classic => Buttons::ZL,
+        ControlDevice::GameCube => Buttons::L,
     }
 }
 
