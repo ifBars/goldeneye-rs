@@ -60,29 +60,11 @@ The server root contains public summaries rather than the image, private evidenc
 or coverage source listings. This serves the dashboard only; it does not run the
 game. The computer and phone must be able to reach one another on the local network.
 
-New Game currently stops at **Preparing player**, within animation preload.
-The pose and outer component helpers return, and the initializer builds the
-shared transform caches for the actual first- and third-person skeletons. Their
-matrix payloads remain unwritten. Preload now performs its narrow cache writes
-and creates a distinct temporary animator and skeleton. The same wrapper's
-checked fresh-base publication proves its first script body is NULL; its factory
-and zero-time callback return. Its nonempty evaluation visits the real node,
-releases the shared scratch scope and returns from the bind without sampling a
-pose. The caller then writes its parameter, captures the unknown process scalar
-and stores a deferred phase expression. Its separate second evaluation returns
-through the same MAX guard and releases its scope. Preload now copies current
-bone locals, destroys those temporaries and commits their entries before
-continuing. Two resident scripts sample real frames and commit to their own
-temporary skeletons. The native checkpoint completes all 168 calls and 34
-temporary entries, clears the shared flag and returns. The initializer suffix
-then runs through its typed game-slot binding, state-cache reset and default
-stores, geo-file releases and random selections, and returns. The constructor
-then applies the StartPoint pose, zone and name, and publishes the player to
-the local user. It waits at the post-publication virtual. Live leases remain subject to cancellation and shutdown cleanup. See
-[animation preload](animation-preload.md). Earlier action and helper receipts stay
-immutable as later operations change the live owners. See
-[player pose setup](player-pose-setup.md) for the current source order and limits.
-Keep player and camera readiness false until their real completion paths return.
+For the current New Game summary see [README status](../README.md#status).
+The [animation preload](animation-preload.md) and [player pose setup](player-pose-setup.md)
+notes describe individual stages. Their stopping points are historical and
+do not establish the current end of the native path. See the
+[contributor index](contributors.md) for ownership and evidence rules.
 
 VS Code's **Run Task** menu exposes these routine commands; Rust Analyzer and
 TOML extension recommendations are included. Generated/private directories are
