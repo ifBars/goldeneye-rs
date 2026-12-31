@@ -110,3 +110,23 @@ fn a_view_can_show_every_gun_the_ground_holds() {
     assert_eq!(pickups.evidence().lying, MAX_SHOWN);
     assert!(pickups.shown(&[]).iter().all(Option::is_some));
 }
+
+#[test]
+fn a_button_or_door_has_use_before_a_gun() {
+    let mut pickups = Pickups::default();
+    pickups.died(1, &mut carrying(7), HERE.position);
+    let mut own = carrying(8);
+    let press = Some((ControlDevice::Remote, Buttons::A));
+    pickups.step(0, &mut own, Some(HERE), rest(ControlDevice::Remote), DT);
+    pickups.placed(0, Taken::Nothing, Some(Offer::Open));
+    pickups.step(0, &mut own, Some(HERE), press, DT);
+    assert_eq!(key(&mut own), 8);
+    assert_eq!(pickups.note(0), Some(Note::Offer("E", Offer::Open)));
+    assert!(pickups.hands(0, &mut own).use_pressed, "the door gets it");
+
+    pickups.placed(0, Taken::Nothing, None);
+    pickups.step(0, &mut own, Some(HERE), rest(ControlDevice::Remote), DT);
+    assert_eq!(pickups.note(0), Some(Note::Swap("E")));
+    pickups.step(0, &mut own, Some(HERE), press, DT);
+    assert_eq!(key(&mut own), 7);
+}

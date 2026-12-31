@@ -37,6 +37,10 @@ pub(super) struct Request {
     pub duel_collect: bool,
     /// A bounded developer probe's HUD event.
     pub hud_event: Option<super::live_hud::probe::Event>,
+    /// Developer probe: the first player goes to this trigger row.
+    pub visit: Option<u16>,
+    /// Developer probe: the first player shoots the range's targets.
+    pub aim_targets: bool,
 }
 
 /// The HUD one in-mission frame produced.

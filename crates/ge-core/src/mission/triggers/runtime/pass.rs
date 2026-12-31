@@ -234,9 +234,9 @@ impl Runtime {
         })
     }
 
-    /// An event of the character a trigger spawned, for its script. A trigger
-    /// without a running script ignores it.
-    pub fn character_event(
+    /// An event from the host for a trigger's script: a press of Use, or one of
+    /// the character it spawned. A trigger without a running script ignores it.
+    pub fn script_event(
         &mut self,
         host: &mut dyn Host,
         owner: TriggerId,

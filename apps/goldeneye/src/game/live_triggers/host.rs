@@ -13,7 +13,7 @@ use ge_core::mission::{
         AnimatorId, AnimatorRequest, TriggerId,
         runtime::{
             AnimatorStart, Applied, AttachedOp, AttachedOutcome, Effects, Environment, HintOutcome,
-            ItemHandle, Message, Services, Work, creation_gate, distance_squared,
+            ItemHandle, Message, Services, Work, code, creation_gate, distance_squared,
         },
     },
 };
@@ -195,6 +195,20 @@ impl Effects for Host<'_, '_> {
         item: Option<ItemHandle>,
         op: AttachedOp,
     ) -> AttachedOutcome {
+        // The exit doors belong to a sequence and hear its messages.
+        if let AttachedOp::Message(message) = op
+            && self.level.doors.contains_key(&trigger)
+        {
+            match message.code() {
+                code::FLAG_10 => {
+                    self.state.doors.open.insert(trigger);
+                }
+                code::FLAG_11 => {
+                    self.state.doors.open.remove(&trigger);
+                }
+                _ => {}
+            }
+        }
         match op {
             AttachedOp::Spawn { .. } => {
                 if let Some(item) = self.start_sequence(trigger) {
@@ -268,6 +282,18 @@ impl Services for Host<'_, '_> {
                 if !self.state.lying.contains(&trigger) {
                     self.state.lying.push(trigger);
                 }
+            }
+            // Doors stand from the start.
+            Work::Kind(KindEffect::RangeSpawn) if self.level.doors.contains_key(&trigger) => {}
+            Work::Kind(KindEffect::RangeRefresh) => self.state.doors.ranges.push(trigger),
+            Work::Kind(KindEffect::DoorOpen) => {
+                self.state.doors.open.insert(trigger);
+            }
+            Work::Kind(KindEffect::DoorClose) => {
+                self.state.doors.open.remove(&trigger);
+            }
+            Work::Kind(KindEffect::DoorHold) => {
+                self.state.doors.held.insert(trigger);
             }
             Work::Kind(KindEffect::PickupUnregister) => {
                 self.state.lying.retain(|lying| *lying != trigger);

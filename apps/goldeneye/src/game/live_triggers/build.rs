@@ -16,7 +16,7 @@ use ge_core::mission::{
     },
 };
 
-use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume};
+use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, door};
 use crate::{
     game::{original_gun::Rack, world::factory},
     mission::{MissionContext, world::TriggerMap},
@@ -62,6 +62,7 @@ pub(in crate::game) fn build(
         start_points: HashMap::new(),
         sequences: HashMap::new(),
         guns: HashMap::new(),
+        doors: HashMap::new(),
         default_guns: Vec::new(),
     };
     place_guns(assets, &seeds, &mut level);
@@ -81,6 +82,11 @@ pub(in crate::game) fn build(
                 shape: (seed.property_mask & property::SHAPE != 0).then(|| shape(map, trigger)),
             },
         );
+        if door::is_door(request.level, seed.kind, seed.word78) {
+            let volume = &level.volumes[&seed.id];
+            let closed = door::closed(volume.position, volume.yaw);
+            level.doors.insert(seed.id, closed);
+        }
         if seed.property_mask & property::ANIMATOR != 0 && seed.animator_index_raw >= 0 {
             let reference = map.data.descriptor.canonical_reference;
             match factory::map_program(map.source, reference, seed.animator_index_raw) {

@@ -20,7 +20,7 @@ use ge_core::mission::session::{
     local_users::name::{self, Caller, ProfileName},
 };
 use ge_core::{
-    input::ControlDevice,
+    input::{Buttons, ControlDevice},
     versus::{Damage, Event as MatchEvent},
 };
 
@@ -116,6 +116,7 @@ struct LoadedMission {
     pickups: super::pickups::Pickups,
     duel: super::duel::Duel,
     collect: super::duel_collect::Collect,
+    marksman: super::tour::Marksman,
     hud: Stage,
 }
 
@@ -159,6 +160,12 @@ impl LoadedMission {
                 .as_ref()
                 .is_none_or(|versus| versus.can_act(slot))
         };
+        let targets: Vec<Board> = if request.aim_targets && self.versus.is_none() {
+            let boards = self.world.boards().into_iter();
+            boards.map(|(_, board)| board).collect()
+        } else {
+            Vec::new()
+        };
         let duel = request.duel_probe.then(|| self.duel.trigger());
         let mut shots = Vec::new();
         let mut bodies = Vec::new();
@@ -183,7 +190,15 @@ impl LoadedMission {
                 aim: view.aim,
                 aspect,
             });
-            let held = held.filter(|_| acts);
+            let mut held = held.filter(|_| acts);
+            let mut sight = sight;
+            if let (0, Some(sight)) = (slot, &mut sight)
+                && let Some((aim, pull)) = self.marksman.aim(&sight.camera, &targets)
+            {
+                sight.aim = Some(aim);
+                let (device, buttons) = held.unwrap_or((ControlDevice::Remote, Buttons::NONE));
+                held = Some((device, if pull { buttons | Buttons::B } else { buttons }));
+            }
             shots.extend(weapon.step(slot, held, sight, dt)?);
             let stance = super::live_weapon::Stance {
                 steady: !movement.falling(),
@@ -198,12 +213,16 @@ impl LoadedMission {
         } else {
             Vec::new()
         };
-        let boards: Vec<Board> = targets.iter().map(|(_, board)| *board).collect();
+        let mut boards: Vec<Board> = targets.iter().map(|(_, board)| *board).collect();
+        if self.versus.is_none() {
+            // A closed door stops a shot and belongs to no target.
+            boards.extend(self.world.barriers());
+        }
         let mut hits = Vec::new();
         for shot in shots {
             let (end, board) = self.weapons[shot.shooter].resolve(map, &shot, &bodies, &boards);
-            if let Some(board) = board {
-                self.world.board_shot(targets[board].0);
+            if let Some((target, _)) = board.and_then(|board| targets.get(board)) {
+                self.world.board_shot(*target);
             }
             if let ShotEnd::Player(hit) = end {
                 hits.push(Damage {
@@ -396,13 +415,14 @@ impl Retained for LoadedMission {
         } else {
             Vec::new()
         };
-        let boards = if self.versus.is_none() {
-            self.world.boards()
+        let boards: Vec<Board> = if self.versus.is_none() {
+            let targets = self.world.boards().into_iter().map(|(_, board)| board);
+            targets.chain(self.world.barriers()).collect()
         } else {
             Vec::new()
         };
         for (slot, view) in views.iter_mut().enumerate() {
-            view.boards = std::array::from_fn(|at| boards.get(at).map(|(_, board)| *board));
+            view.boards = std::array::from_fn(|at| boards.get(at).copied());
             view.status.pickup = self.pickups.note(slot);
             view.guns = self.pickups.shown(&placed);
         }
@@ -425,7 +445,14 @@ impl Retained for LoadedMission {
     }
     fn world_tree_pass(&mut self, input: &FrameInput) -> Result<()> {
         // A match map replaces the Tutorial, whose triggers then stay idle.
-        if self.versus.is_some() || self.hud.holds_mission() {
+        if self.versus.is_some() {
+            self.movement.set_barriers(Vec::new());
+            if let Some(second) = &mut self.second {
+                second.movement.set_barriers(Vec::new());
+            }
+            return Ok(());
+        }
+        if self.hud.holds_mission() {
             return Ok(());
         }
         let stance = super::live_triggers::Stance {
@@ -434,8 +461,13 @@ impl Retained for LoadedMission {
         };
         let mut hands = self.pickups.hands(0, &mut self.weapons[0]);
         let requests = self.world.trigger_pass(&input.step, stance, &mut hands)?;
-        let taken = hands.taken;
-        self.pickups.placed(0, taken);
+        let (taken, offer) = (hands.taken, hands.offer);
+        self.pickups.placed(0, taken, offer);
+        let barriers = self.world.barriers();
+        if let Some(second) = &mut self.second {
+            second.movement.set_barriers(barriers.clone());
+        }
+        self.movement.set_barriers(barriers);
         let request = self
             .frame_input
             .as_ref()
@@ -474,6 +506,14 @@ impl Retained for LoadedMission {
         self.world.player_animation_stage(&input.step)?;
         if !self.enter_versus()? {
             return self.world.item_handler_passes();
+        }
+        if let (None, Some(row)) = (&self.versus, request.visit) {
+            let trigger = self
+                .world
+                .trigger_stand(row)
+                .with_context(|| format!("the level has no trigger row {row}"))?;
+            let pose = super::tour::before(trigger);
+            self.place_player(0, pose.position, pose.yaw)?;
         }
         let mut probes = [request.movement_probe; MAX_PLAYERS];
         if request.duel_probe {
@@ -665,6 +705,7 @@ pub(super) fn spawn(
             pickups: Default::default(),
             duel: Default::default(),
             collect: Default::default(),
+            marksman: Default::default(),
             hud: Stage::new(hud),
         })
     })

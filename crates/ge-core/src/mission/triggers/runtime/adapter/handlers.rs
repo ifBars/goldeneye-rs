@@ -317,6 +317,9 @@ impl handlers::Host for Bridge<'_, '_> {
             | E::RangeSpawn
             | E::PickupUnregister
             | E::RangeRefresh
+            | E::DoorOpen
+            | E::DoorClose
+            | E::DoorHold
             | E::RangeItemActivate
             | E::RangeLinkSend
             | E::Common8aPrimary

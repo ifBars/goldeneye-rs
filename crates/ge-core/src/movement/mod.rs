@@ -19,6 +19,7 @@
 //! the script node's root virtual 80322e70). The command intake's stick polar
 //! step is [`stick::intake`]. The shape/triangle distance kernels remain
 //! caller-supplied unknowns.
+pub mod barrier;
 pub mod body;
 pub mod commit;
 pub mod contact;

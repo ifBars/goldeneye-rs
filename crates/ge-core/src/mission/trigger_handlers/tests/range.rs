@@ -98,8 +98,26 @@ fn receive_tail_toggles_and_spawns_on_base_result() {
         host.calls.last(),
         Some(&Call::Effect(KindEffect::RangeSpawn))
     );
+}
 
-    let err = range::range82_receive(&mut rt, &mut FakeHost::new(), Message(0xa6)).unwrap_err();
-    assert_eq!(err.missing, Missing::UndecodedPath(0x8003_2220));
-    assert!(range::range82_receive(&mut rt, &mut FakeHost::new(), Message(0x8f)).is_ok());
+#[test]
+fn a_door_unlocks_opens_closes_and_is_held() {
+    let receive = |message: u32, locked: u32| {
+        let mut rt = Runtime::new(0, 0, [0; 16]);
+        rt.numeric[6] = 0x6 | locked;
+        let mut host = FakeHost::new().replies(&[Some(KindReply::Done)]);
+        let status = range::range82_receive(&mut rt, &mut host, Message(message)).unwrap();
+        assert_eq!(status, Status::Unchanged);
+        let order = host.calls.iter().find_map(|call| match call {
+            Call::Effect(effect) => Some(*effect),
+            _ => None,
+        });
+        (order, rt.numeric[6])
+    };
+    assert_eq!(receive(0x10, 1), (Some(KindEffect::DoorOpen), 7));
+    assert_eq!(receive(0x11, 0), (Some(KindEffect::DoorClose), 6));
+    assert_eq!(receive(0xa5, 1), (None, 6));
+    assert_eq!(receive(0xa9, 1), (Some(KindEffect::DoorOpen), 6));
+    assert_eq!(receive(0xa6, 1), (Some(KindEffect::DoorHold), 7));
+    assert_eq!(receive(0x8f, 1), (None, 7));
 }
