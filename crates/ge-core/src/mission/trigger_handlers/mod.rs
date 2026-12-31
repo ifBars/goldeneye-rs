@@ -26,6 +26,7 @@ pub mod range_use;
 pub mod relay;
 pub mod resource08;
 pub mod sequence;
+pub mod smart_object;
 pub mod start_point;
 pub mod volumes;
 
@@ -63,6 +64,7 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
         | TriggerKind::Switch9a
         | TriggerKind::Doorway99 => [Here, Here, DefaultReceive],
         TriggerKind::Active91
+        | TriggerKind::SmartObjectA4
         | TriggerKind::Resource08
         | TriggerKind::Common09
         | TriggerKind::Common8A
@@ -116,6 +118,9 @@ pub fn dispatch<H: Host + ?Sized>(
         (K::Switch9a, Slot::ActiveUpdate) => area::switch_active_update(rt, host),
         (K::Switch9a, Slot::InactivePoll) => area::switch_inactive_poll(rt, host),
         (K::Doorway99, Slot::ActiveUpdate) => area::doorway_active_update(rt, host),
+        (K::SmartObjectA4, Slot::ActiveUpdate) => Ok(smart_object::active_update(rt, host)),
+        (K::SmartObjectA4, Slot::InactivePoll) => Ok(smart_object::inactive_poll(rt)),
+        (K::SmartObjectA4, Slot::ReceiveMessage) => smart_object::receive(rt, host, message()?),
         (K::Doorway99, Slot::InactivePoll) => area::doorway_inactive_poll(rt, host),
         (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::ActiveUpdate) => {
             Ok(relay::constant_active_update())

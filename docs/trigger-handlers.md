@@ -48,7 +48,7 @@ Some slots are not handled here. `dispatch` returns `Pending` with an
 `UndecodedPath(entry)` that names the native entry:
 
 - Default receive slot `80023c70`: shared runtime.
-- Generic and CommonBe: shared runtime.
+- Generic, Object96 (a destructible object) and CommonBe: shared runtime.
 
 SourceNull rows create no runtime object.
 
@@ -70,6 +70,8 @@ SourceNull rows create no runtime object.
 - Doorway99 notes which side of its normal the player enters from. When they
   leave on the other side it stores the side they came from in the flag in
   numeric1. Being disabled stores nothing.
+- SmartObjectA4 is a place where a character does something. It is active, and
+  can be used, exactly while it is enabled. Its timer is not built.
 - Common09 sends numeric0 to link 0, numeric1 to link 1 and so on, on message
   0x10.
 - AD spawns its actor group once, on message or entry. The spawned and gone

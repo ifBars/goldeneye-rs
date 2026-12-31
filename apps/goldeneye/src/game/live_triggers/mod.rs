@@ -148,6 +148,8 @@ pub(super) struct Level {
     pub guns: HashMap<TriggerId, Placed>,
     /// Doors and covers, by the trigger that owns them.
     pub doors: HashMap<TriggerId, door::Barrier>,
+    /// Smart objects by their id, `5270xxxx`.
+    pub smart_objects: HashMap<u32, character::SmartObject>,
     /// Inventory keys of the two guns script op 0x7f accepts.
     pub default_guns: Vec<u32>,
 }

@@ -30,6 +30,7 @@ impl Fingerprint {
             TriggerKind::Radius88 => 18,
             TriggerKind::AuxAc => 19,
             TriggerKind::Object96 => 22,
+            TriggerKind::SmartObjectA4 => 23,
             TriggerKind::Switch9a => 20,
             TriggerKind::Doorway99 => 21,
         });

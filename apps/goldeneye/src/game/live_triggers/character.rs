@@ -29,6 +29,26 @@ pub(in crate::game) enum CharacterOrder {
         path: u32,
         from: u32,
     },
+    /// Go to this place and do what it says.
+    Use(TriggerId, SmartObject),
+}
+
+/// A place where a character does something, as its row (kind a4) describes it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::game) struct SmartObject {
+    /// Its own trigger. The place can be used while this is active.
+    pub place: TriggerId,
+    pub position: [f32; 3],
+    /// Radians, as the map stores it.
+    pub yaw: f32,
+    pub radius: f32,
+    /// `5280000N`. Type 3 is for the helicopter boss.
+    pub sort: u32,
+    /// Animation modes, `0900xxxx`.
+    pub modes: [u32; 2],
+    pub options: u32,
+    /// `0b00xxxx`, or zero.
+    pub path: u32,
 }
 
 /// What a living character did since the last pass.

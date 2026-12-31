@@ -22,6 +22,7 @@ impl Trigger {
             TriggerKind::StartPoint
             | TriggerKind::CommonBe
             | TriggerKind::Common09
+            | TriggerKind::SmartObjectA4
             | TriggerKind::Doorway99 => {}
             // An enabled switch is built active; its first update tests it.
             TriggerKind::Switch9a => {

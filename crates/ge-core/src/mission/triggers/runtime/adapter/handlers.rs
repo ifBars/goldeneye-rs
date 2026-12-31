@@ -18,7 +18,7 @@ use crate::mission::triggers::runtime::{
 use crate::mission::triggers::{TriggerId, TriggerKind};
 
 /// Kinds served by `mission::trigger_handlers`.
-const HANDLED: [TriggerKind; 20] = [
+const HANDLED: [TriggerKind; 21] = [
     TriggerKind::A3,
     TriggerKind::Active91,
     TriggerKind::Actor12,
@@ -37,6 +37,7 @@ const HANDLED: [TriggerKind; 20] = [
     TriggerKind::Range82,
     TriggerKind::Resource08,
     TriggerKind::Shape71,
+    TriggerKind::SmartObjectA4,
     TriggerKind::StartPoint,
     TriggerKind::Switch9a,
 ];

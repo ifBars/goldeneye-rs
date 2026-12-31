@@ -185,6 +185,7 @@ fn loading_ahead_and_character_commands_go_to_the_host_in_order() {
             i(0x6f, 0, 0, 0x0f, 0x5470_0002, 0),
             i(0x4f, 0, 0, 0x0f, 0x0900_0003, 0),
             i(0x6b, 4, 0, 0x0f, 1, 0x0b00_0005),
+            i(0x6d, 0, 0, 0x0f, 0x5270_0008, 0),
             // The wrong type of key is reported and skipped.
             i(0x4f, 0, 0, 0x0f, 0x0b00_0005, 0),
             set(0x18, 1),
@@ -208,6 +209,7 @@ fn loading_ahead_and_character_commands_go_to_the_host_in_order() {
                 path: 0x0b00_0005,
                 from: 4,
             },
+            ScriptEffect::CharacterSmartObject(0x5270_0008),
         ]
     );
     assert_eq!(

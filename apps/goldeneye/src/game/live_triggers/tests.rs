@@ -17,6 +17,7 @@ use ge_core::mission::{
     world::InstanceId,
 };
 
+use super::character::SmartObject;
 use super::*;
 
 const GOAL: u64 = 1;
@@ -178,6 +179,7 @@ fn level() -> LiveTriggers {
             sequences: HashMap::from([(id(CUE), sequence)]),
             guns: HashMap::new(),
             doors: HashMap::new(),
+            smart_objects: HashMap::new(),
             default_guns: Vec::new(),
         },
         Some(objectives),
@@ -641,6 +643,19 @@ fn a_shot_target_reports_its_hit_once() {
     assert_eq!(level.evidence().targets_shot, 1);
 }
 
+fn desk() -> SmartObject {
+    SmartObject {
+        place: id(9),
+        position: [3.0, 0.0, 1.0],
+        yaw: 1.0,
+        radius: 1.0,
+        sort: 0x5280_0001,
+        modes: [0x0900_0001, 0],
+        options: 0,
+        path: 0,
+    }
+}
+
 /// Its script completes the goal when the character dies.
 #[test]
 fn a_spawned_character_is_ordered_heard_and_removed() {
@@ -663,9 +678,12 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
             Instruction::new(0x64, 0, 0, 0x0f, 0x0106_0001, 0x0800_0002),
             Instruction::new(0x6f, 0, 0, 0x0f, 0x5470_0002, 0),
             Instruction::new(0x6b, 3, 0, 0x0f, 1, 0x0b00_000c),
+            Instruction::new(0x6d, 0, 0, 0x0f, 0x5270_0008, 0),
+            Instruction::new(0x6d, 0, 0, 0x0f, 0x5270_0009, 0),
             Instruction::new(0x17, 0, 0, 0, 0, 0),
         ];
         level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+        level.level.smart_objects = HashMap::from([(0x5270_0008, desk())]);
         level.serve_characters();
     };
     let mut level = level();
@@ -704,6 +722,7 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
                 path: 0x0b00_000c,
                 from: 3,
             },
+            CharacterOrder::Use(id(GOAL), desk()),
         ]
     );
 
@@ -721,7 +740,9 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
     assert_eq!(evidence.active_triggers, 0);
     run(&mut level, 0.0, 20);
     assert!(level.take_character_orders().is_empty(), "it stays dead");
-    assert!(level.evidence().stalls.is_empty());
+    let evidence = level.evidence();
+    assert!(evidence.stalls.is_empty());
+    assert_eq!(evidence.omitted["smart object that is not there"], 1);
 
     // Everybody walks away, so it fades and is taken away.
     spawner(&mut level);

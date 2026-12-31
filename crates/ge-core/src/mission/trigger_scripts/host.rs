@@ -42,13 +42,16 @@ pub enum ScriptEffect {
     /// Op 0x65: queues everything on the list. The list stays as it is.
     PreloadSend,
     /// Op 0x4f: the trigger's character plays an animation mode (`0900xxxx`).
-    /// Without a character this and the next two do nothing.
+    /// Without a character this and the next three do nothing.
     CharacterMode(u32),
     /// Op 0x6f: it changes to another animation bank (`5470xxxx`).
     CharacterBank(u32),
     /// Op 0x6b, command 1: it follows a path (`0b00xxxx`). `from` is taken to
     /// be the point it starts at.
     CharacterPath { path: u32, from: u32 },
+    /// Op 0x6d: the trigger's character goes to the smart object with this id
+    /// (`5270xxxx`).
+    CharacterSmartObject(u32),
     /// Op 0xbc: shows an objective's title with "(count/total)". The count is
     /// an ordinary flag the script keeps; the objective itself is unchanged.
     ObjectiveCount { key: u32, count: u32, total: u32 },

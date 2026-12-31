@@ -19,7 +19,10 @@ use ge_core::mission::{
     },
 };
 
-use super::{Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, door, evidence};
+use super::{
+    Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, character::SmartObject,
+    door, evidence,
+};
 use crate::{
     game::{original_gun::Rack, world::factory},
     mission::{MissionContext, world::TriggerMap},
@@ -67,6 +70,7 @@ pub(in crate::game) fn build(
         sequences: HashMap::new(),
         guns: HashMap::new(),
         doors: HashMap::new(),
+        smart_objects: HashMap::new(),
         default_guns: Vec::new(),
     };
     for (_, _, reason) in registry.gaps() {
@@ -105,6 +109,21 @@ pub(in crate::game) fn build(
             }
         }
         match seed.kind {
+            TriggerKind::SmartObjectA4 => {
+                let numeric = &seed.numeric;
+                let volume = &level.volumes[&seed.id];
+                let object = SmartObject {
+                    place: seed.id,
+                    position: volume.position,
+                    yaw: volume.yaw,
+                    radius: numeric[2] as i32 as f32 * 0.1,
+                    sort: numeric[0],
+                    modes: [numeric[1], numeric[6]],
+                    options: numeric[4],
+                    path: numeric[5],
+                };
+                level.smart_objects.entry(numeric[3]).or_insert(object);
+            }
             TriggerKind::StartPoint => {
                 level.start_points.insert(seed.id, seed.numeric[0]);
             }

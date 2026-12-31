@@ -118,10 +118,11 @@ impl Vm {
                 })?;
                 self.set_var(c, ins.b2, value);
             }
-            0x4f | 0x6b | 0x6f => {
+            0x4f | 0x6b | 0x6d | 0x6f => {
                 let [w4, w8, b1, _] = self.operands(c, ins)?;
                 let (key, prefix, effect) = match op {
                     0x4f => (w4, 0x0900, ScriptEffect::CharacterMode(w4)),
+                    0x6d => (w4, 0x5270, ScriptEffect::CharacterSmartObject(w4)),
                     0x6f => (w4, 0x5470, ScriptEffect::CharacterBank(w4)),
                     _ if w4 == FOLLOW_PATH => {
                         let (path, from) = (w8, b1);

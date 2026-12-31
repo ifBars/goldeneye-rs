@@ -291,6 +291,13 @@ impl Services for Host<'_, '_> {
             ) => {}
             Work::Script(effect) if self.state.characters.living.contains_key(&trigger) => {
                 let order = match effect {
+                    ScriptEffect::CharacterSmartObject(id) => {
+                        let Some(place) = self.level.smart_objects.get(&id) else {
+                            self.state.tally.omit("smart object that is not there");
+                            return Applied::Done;
+                        };
+                        CharacterOrder::Use(trigger, *place)
+                    }
                     ScriptEffect::CharacterMode(mode) => CharacterOrder::Mode(trigger, mode),
                     ScriptEffect::CharacterBank(bank) => CharacterOrder::Bank(trigger, bank),
                     ScriptEffect::CharacterPath { path, from } => CharacterOrder::Path {

@@ -254,6 +254,7 @@ fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
             )
         }
         TriggerKind::Generic
+        | TriggerKind::SmartObjectA4
         | TriggerKind::Object96
         | TriggerKind::StartPoint
         | TriggerKind::CommonBe
