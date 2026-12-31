@@ -2,7 +2,7 @@
 //! takes them; nothing here can fail or delay a frame.
 use ge_core::{
     camera::CameraView,
-    combat::{ShotEnd, StepEvents},
+    combat::{ShotEnd, StepEvents, Taken},
     sound::{Cue, Footsteps, Listener, MAX_FRAME_EVENTS, SoundEvent, SoundQueue},
     versus::{Event, VersusStatus},
 };
@@ -67,6 +67,19 @@ impl Sounds {
                 self.by_slot(cue, slot, at);
             }
         }
+    }
+
+    pub fn pickup(&mut self, slot: usize, at: [f32; 3], taken: Taken) {
+        let cue = match taken {
+            Taken::Nothing | Taken::Prompt(_) => return,
+            Taken::Ammunition(gun) => Cue::PickupAmmunition {
+                item: gun.inventory_key,
+            },
+            Taken::Added(gun) | Taken::Swapped(gun) => Cue::Pickup {
+                item: gun.inventory_key,
+            },
+        };
+        self.by_slot(cue, slot, at);
     }
 
     pub fn triggers(&mut self, started: Vec<TriggerSound>) {

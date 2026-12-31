@@ -31,7 +31,12 @@ pub enum Cue {
     Land {
         hard: bool,
     },
+    /// A gun was taken.
     Pickup {
+        item: u32,
+    },
+    /// Only a gun's rounds were taken.
+    PickupAmmunition {
         item: u32,
     },
     MatchStart,

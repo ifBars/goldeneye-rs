@@ -58,6 +58,7 @@ impl Choices {
             Cue::Reload { weapon } => self.one(weapon, |row| row.simple_reload),
             Cue::PlayerHit => vec![STRUCK, HURT],
             Cue::Pickup { item } => self.one(item, |row| row.weapon_pickup),
+            Cue::PickupAmmunition { item } => self.one(item, |row| row.ammunition_pickup),
             Cue::Footstep { left } => vec![STEPS[usize::from(!left)]],
             Cue::WorldHit => WALL_HIT.into(),
             Cue::Land { hard: false } => vec![LAND],
@@ -79,6 +80,7 @@ impl Choices {
             Cue::Footstep { left: true },
             Cue::Footstep { left: false },
             Cue::Pickup { item: weapon },
+            Cue::PickupAmmunition { item: weapon },
             Cue::Land { hard: true },
             Cue::MatchClock,
         ]

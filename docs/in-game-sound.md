@@ -44,6 +44,7 @@ four digits shown. All sounds of a set play together.
 | Empty magazine | Guns sheet group 6, `+0x2c` |
 | Reload | Default pistol: `0ae4`, `0ae2`, `0ae5` and `0ae6` at frames 18, 21, 28 and 31 of 30 per second. Others: `+0x58`, which the source uses for enemies |
 | Weapon pickup | Guns sheet group 6, `+0x5c` |
+| Ammunition pickup | Guns sheet group 6, `+0x60` |
 | A player is hit | `0730` with the hurt voice `0701` |
 | Footstep | `03f9` left and `03fb` right |
 | A wall is hit | `113e` and `113f` |

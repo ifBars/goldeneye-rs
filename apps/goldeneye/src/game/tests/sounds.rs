@@ -41,6 +41,32 @@ fn landings_are_heard_and_crouched_steps_are_not() {
 }
 
 #[test]
+fn taking_a_gun_and_taking_its_rounds_sound_different() {
+    let gun = ge_core::combat::GunId {
+        inventory_key: 7,
+        attachments: 0,
+    };
+    let mut sounds = Sounds::default();
+    for taken in [
+        Taken::Nothing,
+        Taken::Prompt(gun),
+        Taken::Ammunition(gun),
+        Taken::Added(gun),
+        Taken::Swapped(gun),
+    ] {
+        sounds.pickup(0, [0.; 3], taken);
+    }
+    assert_eq!(
+        cues(&mut sounds),
+        [
+            Cue::PickupAmmunition { item: 7 },
+            Cue::Pickup { item: 7 },
+            Cue::Pickup { item: 7 },
+        ]
+    );
+}
+
+#[test]
 fn triggers_and_notices_name_their_own_sounds() {
     use ge_core::hud::notices::SoundEvent as Change;
     let mut sounds = Sounds::default();

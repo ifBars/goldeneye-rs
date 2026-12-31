@@ -301,6 +301,7 @@ fn name(cue: Cue) -> String {
         Cue::Reload { weapon } => ("Reload", weapon),
         Cue::WeaponSwitch { weapon } => ("WeaponSwitch", weapon),
         Cue::Pickup { item } => ("Pickup", item),
+        Cue::PickupAmmunition { item } => ("PickupAmmunition", item),
         Cue::Resource { sound } => ("Resource", sound),
         other => return format!("{other:?}"),
     };

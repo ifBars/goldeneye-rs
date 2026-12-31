@@ -357,6 +357,9 @@ impl LoadedMission {
             };
             let weapon = &mut self.weapons[slot];
             let taken = self.pickups.step(slot, weapon, pose, held, seconds);
+            if let Some(pose) = pose {
+                self.sounds.pickup(slot, pose.position, taken);
+            }
             if slot == 0 {
                 self.collect.reached(taken);
             }

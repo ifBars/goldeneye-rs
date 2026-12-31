@@ -72,7 +72,7 @@ impl Kind {
             Cue::Respawn => Self::Respawn,
             Cue::Footstep { .. } => Self::Footstep,
             Cue::Land { .. } => Self::Land,
-            Cue::Pickup { .. } => Self::Pickup,
+            Cue::Pickup { .. } | Cue::PickupAmmunition { .. } => Self::Pickup,
             Cue::MatchStart => Self::MatchStart,
             Cue::MatchEnd => Self::MatchEnd,
             Cue::PlayerDeath
