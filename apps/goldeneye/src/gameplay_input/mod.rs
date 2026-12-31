@@ -21,6 +21,7 @@
 pub mod aim;
 pub mod bindings;
 pub mod channel;
+pub mod controls;
 pub mod devices;
 pub mod gamepad;
 pub mod keyboard;

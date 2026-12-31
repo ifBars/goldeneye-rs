@@ -242,3 +242,26 @@ fn a_replaced_touch_controller_does_not_jump_the_view() {
     let [input, _] = local.inputs(&other, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
     assert_eq!(input.unwrap().aim.motion, [0.; 2]);
 }
+
+#[test]
+fn mouse_speed_belongs_to_one_player() {
+    let mut local = players(2);
+    local.set_mouse_speed(0, 2.);
+    let pads = pump(&[(0, 1, true)]);
+    local.update(&pads, Activity::None);
+    assert_eq!([local.source(0), local.source(1)], [KEYS, PAD0]);
+    local.inputs(&pads, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
+    let [first, second] = local
+        .inputs(&pads, mouse([0.; 2]), [10., 0.], LEFT_RIGHT)
+        .map(|input| input.unwrap().aim);
+    assert_eq!(first.motion[0], 20. * RADIANS_PER_COUNT);
+    assert_eq!(second.motion, [0.; 2]);
+}
+
+#[test]
+fn one_player_reports_the_device_in_use() {
+    let mut local = players(1);
+    assert_eq!([local.source(0), local.source(1)], [KEYS, None]);
+    local.update(&pump(&[(1, 1, true)]), Activity::None);
+    assert_eq!(local.source(0), PAD1);
+}

@@ -316,6 +316,14 @@ impl Mapper {
         }
     }
 
+    /// Only generic pads take bindings.
+    #[cfg(any(windows, test))]
+    pub fn set_bindings(&mut self, bindings: &GamepadBindings) {
+        if let Self::Classic(pad) = self {
+            pad.set_bindings(bindings);
+        }
+    }
+
     pub fn new(family: Family, bindings: &GamepadBindings) -> Self {
         match family {
             Family::ClassicLayout => Self::Classic(Gamepad::new(bindings.clone())),
