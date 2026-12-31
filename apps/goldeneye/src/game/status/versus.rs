@@ -521,7 +521,9 @@ impl<T: Text> Sheet<'_, T> {
             .map(String::clone)
             .to_vec();
         if lives {
-            head.push("Lives".to_owned());
+            // Authored, so it follows the case of the disc's words.
+            let capitals = !words.score.contains(char::is_lowercase);
+            head.push(if capitals { "LIVES" } else { "Lives" }.to_owned());
         }
         let rows = std::iter::once((head, WHITE)).chain(ranked.into_iter().map(|(slot, row)| {
             let color = if slot == versus.slot { OWN_ROW } else { WHITE };

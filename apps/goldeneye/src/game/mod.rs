@@ -156,9 +156,13 @@ impl Controller {
             (1..=split::MAX_PLAYERS).contains(&players),
             "unsupported local player count"
         );
+        ensure!(
+            !self.is_active(),
+            "a game session attempt is already active"
+        );
         let profile = self.named.as_ref().or(self.profile.as_ref()).cloned();
         let resource_states = self.resource_states.clone();
-        let world_hooks = self.world_hooks.clone();
+        let world_hooks = self.fresh_world_hooks();
         let setup = self.match_setup;
         let local = loading::LocalMatch {
             players,
@@ -186,6 +190,15 @@ impl Controller {
             self.players = players;
         }
         result
+    }
+
+    /// Every session starts as the first one did. The original destroys its
+    /// players when a session ends; nothing here does, and a player left behind
+    /// stops the next one from finishing its setup and from moving.
+    fn fresh_world_hooks(&mut self) -> world_hooks::Shared {
+        self.world_hooks.invalidate();
+        self.world_hooks = world_hooks::Shared::from_constructor();
+        self.world_hooks.clone()
     }
 
     pub fn advance_frame_clock(&self, elapsed: std::time::Duration) -> Result<()> {
