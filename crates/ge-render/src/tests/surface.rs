@@ -3,6 +3,7 @@ use super::*;
 fn batch(entity_flags: u32, flags: u16, transparency: u16) -> Batch {
     Batch {
         model: ge_assets::transform::IDENTITY,
+        follows_camera: false,
         placement_index: None,
         entity_address: 0,
         entity_flags,
@@ -30,6 +31,7 @@ fn hidden_meshes_and_batches_are_not_drawn() {
 fn opaque_surfaces_cut_out_low_alpha_and_write_depth() {
     let plain = Surface {
         blend: Blend::Alpha,
+        fog: FogTarget::Map,
         alpha_above: 185,
         cull_back: true,
         depth_test: true,
@@ -72,10 +74,46 @@ fn translucent_meshes_leave_depth_unless_forced() {
 }
 
 #[test]
+fn the_viewer_comes_back_out_of_a_view_projection() {
+    let camera = crate::camera::Camera {
+        eye: [3., -2., 40.],
+        target: [10., 1., 5.],
+        vertical_fov_degrees: 55.,
+        near: 0.02,
+        far: 13000.,
+    };
+    let found = eye(&camera.matrix(16. / 9.).unwrap()).unwrap();
+    for axis in 0..3 {
+        assert!((found[axis] - camera.eye[axis]).abs() < 1e-3, "{found:?}");
+    }
+    assert_eq!(eye(&[0.; 16]), None);
+    assert_eq!(follow([1., 2., 3.], true, [10., 20., 30.]), [11., 2., 33.]);
+    assert_eq!(follow([1., 2., 3.], false, [10., 20., 30.]), [1., 2., 3.]);
+}
+
+#[test]
+fn fog_skips_glows_and_marked_meshes_and_whitens_multiplied_layers() {
+    let target = |entity, raw| surface(&batch(entity, 0x80, raw)).unwrap().fog;
+    assert_eq!(target(0x4100, 0), FogTarget::Map);
+    assert_eq!(target(0x10, 0), FogTarget::None);
+    assert_eq!(target(0x4100, 0x100), FogTarget::None);
+    assert_eq!(target(0x4100, 0x301), FogTarget::White);
+    let fog = Fog {
+        start: -2.,
+        end: 300.,
+        color: [140, 118, 120],
+    };
+    let plain = surface(&batch(0x4100, 0x80, 0)).unwrap();
+    assert_eq!(plain.constants(None).len(), 1);
+    assert!(plain.constants(Some(fog)).contains(&("FOG_RANGE", 602.)));
+}
+
+#[test]
 fn sorted_meshes_draw_far_to_near_between_priorities() {
     let mesh = |draw: usize, z: f32, priority| SortedMesh {
         draws: vec![draw, draw + 1],
         center: [0., 0., z],
+        follows_camera: false,
         priority,
     };
     let meshes = [
