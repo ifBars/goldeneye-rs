@@ -52,6 +52,8 @@ pub enum FireMode {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct WeaponSpec {
     pub damage: Falloff,
+    /// Damage to a mission's enemies, as fractions of their health.
+    pub mission_damage: Falloff,
     pub magazine: u32,
     /// Rounds carried besides the full magazine.
     pub reserve: u32,
@@ -87,6 +89,7 @@ const ROUNDING: f32 = 1e-4;
 /// A made-up pistol, not the original's numbers.
 pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     damage: Falloff::flat(0.25),
+    mission_damage: Falloff::flat(0.25),
     magazine: 7,
     reserve: 70,
     shot_interval: 0.2,

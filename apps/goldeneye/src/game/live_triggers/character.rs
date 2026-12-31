@@ -23,7 +23,6 @@ pub(in crate::game) enum CharacterOrder {
 
 /// What a living character did since the last pass.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "The enemies will send these."))]
 pub(in crate::game) enum CharacterReport {
     Moved([f32; 3]),
     /// A script event of its trigger, with the state it is about,

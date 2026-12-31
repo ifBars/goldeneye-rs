@@ -154,6 +154,18 @@ impl Pickups {
     }
 }
 
+impl Pickups {
+    /// Whether Use goes down in the frame [`Self::step`] sees next.
+    pub fn pressing(&self, slot: usize, held: Option<(ControlDevice, Buttons)>) -> bool {
+        use_pressed(held, self.hands[slot].previous)
+    }
+
+    /// The last Use press went to something else.
+    pub fn spend(&mut self, slot: usize) {
+        self.hands[slot].pressed = false;
+    }
+}
+
 /// Use, action `0x4` of the original presets: the Remote's A, which is the E
 /// key, the Classic's B, which is a generic pad's bottom face button, and the
 /// GameCube's A while Z is up.

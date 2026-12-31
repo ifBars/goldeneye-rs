@@ -54,6 +54,9 @@ pub(super) struct Receipt {
     /// Per player; absent without a second player or a mission.
     pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     pub pickups: Option<super::pickups::Evidence>,
+    /// The mission's enemies, the same for every view.
+    pub enemies: Vec<super::enemies::Seen>,
+    pub enemy_counts: Option<super::enemies::Evidence>,
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
@@ -133,6 +136,8 @@ impl<C> WorkerLoop<C> {
             versus: None,
             weapons: Default::default(),
             pickups: None,
+            enemies: Vec::new(),
+            enemy_counts: None,
             loader: None,
             movement: None,
             sounds: Vec::new(),
@@ -172,6 +177,8 @@ pub struct Evidence {
     /// Guns dropped and picked up in a match.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pickups: Option<super::pickups::Evidence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enemies: Option<super::enemies::Evidence>,
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub triggers: Option<super::live_triggers::Evidence>,
@@ -209,6 +216,7 @@ impl Evidence {
             self.versus = receipt.versus.clone();
         }
         self.pickups = receipt.pickups.or(self.pickups);
+        self.enemies = receipt.enemy_counts.or(self.enemies);
         for (slot, weapon) in receipt.weapons.iter().enumerate() {
             self.weapons[slot] = weapon.or(self.weapons[slot]);
         }
