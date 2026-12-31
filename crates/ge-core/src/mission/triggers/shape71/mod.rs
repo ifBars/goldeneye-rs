@@ -1,6 +1,7 @@
 //! Subtype71's owned shape constructor. Selector metadata is not geometry;
 //! every reached stage remains explicit when a later host capability fails.
 mod math;
+pub use math::placement as trigger_placement;
 
 use super::{Factory, MapContext, Trigger, TriggerId, Unsupported, actor12::ProviderOutcome};
 use crate::collision::OrientedBox;

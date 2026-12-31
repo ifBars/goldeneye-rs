@@ -169,7 +169,7 @@ fn a_notice_reveals_one_unit_per_frame_and_waits_behind_a_hint() {
     // Five seconds after the full reveal the item is gone.
     advance(&mut hud, 5.1, false);
     assert!(advance(&mut hud, 0.1, false).is_empty());
-    assert!(hud.evidence().unplayed_sounds > 0);
+    assert!(!hud.take_sounds().is_empty() && hud.take_sounds().is_empty());
 }
 
 #[test]

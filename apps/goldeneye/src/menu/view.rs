@@ -59,17 +59,31 @@ pub fn layers(assets: &Assets, state: &State, profiles: &Profiles, elapsed: f64)
     sprite(&mut q, 0x8600002b, [106., 346., 470., 2.], WHITE);
     sprite(&mut q, 0x8600002b, [106., 429., 470., 2.], WHITE);
     assets.text(&mut q, "Esc  Back", 106., 399., 18., WHITE);
-    if matches!(
-        state.screen(),
-        Screen::SoundSettings | Screen::ScreenSettings
-    ) {
+    let page_open = page.is_some();
+    if !page_open && resets(state) {
         assets.text(&mut q, "R  Reset", 295., 399., 18., WHITE);
+    }
+    if !page_open && adjusts(state) {
         assets.text(&mut q, "<  Adjust  >", 470., 399., 18., WHITE);
     } else if page.is_some() || !matches!(state.screen(), Screen::Credits | Screen::Unavailable(_))
     {
         assets.text(&mut q, "Select  Enter", 473., 399., 18., WHITE);
     }
     q
+}
+/// Whether the open page has a key that restores its defaults.
+fn resets(state: &State) -> bool {
+    matches!(
+        state.screen(),
+        Screen::SoundSettings | Screen::ScreenSettings | Screen::SplitScreenSetup
+    )
+}
+/// Whether left and right change the selected row.
+fn adjusts(state: &State) -> bool {
+    state
+        .items()
+        .get(state.selected_index())
+        .is_some_and(|item| item.value.is_some() || item.choice.is_some())
 }
 pub(crate) fn sprite(out: &mut Vec<Layer>, texture: u32, rect: [f32; 4], color: [f32; 4]) {
     out.push(
@@ -82,6 +96,10 @@ pub(crate) fn sprite(out: &mut Vec<Layer>, texture: u32, rect: [f32; 4], color: 
         .into(),
     );
 }
+
+/// The space for a listed choice between its arrows.
+const CHOICE_WIDTH: f32 = 150.;
+const CHOICE_MIDDLE: f32 = 487.;
 
 fn rows(assets: &Assets, out: &mut Vec<Layer>, state: &State) {
     for (index, item) in state.items().iter().enumerate() {
@@ -115,6 +133,15 @@ fn rows(assets: &Assets, out: &mut Vec<Layer>, state: &State) {
             sprite(out, 0, [443., y + 19., 125. * progress, 2.], color);
             assets.text(out, "<", 431., y + 2., 18., color);
             assets.text(out, &format!("{value}"), 480., y + 1., 18., color);
+            assets.text(out, ">", 570., y + 2., 18., color);
+        }
+        if let Some(choice) = &item.choice {
+            // Centred between the arrows, and shrunk if it would touch them.
+            let width = text_width(&assets.font, choice, 18.);
+            let height = 18. * (CHOICE_WIDTH / width.max(1.)).min(1.);
+            let x = CHOICE_MIDDLE - text_width(&assets.font, choice, height) * 0.5;
+            assets.text(out, "<", 398., y + 2., 18., color);
+            assets.text(out, choice, x, y + 2. + (18. - height) * 0.5, height, color);
             assets.text(out, ">", 570., y + 2., 18., color);
         }
     }
@@ -374,7 +401,7 @@ fn canvas(position: [f64; 2], size: [u32; 2]) -> Option<[f64; 2]> {
 
 /// The row under the pointer, counted from the top of the page.
 fn row_at([x, y]: [f64; 2]) -> Option<usize> {
-    let inside = (213. ..583.).contains(&x) && (110. ..302.).contains(&y);
+    let inside = (213. ..583.).contains(&x) && (110. ..328.).contains(&y);
     (inside && (y - 110.) % 27.5 < 25.).then(|| ((y - 110.) / 27.5) as usize)
 }
 
@@ -387,7 +414,7 @@ fn page_hit(position: [f64; 2], size: [u32; 2], page: &Menu) -> Option<Hit> {
             (470. ..586.).contains(&point[0]).then_some(Hit::Confirm)
         };
     }
-    let row = row_at(point)? + page.first();
+    let row = row_at(point).filter(|&row| row < VISIBLE_ROWS)? + page.first();
     let rows = page.rows();
     Some(adjust_hit(rows.get(row)?.slider, point[0], row))
 }
@@ -397,17 +424,10 @@ fn state_hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
     if (396. ..424.).contains(&y) {
         return if (106. ..230.).contains(&x) {
             Some(Hit::Back)
-        } else if matches!(
-            state.screen(),
-            Screen::SoundSettings | Screen::ScreenSettings
-        ) && (275. ..415.).contains(&x)
-        {
+        } else if resets(state) && (275. ..415.).contains(&x) {
             Some(Hit::Reset)
         } else if (470. ..586.).contains(&x) {
-            if matches!(
-                state.screen(),
-                Screen::SoundSettings | Screen::ScreenSettings
-            ) {
+            if adjusts(state) {
                 Some(if x < 528. {
                     Hit::Decrease(state.selected_index())
                 } else {
@@ -423,7 +443,18 @@ fn state_hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
     let row = row_at([x, y])?;
     let items = state.items();
     let item = items.get(row)?;
-    Some(adjust_hit(item.value.is_some(), x, row))
+    if item.choice.is_some() && x >= 392. {
+        // The name itself is part of the row: clicking it moves to the next.
+        Some(if x < 412. {
+            Hit::Decrease(row)
+        } else if x >= 562. {
+            Hit::Increase(row)
+        } else {
+            Hit::Row(row)
+        })
+    } else {
+        Some(adjust_hit(item.value.is_some(), x, row))
+    }
 }
 
 /// The arrows of a row with a value change it.

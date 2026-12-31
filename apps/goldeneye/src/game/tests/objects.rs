@@ -1,6 +1,8 @@
 use super::*;
 use ge_assets::frontend_script::read_at;
-use ge_core::movement::contact::shape::PhysicsShape;
+use ge_core::movement::contact::{request::ContactRequest, shape::PhysicsShape};
+
+use crate::mesh_query::LivePhysicsContacts;
 
 const FILE: u32 = 0x0100_0001;
 
@@ -149,8 +151,8 @@ fn a_body_touches_the_solid_objects_near_it_after_the_level_itself() {
     let mut contacts = LivePhysicsContacts::empty();
     solids.collect_from(&[], &request, &mut contacts).unwrap();
     assert_eq!(contacts.records.len(), 2);
-    // More contacts keep keys of their own, and stop at the capacity.
-    request.contact_capacity = 3;
+    // More contacts keep keys of their own, and stay below the capacity.
+    request.contact_capacity = 4;
     solids.collect_from(&[], &request, &mut contacts).unwrap();
     let keys: std::collections::BTreeSet<_> = contacts
         .records
@@ -171,14 +173,17 @@ fn a_body_touches_the_solid_objects_near_it_after_the_level_itself() {
         delta: [0., -4., 0.],
         constructor_delta: None,
         maximum_parameter: 1.,
-        filter_slot: LINE_FILTER_SLOT,
+        filter_slot: FILTER_SLOT,
         filter_flags: 0,
         required_any: 0,
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    assert_eq!(solids.parameter_from(&[], &line(50.)).unwrap(), Some(0.25));
-    assert_eq!(solids.parameter_from(&[], &line(60.)).unwrap(), None);
+    assert_eq!(
+        solids.contact_from(&[], &line(50.)).unwrap().unwrap().0,
+        0.25
+    );
+    assert_eq!(solids.contact_from(&[], &line(60.)).unwrap(), None);
 
     let lost = Solids {
         files: Default::default(),

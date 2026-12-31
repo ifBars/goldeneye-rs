@@ -428,7 +428,7 @@ fn unsupported_layouts_frame_indices_and_out_of_range_translation_masks_are_expl
             ..layout()
         },
         Layout {
-            frame_count: 129,
+            frame_count: MAXIMUM_FRAMES + 1,
             ..layout()
         },
         Layout {
@@ -462,4 +462,35 @@ fn auxiliary_channels_do_not_change_the_bone_records() {
         decode(&bytes, auxiliary, 0, [1, 0, 0, 0], budget()).unwrap(),
         decode(&bytes, layout(), 0, [1, 0, 0, 0], budget()).unwrap()
     );
+}
+
+#[test]
+fn a_clip_longer_than_128_frames_reads_its_later_segments() {
+    let segment = |delta, value| Segment {
+        delta,
+        mask: 1,
+        coefficients: vec![value],
+    };
+    // Every record opens with a seek table: three halfwords per further 128 frames.
+    // Read as keys, these would end the clip at once.
+    let seek = || Segment {
+        delta: 1000,
+        mask: 0,
+        coefficients: vec![],
+    };
+    let record = |keys: Vec<Segment>| [vec![seek(), seek(), seek()], keys].concat();
+    let bytes = payload(vec![
+        record(vec![segment(120, 0.), segment(99, 0.5)]),
+        record(vec![segment(219, 0.)]),
+        record(vec![segment(219, 0.)]),
+    ]);
+    let long = Layout {
+        frame_count: 220,
+        ..layout()
+    };
+    let x = |frame| {
+        let frame = decode(&bytes, long, frame, [1, 0, 0, 0], budget()).unwrap();
+        f32::from_bits(frame.rotations[0].quaternion_bits[0])
+    };
+    assert_eq!([x(120), x(121), x(219)], [0., 0.5, 0.5]);
 }

@@ -325,28 +325,25 @@ pub(crate) struct LivePhysicsContacts {
 }
 
 impl LivePhysicsContacts {
-    /// Adds the contacts of another collection, up to `capacity` in all. Its
-    /// record keys move up so that they do not meet the ones already here.
-    pub(crate) fn extend(&mut self, other: Self, capacity: usize) -> Result<()> {
-        const NEXT: u32 = 1 << 16;
+    /// Adds the contacts of another collection, whose record keys also start at
+    /// one, after those held here.
+    pub(crate) fn append(&mut self, other: Self) -> Result<()> {
         let keys = self
             .records
             .iter()
             .map(|record| record.collected_record_key);
-        let base = (keys.max().unwrap_or(0) / NEXT + 1) * NEXT;
-        let room = capacity.saturating_sub(self.records.len());
-        for mut record in other.records.into_iter().take(room) {
-            ensure!(
-                record.collected_record_key < NEXT,
-                "too many contact records"
-            );
-            record.collected_record_key += base;
+        let records = keys.max().unwrap_or(0);
+        for mut record in other.records {
+            record.collected_record_key = record
+                .collected_record_key
+                .checked_add(records)
+                .context("contact record key overflow")?;
             self.records.push(record);
         }
-        let triangles = other.triangles.triangles.into_iter();
-        let moved = triangles
-            .map(|((key, corners, first), triangle)| ((key + base, corners, first), triangle));
-        self.triangles.triangles.extend(moved);
+        for ((key, positions, corner), triangle) in other.triangles.triangles {
+            let key = (key + records, positions, corner);
+            self.triangles.triangles.insert(key, triangle);
+        }
         Ok(())
     }
 

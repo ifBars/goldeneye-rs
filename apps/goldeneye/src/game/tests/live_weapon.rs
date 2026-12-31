@@ -1,5 +1,5 @@
 use super::*;
-use ge_core::combat::{GunId, STAND_IN_PISTOL, WeaponSpec};
+use ge_core::combat::{GunId, Pellets, STAND_IN_PISTOL, WeaponSpec};
 
 const DT: f32 = 1. / 60.;
 const FIRE: Option<(ControlDevice, Buttons)> = Some((ControlDevice::Remote, Buttons::B));
@@ -153,8 +153,10 @@ fn impacts_are_counted_marked_and_fade() {
 fn every_layout_switches_guns_once_per_press() {
     for (device, button) in [
         (ControlDevice::Remote, Buttons::ONE_X),
+        (ControlDevice::Remote, Buttons::DPAD_DOWN),
         (ControlDevice::Classic, Buttons::ONE_X),
-        (ControlDevice::GameCube, Buttons::TWO_Y),
+        (ControlDevice::Classic, Buttons::DPAD_RIGHT),
+        (ControlDevice::GameCube, Buttons::DPAD_RIGHT),
     ] {
         let mut weapon = LiveWeapon::default();
         weapon.equip(Arsenal::new(vec![gun(1, 5), gun(2, 9)]).unwrap());
@@ -255,4 +257,105 @@ fn the_press_that_ends_a_pause_does_not_fire() {
     assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
     weapon.step(0, REST, centred(), DT).unwrap();
     assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_some());
+}
+
+#[test]
+fn a_grenade_puts_the_gun_away_until_it_has_been_thrown() {
+    for (device, button) in [
+        (ControlDevice::Remote, Buttons::PLUS),
+        (ControlDevice::Classic, Buttons::R),
+        (ControlDevice::GameCube, Buttons::TWO_Y),
+    ] {
+        let mut weapon = armed();
+        let (fire, _) = super::buttons(device);
+        let mut hold = |buttons, seconds: f32| {
+            let mut tosses = Vec::new();
+            let mut shots = 0;
+            for _ in 0..(seconds / DT).round() as usize {
+                let shot = weapon.step(0, Some((device, buttons)), centred(), DT);
+                shots += usize::from(shot.unwrap().is_some());
+                tosses.extend(weapon.toss);
+            }
+            (tosses, shots, weapon.grenades.count())
+        };
+        hold(Buttons::NONE, DT);
+        let (tosses, shots, _) = hold(button.union(fire), 1.);
+        assert_eq!((tosses, shots), (vec![Toss::Started], 0), "{device:?}");
+        let (tosses, _, left) = hold(Buttons::NONE, 1.5);
+        assert!(matches!(tosses[..], [Toss::Thrown { .. }, Toss::Finished]));
+        assert_eq!(left, SPAWN_GRENADES - 1);
+        assert_eq!(hold(fire, DT).1, 1);
+    }
+}
+
+#[test]
+fn a_melee_blocks_the_trigger_and_lands_once() {
+    for (device, button) in [
+        (ControlDevice::Remote, Buttons::DPAD_LEFT),
+        (ControlDevice::Classic, Buttons::L),
+        (ControlDevice::GameCube, Buttons::ZR.union(Buttons::B)),
+    ] {
+        let mut weapon = armed();
+        let mut shots = 0;
+        let mut live = 0;
+        let fire = super::buttons(device).0;
+        for frame in 0..60 {
+            let buttons = match frame {
+                0 => Buttons::NONE,
+                1..10 => button,
+                _ if frame % 2 == 0 => fire,
+                _ => Buttons::NONE,
+            };
+            let held = Some((device, buttons));
+            let shot = weapon.step(0, held, centred(), DT).unwrap();
+            // 0.7 seconds after the press.
+            if (frame as f32) * DT < 0.7 {
+                assert!(shot.is_none(), "{device:?} fired in frame {frame}");
+            }
+            shots += usize::from(shot.is_some());
+            if weapon.melee_live() {
+                live += 1;
+                weapon.land_melee();
+            }
+        }
+        assert_eq!(live, 1, "{device:?}");
+        assert!(shots > 0, "{device:?}");
+    }
+}
+
+#[test]
+fn a_shell_sends_one_pellet_in_each_frame() {
+    let spec = WeaponSpec {
+        pellets: Pellets {
+            count: 5,
+            cone: 0.1,
+        },
+        ..STAND_IN_PISTOL
+    };
+    let id = GunId {
+        inventory_key: 1,
+        attachments: 0,
+    };
+    let mut weapon = LiveWeapon::default();
+    weapon.equip(Arsenal::new(vec![Gun::full(id, spec).unwrap()]).unwrap());
+    weapon.step(0, REST, centred(), DT).unwrap();
+    let pellets: Vec<_> = (0..10)
+        .map(|frame| {
+            let held = if frame == 0 { FIRE } else { REST };
+            weapon.step(0, held, centred(), DT).unwrap()
+        })
+        .collect();
+    assert!(pellets[..5].iter().all(Option::is_some));
+    assert!(pellets[5..].iter().all(Option::is_none));
+    let ways: Vec<_> = pellets
+        .iter()
+        .flatten()
+        .map(|shot| shot.direction)
+        .collect();
+    assert!(ways.windows(2).all(|pair| pair[0] != pair[1]));
+    assert_eq!(weapon.evidence().shots, 1);
+    assert_eq!(
+        weapon.ammo().unwrap().magazine,
+        STAND_IN_PISTOL.magazine - 1
+    );
 }

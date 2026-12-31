@@ -1,5 +1,5 @@
 //! The guns one player carries, one of them in hand.
-use super::{Ammo, Controls, StepEvents, Weapon, WeaponSpec};
+use super::{Ammo, Controls, FireMode, Perks, StepEvents, Weapon, WeaponSpec};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
@@ -18,6 +18,12 @@ pub struct GunId {
 pub struct Gun {
     id: GunId,
     weapon: Weapon,
+    /// What the fire-mode button goes through besides the launcher.
+    modes: Vec<FireMode>,
+    mode: usize,
+    /// A grenade launcher under the barrel, with its own numbers and rounds.
+    launcher: Option<Weapon>,
+    launching: bool,
 }
 
 impl Gun {
@@ -26,7 +32,77 @@ impl Gun {
         Ok(Self {
             id,
             weapon: Weapon::new(spec)?,
+            modes: vec![spec.mode],
+            mode: 0,
+            launcher: None,
+            launching: false,
         })
+    }
+
+    /// Adds the other firing modes and a loaded launcher. The gun keeps the
+    /// mode of its numbers.
+    pub fn with_modes(
+        mut self,
+        others: impl IntoIterator<Item = FireMode>,
+        launcher: Option<WeaponSpec>,
+    ) -> Result<Self> {
+        for mode in others {
+            ensure!(mode != FireMode::Burst(0), "weapon burst holds no rounds");
+            if !self.modes.contains(&mode) {
+                self.modes.push(mode);
+            }
+        }
+        self.launcher = launcher.map(Weapon::new).transpose()?;
+        Ok(self)
+    }
+
+    /// Goes to the next firing mode, with the launcher last. Returns whether
+    /// anything changed.
+    fn next_mode(&mut self) -> bool {
+        let count = self.modes.len() + usize::from(self.launcher.is_some());
+        if count < 2 || self.active().firing() {
+            return false;
+        }
+        self.active_mut().stow();
+        let at = if self.launching {
+            self.modes.len()
+        } else {
+            self.mode
+        };
+        let next = (at + 1) % count;
+        self.launching = next == self.modes.len();
+        if let Some(mode) = self.modes.get(next) {
+            self.mode = next;
+            self.weapon.set_mode(*mode);
+        }
+        true
+    }
+
+    fn weapons(&mut self) -> impl Iterator<Item = &mut Weapon> {
+        std::iter::once(&mut self.weapon).chain(&mut self.launcher)
+    }
+
+    fn fit(&mut self, perks: Perks) {
+        self.weapons().for_each(|weapon| weapon.fit(perks));
+    }
+
+    /// The launcher is what fires now.
+    pub fn launching(&self) -> bool {
+        self.launching
+    }
+
+    fn active(&self) -> &Weapon {
+        self.launcher
+            .as_ref()
+            .filter(|_| self.launching)
+            .unwrap_or(&self.weapon)
+    }
+
+    fn active_mut(&mut self) -> &mut Weapon {
+        self.launcher
+            .as_mut()
+            .filter(|_| self.launching)
+            .unwrap_or(&mut self.weapon)
     }
 
     /// A gun with the ammunition it was found or dropped with.
@@ -40,12 +116,14 @@ impl Gun {
         self.id
     }
 
+    /// The numbers of what fires now.
     pub fn spec(&self) -> &WeaponSpec {
-        self.weapon.spec()
+        self.active().spec()
     }
 
+    /// The rounds of what fires now.
     pub fn ammo(&self) -> Ammo {
-        self.weapon.ammo()
+        self.active().ammo()
     }
 }
 
@@ -61,6 +139,15 @@ pub enum Pickup {
     NoRoom(Gun),
 }
 
+/// A switch as its watchers see it, in seconds since each half began.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SwitchProgress {
+    /// The gun in hand goes away.
+    Lowering(f32),
+    /// The gun in hand comes up.
+    Raising(f32),
+}
+
 /// The two halves of a switch, with the seconds left.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Switch {
@@ -68,6 +155,8 @@ enum Switch {
     Idle,
     /// The gun in hand goes away, and `next` follows.
     Lowering { left: f32, next: usize },
+    /// Out of use for a grenade or a melee.
+    Away,
     /// The gun in hand comes up.
     Raising { left: f32 },
 }
@@ -77,6 +166,7 @@ pub struct Arsenal {
     guns: Vec<Gun>,
     held: usize,
     switch: Switch,
+    perks: Perks,
 }
 
 impl Arsenal {
@@ -95,6 +185,20 @@ impl Arsenal {
         })
     }
 
+    /// Adds the loadout's perks. Full magazines are full after it too.
+    pub fn with_perks(mut self, perks: Perks) -> Self {
+        self.perks = perks;
+        for weapon in self.guns.iter_mut().flat_map(Gun::weapons) {
+            weapon.fit(perks);
+            weapon.top_up();
+        }
+        self
+    }
+
+    pub fn perks(&self) -> Perks {
+        self.perks
+    }
+
     pub fn guns(&self) -> &[Gun] {
         &self.guns
     }
@@ -105,32 +209,28 @@ impl Arsenal {
 
     /// A gun is in hand and neither reloading nor being switched.
     pub fn ready(&self) -> bool {
-        !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
+        !self.switching() && self.held().is_some_and(|gun| !gun.active().reloading())
     }
 
-    /// How far out of sight a switch has the gun in hand, from 0 to 1.
-    pub fn lowered(&self) -> f32 {
-        let Some(handling) = self.held().map(|gun| gun.spec().handling) else {
-            return 0.;
-        };
-        let share = |left: f32, whole: f32| {
-            if whole > 0. {
-                (left / whole).clamp(0., 1.)
-            } else {
-                0.
-            }
-        };
+    /// Which half of a switch is running, and the seconds since it began.
+    pub fn switch_progress(&self) -> Option<SwitchProgress> {
+        let handling = self.held()?.spec().handling;
         match self.switch {
-            Switch::Idle => 0.,
-            Switch::Lowering { left, .. } => 1. - share(left, handling.lower),
-            Switch::Raising { left } => share(left, handling.raise),
+            Switch::Idle => None,
+            // Out of sight, as after going all the way down.
+            Switch::Away => Some(SwitchProgress::Lowering(handling.lower)),
+            Switch::Lowering { left, .. } => {
+                Some(SwitchProgress::Lowering((handling.lower - left).max(0.)))
+            }
+            Switch::Raising { left } => {
+                Some(SwitchProgress::Raising((handling.raise - left).max(0.)))
+            }
         }
     }
 
-    /// Seconds into a running reload, and its whole length.
-    pub fn reload(&self) -> Option<[f32; 2]> {
-        let gun = self.held()?;
-        Some([gun.weapon.reload_seconds()?, gun.spec().handling.reload])
+    /// Seconds into a running reload.
+    pub fn reload_seconds(&self) -> Option<f32> {
+        self.held()?.active().reload_seconds()
     }
 
     pub fn switching(&self) -> bool {
@@ -143,6 +243,7 @@ impl Arsenal {
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
         match self.switch {
             Switch::Idle => {}
+            Switch::Away => return StepEvents::default(),
             Switch::Lowering { left, next } => {
                 let left = left - dt;
                 self.switch = if left > 0. {
@@ -166,7 +267,7 @@ impl Arsenal {
         }
         self.guns
             .get_mut(self.held)
-            .map(|gun| gun.weapon.step(controls, dt))
+            .map(|gun| gun.active_mut().step(controls, dt))
             .unwrap_or_default()
     }
 
@@ -175,7 +276,7 @@ impl Arsenal {
     /// there is another gun.
     pub fn switch_next(&mut self) -> bool {
         let count = self.guns.len();
-        if count < 2 {
+        if count < 2 || self.switch == Switch::Away {
             return false;
         }
         self.switch = if let Switch::Lowering { left, next } = self.switch {
@@ -184,7 +285,7 @@ impl Arsenal {
                 next: (next + 1) % count,
             }
         } else {
-            let weapon = &mut self.guns[self.held].weapon;
+            let weapon = self.guns[self.held].active_mut();
             weapon.stow();
             Switch::Lowering {
                 left: weapon.spec().handling.lower,
@@ -192,6 +293,31 @@ impl Arsenal {
             }
         };
         true
+    }
+
+    /// Changes the firing mode of the gun in hand. Refused during a shot or a
+    /// switch; a running reload is lost.
+    pub fn next_mode(&mut self) -> bool {
+        !self.switching() && self.guns.get_mut(self.held).is_some_and(Gun::next_mode)
+    }
+
+    /// Takes the gun out of use for a grenade or a melee, dropping any reload
+    /// or switch.
+    pub fn put_away(&mut self) {
+        if let Some(gun) = self.guns.get_mut(self.held) {
+            gun.active_mut().stow();
+        }
+        self.switch = Switch::Away;
+    }
+
+    /// Takes the gun out again after [`Self::put_away`].
+    pub fn take_out(&mut self) {
+        self.switch = self.raise(0.);
+    }
+
+    /// Uses the gun again at once after [`Self::put_away`].
+    pub fn resume(&mut self) {
+        self.switch = Switch::Idle;
     }
 
     /// The gun now in hand comes up, `late` seconds (negative) into it.
@@ -207,6 +333,7 @@ impl Arsenal {
     pub fn pick_up(&mut self, mut gun: Gun) -> Pickup {
         let same = self.guns.iter().position(|own| own.id == gun.id);
         if same.is_none() && self.guns.len() < MAX_GUNS {
+            gun.fit(self.perks);
             self.guns.push(gun);
             return Pickup::Added;
         }
@@ -228,7 +355,9 @@ impl Arsenal {
         let find = |same: &dyn Fn(&Gun) -> bool| self.guns.iter().position(same);
         let like = find(&|own| own.id == gun.id)
             .or_else(|| find(&|own| own.id.inventory_key == gun.id.inventory_key));
-        let rounds = like.map_or(0, |at| self.guns[at].weapon.add_reserve(gun.ammo().total()));
+        let rounds = like.map_or(0, |at| {
+            self.guns[at].weapon.add_reserve(gun.weapon.ammo().total())
+        });
         if rounds > 0 {
             gun.weapon.set_ammo(Ammo::default());
         }
@@ -237,11 +366,13 @@ impl Arsenal {
 
     /// Takes `gun` in hand in place of the current one, which is returned with
     /// its ammunition to be dropped.
-    pub fn swap(&mut self, gun: Gun) -> Option<Gun> {
+    pub fn swap(&mut self, mut gun: Gun) -> Option<Gun> {
+        gun.fit(self.perks);
         let dropped = match self.guns.get_mut(self.held) {
             Some(held) => {
                 let mut dropped = std::mem::replace(held, gun);
-                dropped.weapon.stow();
+                dropped.active_mut().stow();
+                dropped.fit(Perks::default());
                 Some(dropped)
             }
             None => {
@@ -275,12 +406,13 @@ impl Arsenal {
         }
     }
 
-    /// Empties the arsenal for a death and returns the gun in hand, the only one
+    /// Empties the arsenal, perks included, for a death and returns the gun in hand, the only one
     /// that is dropped.
     pub fn die(&mut self) -> Option<Gun> {
         let Self { mut guns, held, .. } = std::mem::take(self);
         let mut dropped = (held < guns.len()).then(|| guns.swap_remove(held))?;
-        dropped.weapon.stow();
+        dropped.active_mut().stow();
+        dropped.fit(Perks::default());
         Some(dropped)
     }
 }

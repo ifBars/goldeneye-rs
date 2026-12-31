@@ -73,6 +73,8 @@ pub struct MissionContext {
     spawn: PreparedSpawn,
     worlds: WorldBindings,
     player_components: Option<PlayerComponents>,
+    /// Objects that belong to triggers; read only for a match's maps.
+    props: super::props::Props,
     evidence: Evidence,
 }
 
@@ -105,7 +107,14 @@ impl MissionContext {
     /// none, and their original character choice has not been reconstructed.
     /// Player queries on the result fail instead of supplying a default.
     pub fn load_maps(assets: &mut GameAssets, level: u32) -> Result<Self> {
-        Self::load_parts(assets, level, Difficulty::Agent, 0, false)
+        let mut context = Self::load_parts(assets, level, Difficulty::Agent, 0, false)?;
+        context.place_props()?;
+        Ok(context)
+    }
+
+    pub(super) fn place_props(&mut self) -> Result<()> {
+        self.props = super::props::Props::read(self)?;
+        Ok(())
     }
 
     fn load_parts(
@@ -260,6 +269,7 @@ impl MissionContext {
             spawn,
             worlds,
             player_components,
+            props: super::props::Props::default(),
             evidence,
         })
     }
@@ -307,6 +317,15 @@ impl MissionContext {
 
     pub fn source_spawn_plan(&self) -> &ge_core::mission::spawn::SourceSpawnPlan {
         self.spawn.plan()
+    }
+
+    /// The solid objects of the level's triggers that are there from now on.
+    pub(crate) fn set_solid_objects(&mut self, solids: super::solids::Solids) {
+        self.props.solids = solids;
+    }
+
+    pub(crate) fn props(&self) -> &super::props::Props {
+        &self.props
     }
 
     pub(super) fn map_instances(&self) -> &[super::world::MapDataInstance] {

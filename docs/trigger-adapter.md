@@ -166,7 +166,7 @@ crouching and aiming down the sights from the live player.
 Buttons and doors work by Use (`live_triggers/door.rs`). `Range0c` and `Range82`
 triggers refresh each frame while active; the nearest one that offers Use puts a
 prompt on the first player's half, and a fresh press then goes to it before any gun
-on the ground. The press sends the trigger its side message and 0x10, posts event
+on the ground, vault or climb. The press sends the trigger its side message and 0x10, posts event
 0x105 to its script, or both, as numeric 3 says. A door answers 0x10 (open), 0x11
 (close), 0xa5 (unlock), 0xa9 (both) and 0xa6 (no more Use). It closes once the
 player is as far away as numeric 5 says, and some doors open for a living enemy in
@@ -178,7 +178,8 @@ the player pulling the cover away.
 
 A closed door is an upright box of the original doors' size that stops both
 players (`ge_core::movement::barrier`) and shots, and is drawn as a plain board.
-It goes at once; the original's two panels slide apart for 21 frames.
+It goes at once; the original's two panels slide apart for 21 frames. Grenades and
+rockets do not meet closed doors yet.
 
 Hidden runs can visit the level: `play --dev-visit FRAME:ROW` (repeatable) stands
 the first player just before the trigger of that map row, looking along it,

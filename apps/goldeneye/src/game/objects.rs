@@ -5,7 +5,7 @@
 //! Every model keeps the pose it has when it first appears; moving ones do not
 //! move yet. A destructible object stays at frame 0, before any damage.
 use std::{
-    collections::{BTreeMap, HashMap, btree_map::Entry},
+    collections::{BTreeMap, HashMap},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -24,23 +24,24 @@ use ge_assets::{
 };
 use ge_core::{
     collision::{
-        collector::{CollectionContext, GeometryFilter, RecordBuffer},
-        dispatch::{DispatchLimits, DispatchRequest, QuerySphere, collect},
+        collector::{GeometryFilter, RecordBuffer},
+        dispatch::QuerySphere,
     },
     frontend_animation::{Key, Pose, sample_quaternion, sample_vector},
     mission::triggers::{Registry, TriggerId, TriggerKind, runtime::property},
-    movement::contact::request::ContactRequest,
 };
 use ge_render::Switches;
 
 use super::{
-    live_weapon::LINE_FILTER_SLOT,
+    level_line::FILTER_SLOT,
     presentation::{ScenePayload, material, used_bindings},
 };
 use crate::{
-    mesh_query::{LivePhysicsContacts, query_physics_contacts},
-    mission::MissionContext,
-    world_line::{LineSnapshot, node_parameter},
+    mission::{
+        MissionContext,
+        solids::{EVERYTHING, RECORDS, Solid, Solids},
+    },
+    world_line::LineSnapshot,
 };
 
 const OWN_FILE: u32 = u32::MAX;
@@ -72,25 +73,6 @@ impl Part {
         let during = |[from, to]: [f32; 2]| from <= frame && frame < to;
         self.frames.is_none_or(during)
     }
-}
-
-/// A model that blocks the way.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Solid {
-    file: u32,
-    /// Address of its geometry for moving bodies.
-    node: u32,
-    /// The one for bullets, which a model can have apart.
-    line_node: Option<u32>,
-    matrix: [f32; 16],
-}
-
-/// The solid models that are there now.
-#[derive(Clone, Default)]
-pub(super) struct Solids {
-    now: Vec<Solid>,
-    /// Files the level itself does not keep.
-    files: Arc<HashMap<u32, Edb>>,
 }
 
 #[derive(Default)]
@@ -453,7 +435,7 @@ fn solid(edb: &Edb, part: &Part) -> Result<Option<Solid>> {
         return Ok(None);
     };
     let lines = GeometryFilter {
-        current_slot: LINE_FILTER_SLOT,
+        current_slot: FILTER_SLOT,
         flags_raw: 0,
     };
     let solid = Solid {
@@ -479,112 +461,14 @@ fn solid(edb: &Edb, part: &Part) -> Result<Option<Solid>> {
         delta: [0., -200., 0.],
         constructor_delta: None,
         maximum_parameter: 1.,
-        filter_slot: LINE_FILTER_SLOT,
+        filter_slot: FILTER_SLOT,
         filter_flags: 0,
         required_any: 0,
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    solid.parameter(edb, &line)?;
+    solid.contact(edb, &line)?;
     Ok((!records.records().is_empty()).then_some(solid))
-}
-
-const RECORDS: usize = 4096;
-/// The filter the level's own contacts use.
-const EVERYTHING: GeometryFilter = GeometryFilter {
-    current_slot: 0,
-    flags_raw: 0,
-};
-
-impl Solid {
-    fn parameter(&self, edb: &Edb, line: &LineSnapshot) -> Result<Option<f32>> {
-        let Some(node) = self.line_node else {
-            return Ok(None);
-        };
-        node_parameter(edb, node, &self.matrix, line)
-    }
-
-    fn append(
-        &self,
-        edb: &Edb,
-        query: QuerySphere,
-        ordinal: u32,
-        records: &mut RecordBuffer,
-    ) -> Result<()> {
-        let request = DispatchRequest {
-            query,
-            context: CollectionContext::map_placement(self.matrix, ordinal),
-            optional_context_key: 0,
-            traversal_flags: 0,
-            collection_flags: 0,
-        };
-        let mut source = crate::geometry_source::Source(edb.geometry());
-        let limits = DispatchLimits::default();
-        collect(&mut source, self.node, &request, records, limits)?;
-        Ok(())
-    }
-}
-
-impl Solids {
-    /// Where a line first meets one of these, as a fraction of its `delta`.
-    pub fn parameter(&self, context: &MissionContext, line: &LineSnapshot) -> Result<Option<f32>> {
-        self.parameter_from(context.retained_resources(), line)
-    }
-
-    fn parameter_from(&self, resident: &[Edb], line: &LineSnapshot) -> Result<Option<f32>> {
-        let mut nearest: Option<f32> = None;
-        for solid in &self.now {
-            let met = solid.parameter(self.file(resident, solid.file)?, line)?;
-            nearest = nearest.into_iter().chain(met).reduce(f32::min);
-        }
-        Ok(nearest)
-    }
-
-    fn file<'a>(&'a self, resident: &'a [Edb], token: u32) -> Result<&'a Edb> {
-        let resident = resident.iter().find(|edb| edb.header.hash == token);
-        let edb = resident.or_else(|| self.files.get(&token));
-        edb.context("the file of a solid object is not kept")
-    }
-
-    /// Adds what a moving body touches of these to `contacts`.
-    pub fn collect(
-        &self,
-        context: &MissionContext,
-        request: &ContactRequest,
-        contacts: &mut LivePhysicsContacts,
-    ) -> Result<()> {
-        self.collect_from(context.retained_resources(), request, contacts)
-    }
-
-    fn collect_from(
-        &self,
-        resident: &[Edb],
-        request: &ContactRequest,
-        contacts: &mut LivePhysicsContacts,
-    ) -> Result<()> {
-        let file = |token| self.file(resident, token);
-        let query = QuerySphere {
-            origin: request.origin[..3].try_into()?,
-            radius: request.radius,
-        };
-        let mut by_file: BTreeMap<u32, RecordBuffer> = BTreeMap::new();
-        for (solid, ordinal) in self.now.iter().zip(0..) {
-            let records = match by_file.entry(solid.file) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    entry.insert(RecordBuffer::new(request.record_capacity as usize)?)
-                }
-            };
-            solid.append(file(solid.file)?, query, ordinal, records)?;
-        }
-        for (token, records) in by_file {
-            if !records.records().is_empty() {
-                let touched = query_physics_contacts(file(token)?, records.records(), request)?;
-                contacts.extend(touched, request.contact_capacity as usize)?;
-            }
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

@@ -1,151 +1,242 @@
-//! The first-person arms and the pistol they hold.
+//! The first-person arms and the gun they hold.
 //!
-//! The arms play one idle clip, fixed to the view the game already commits.
-//! The original moves the live player's own first-person skeleton through its
-//! script and layer system. Until its clips are bound, firing pushes these back,
-//! aiming slides them under the eye, and reloading or switching dips them out
-//! of sight. Those three movements are authored.
-use super::{Clip, PISTOL, Rig, load_clip, select};
+//! The clips are the ones the game's own scripts name, fixed to the view the
+//! game already commits. How they are mixed is a native stand-in: the original
+//! moves the live player's own first-person skeleton through its script and
+//! layer system.
+use super::{
+    Clip, Fade, Ground, Rig, SkinSource, blend,
+    guns::{self, ArmsPlan, Grip, GunFiles, Shots},
+    load_clip, select_all,
+};
 use anyhow::{Context, Result};
 use ge_assets::{resource::GameAssets, scene::Vertex};
-use ge_core::camera::CameraView;
+use ge_core::{
+    animation::skeleton::LocalPose,
+    camera::CameraView,
+    combat::{GunId, SwitchProgress},
+};
 
-const RESOURCE: u32 = 0x010a_0034;
-const SKIN: u32 = 0x0d00_016f;
-const ANIMATIONS: u32 = 0x0102_0016;
-const IDLE: u32 = 0x8300_000b;
 /// The bone the original reads the view from.
 const CAMERA_TAG: u32 = 0x28;
+/// Seconds a change between clips takes.
+const FADE_SECONDS: f32 = 0.1;
+/// Speeds that play the walking and the running clip as they are, and those
+/// clips' keys. The keys' meaning is inferred.
+const PACES: [[f32; 2]; 3] = [[0., 0.5], [2., 0.7], [4.2, 1.]];
 
-/// How far a shot pushes the gun back, and the seconds it takes to return.
-const KICK: f32 = 0.03;
-const KICK_SECONDS: f32 = 0.15;
-/// How far a reload lowers the arms, and the seconds spent going each way.
-const DIP: f32 = 0.35;
-const DIP_SECONDS: f32 = 0.25;
+/// Arms with one gun.
+pub struct ArmsSet {
+    pub rig: Rig,
+    /// Standing to running, by key.
+    pub(super) idle: Vec<(f32, Clip)>,
+    pub(super) aimed: Clip,
+    /// From the hip and aimed.
+    pub(super) fire: [Clip; 2],
+    pub(super) reload: Clip,
+    pub(super) lower: Clip,
+    pub(super) raise: Clip,
+}
 
 pub struct Arms {
-    pub rig: Rig,
-    pub(super) idle: Clip,
+    pub(super) guns: Vec<(GunId, ArmsSet)>,
     pub(super) camera: usize,
 }
 
-/// What a player does with the gun this frame.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Grip {
-    /// From 0 at the hip to 1 at the eye.
-    pub raised: f32,
-    /// Shots so far; a change means the gun fired.
-    pub shots: u64,
-    /// How far out of sight a switch has the gun, from 0 to 1.
-    pub lowered: f32,
-    /// Seconds into a running reload, and its whole length.
-    pub reload: Option<[f32; 2]>,
+impl Arms {
+    pub fn load(
+        assets: &mut GameAssets,
+        files: &GunFiles,
+        guns: &[GunId],
+        source: &SkinSource,
+    ) -> Result<Self> {
+        let edb = assets.load_edb(&format!("0x{:08x}", source.resource))?;
+        let skins = select_all(&edb, source)?;
+        let (skin, _) = skins.first().context("arms have no skin")?;
+        let clip = |reference| load_clip(&edb, skin, &files.arms, reference);
+        let load = |gun, plan: ArmsPlan| {
+            let [hip, aimed] = plan.fire.map(clip);
+            Ok(ArmsSet {
+                idle: plan
+                    .idle
+                    .iter()
+                    .map(|idle| Ok((idle.key, clip(idle.animation)?)))
+                    .collect::<Result<_>>()?,
+                aimed: clip(plan.aimed)?,
+                fire: [hip?, aimed?],
+                reload: clip(plan.reload)?,
+                lower: clip(plan.lower)?,
+                raise: clip(plan.raise)?,
+                rig: Rig::load(assets, &edb, &skins, &files.guns, files.look(gun))?,
+            })
+        };
+        Ok(Self {
+            guns: guns::each(
+                guns,
+                "in first person",
+                |gun| files.arms_plan(gun),
+                guns::fallback_arms,
+                load,
+            )?,
+            camera: skin
+                .find_tag(&edb, CAMERA_TAG, 4096)?
+                .context("arms have no camera bone")?
+                .bone_index
+                .into(),
+        })
+    }
+
+    pub(super) fn held(&self, gun: Option<GunId>) -> Result<usize> {
+        guns::held(&self.guns, gun)
+    }
+
+    /// The corners in the world, with the camera bone on `view`'s eye. The
+    /// bone looks along its own -Z with +Y up, as the eye producer reads it.
+    pub(super) fn corners(&self, motion: &ArmsMotion, view: &CameraView) -> Result<Vec<Vertex>> {
+        let back = unit(subtract(view.eye, view.target))?;
+        let right = unit(cross(view.up, back))?;
+        let axes = [right, cross(back, right), back];
+        let set = &self.guns[self.held(motion.grip.gun)?].1;
+        let palette = set.rig.palette(&motion.locals(set))?;
+        let (bone, joint) = palette
+            .get(self.camera)
+            .zip(set.rig.joints.get(self.camera))
+            .context("camera bone is outside the skeleton")?;
+        let from = bone.point(*joint);
+        let gun = set.rig.gun.places(&motion.grip, &motion.shots)?;
+        set.rig.corners(&palette, &gun, |point| {
+            let offset = subtract(point, from);
+            // Into the bone's own axes, then out along the view's.
+            let own: [f32; 3] =
+                std::array::from_fn(|axis| (0..3).map(|row| bone.0[row][axis] * offset[row]).sum());
+            std::array::from_fn(|lane| {
+                view.eye[lane] + (0..3).map(|axis| own[axis] * axes[axis][lane]).sum::<f32>()
+            })
+        })
+    }
+}
+
+/// What the arms are busy with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Busy {
+    Holding,
+    Lowering,
+    Raising,
+    Reloading,
+    Firing,
 }
 
 /// One pair of arms' place in time.
 #[derive(Debug, Clone, Default)]
 pub struct ArmsMotion {
     seconds: f32,
-    shots: u64,
-    since_shot: Option<f32>,
+    /// How far through a step the arms are, from 0 to 1.
+    phase: f32,
+    ground: Ground,
+    shots: Shots,
+    grip: Grip,
+    fade: Fade,
 }
 
 impl ArmsMotion {
-    pub fn step(&mut self, grip: Grip, seconds: f32) {
-        self.seconds += seconds;
-        self.since_shot = if grip.shots > self.shots {
-            Some(0.)
-        } else {
-            self.since_shot.map(|since| since + seconds)
-        };
-        self.shots = grip.shots;
-    }
-
-    /// The arms' shift in the view's own axes: right, up and back.
-    fn shift(&self, grip: Grip, aimed: [f32; 2]) -> [f32; 3] {
-        let kick = self
-            .since_shot
-            .map_or(0., |since| (1. - since / KICK_SECONDS).max(0.));
-        let reload = grip.reload.map_or(0., |[done, whole]| {
-            (done.min(whole - done) / DIP_SECONDS).clamp(0., 1.)
-        });
-        let dip = reload.max(grip.lowered);
-        [
-            aimed[0] * grip.raised,
-            aimed[1] * grip.raised - DIP * dip,
-            KICK * kick,
-        ]
-    }
-}
-
-impl Arms {
-    pub fn load(assets: &mut GameAssets) -> Result<Self> {
-        let edb = assets.load_edb(&format!("0x{RESOURCE:08x}"))?;
-        let owner = assets.load_edb(&format!("0x{ANIMATIONS:08x}"))?;
-        let skin = select(&edb, SKIN)?;
-        Ok(Self {
-            idle: load_clip(&edb, &skin, &owner, IDLE)?,
-            camera: skin
-                .find_tag(&edb, CAMERA_TAG, 4096)?
-                .context("arms have no camera bone")?
-                .bone_index
-                .into(),
-            rig: Rig::load(assets, &edb, &skin, PISTOL)?,
-        })
-    }
-
-    /// The corners in the world, with the camera bone on `view`'s eye. The
-    /// bone looks along its own -Z with +Y up, as the eye producer reads it.
-    pub(super) fn corners(
-        &self,
-        motion: &ArmsMotion,
+    /// Advance by `seconds` for a player at `position`.
+    pub fn step(
+        &mut self,
+        arms: &Arms,
         grip: Grip,
-        view: &CameraView,
-    ) -> Result<Vec<Vertex>> {
-        let back = unit(subtract(view.eye, view.target))?;
-        let right = unit(cross(view.up, back))?;
-        let axes = [right, cross(back, right), back];
-        let mut corners = self.seen(motion.seconds)?;
-        let shift = motion.shift(grip, sights(&corners[self.rig.carried..]));
-        for corner in &mut corners {
-            let own: [f32; 3] = std::array::from_fn(|axis| corner.position[axis] + shift[axis]);
-            corner.position = std::array::from_fn(|lane| {
-                view.eye[lane] + (0..3).map(|axis| own[axis] * axes[axis][lane]).sum::<f32>()
-            });
+        position: [f32; 3],
+        seconds: f32,
+    ) -> Result<()> {
+        if seconds <= 0. {
+            return Ok(());
         }
-        Ok(corners)
+        let set = &arms.guns[arms.held(grip.gun)?].1;
+        let before = self.clone();
+        self.grip = grip;
+        self.seconds += seconds;
+        self.ground.follow(position, seconds);
+        self.shots.step(&grip, seconds);
+        let busy = self.busy(set);
+        if grip.gun != before.grip.gun {
+            // Another gun comes up on its own; there is nothing to fade from.
+            self.fade = Fade::default();
+        } else if busy != before.busy(set) {
+            if busy == Busy::Firing {
+                // A shot shows at once.
+                self.fade = Fade::default();
+            } else {
+                self.fade.begin(before.locals(set));
+            }
+        }
+        self.fade.step(seconds, FADE_SECONDS);
+        let (slow, fast, amount) = self.pace(set);
+        let length = slow.seconds() + (fast.seconds() - slow.seconds()) * amount;
+        self.phase = (self.phase + seconds / length.max(0.01)).rem_euclid(1.);
+        Ok(())
     }
 
-    /// The idle clip's corners in the camera bone's axes: right, up and back.
-    fn seen(&self, seconds: f32) -> Result<Vec<Vertex>> {
-        let palette = self.rig.palette(&self.idle.at(seconds, true))?;
-        let (bone, joint) = palette
-            .get(self.camera)
-            .zip(self.rig.joints.get(self.camera))
-            .context("camera bone is outside the skeleton")?;
-        let from = bone.point(*joint);
-        self.rig.corners(&palette, |point| {
-            let offset = subtract(point, from);
-            std::array::from_fn(|axis| (0..3).map(|row| bone.0[row][axis] * offset[row]).sum())
-        })
+    /// The gun the arms hold.
+    pub(super) fn gun(&self) -> Option<GunId> {
+        self.grip.gun
     }
-}
 
-/// The shift right and up that puts the middle of the gun's top on the line
-/// of sight. The original's own aimed position is not known.
-fn sights(gun: &[Vertex]) -> [f32; 2] {
-    let mut sides = [f32::INFINITY, f32::NEG_INFINITY];
-    let mut top = f32::NEG_INFINITY;
-    for corner in gun {
-        let [x, y, _] = corner.position;
-        sides = [sides[0].min(x), sides[1].max(x)];
-        top = top.max(y);
+    fn busy(&self, set: &ArmsSet) -> Busy {
+        // As long as the longer of the clips that show.
+        let [hip, aimed] = &set.fire;
+        let fire = match self.grip.raised {
+            raised if raised <= 0. => hip.seconds(),
+            raised if raised >= 1. => aimed.seconds(),
+            _ => hip.seconds().max(aimed.seconds()),
+        };
+        match (self.grip.switch, self.grip.reload, self.shots.since) {
+            (Some(SwitchProgress::Lowering(_)), ..) => Busy::Lowering,
+            (Some(SwitchProgress::Raising(_)), ..) => Busy::Raising,
+            (_, Some(_), _) => Busy::Reloading,
+            (_, _, Some(since)) if since < fire => Busy::Firing,
+            _ => Busy::Holding,
+        }
     }
-    if gun.is_empty() {
-        return [0.; 2];
+
+    /// The two idle clips around the player's speed, and how far it is from
+    /// the first to the second.
+    fn pace<'a>(&self, set: &'a ArmsSet) -> (&'a Clip, &'a Clip, f32) {
+        let speed = self.ground.speed();
+        let mut key = PACES[0][1];
+        for pair in PACES.windows(2) {
+            let [[from, low], [to, high]] = [pair[0], pair[1]];
+            key += (high - low) * ((speed - from) / (to - from)).clamp(0., 1.);
+        }
+        let above = set.idle.partition_point(|(at, _)| *at <= key);
+        let fast = &set.idle[above.min(set.idle.len() - 1)];
+        let slow = &set.idle[above.saturating_sub(1)];
+        let span = fast.0 - slow.0;
+        let amount = if span > 0. {
+            ((key - slow.0) / span).clamp(0., 1.)
+        } else {
+            0.
+        };
+        (&slow.1, &fast.1, amount)
     }
-    [-(sides[0] + sides[1]) / 2., -top]
+
+    pub(super) fn locals(&self, set: &ArmsSet) -> Vec<LocalPose> {
+        let locals = match (self.busy(set), self.grip.switch) {
+            (Busy::Lowering, Some(SwitchProgress::Lowering(at))) => set.lower.at(at, false),
+            (Busy::Raising, Some(SwitchProgress::Raising(at))) => set.raise.at(at, false),
+            (Busy::Reloading, _) => set.reload.at(self.grip.reload.unwrap_or_default(), false),
+            (Busy::Firing, _) => {
+                let at = self.shots.since.unwrap_or_default();
+                let [hip, aimed] = &set.fire;
+                blend(&hip.at(at, false), &aimed.at(at, false), self.grip.raised)
+            }
+            _ => {
+                let (slow, fast, amount) = self.pace(set);
+                let step = |clip: &Clip| clip.at(self.phase * clip.seconds(), true);
+                let hip = blend(&step(slow), &step(fast), amount);
+                blend(&hip, &set.aimed.at(self.seconds, true), self.grip.raised)
+            }
+        };
+        self.fade.mix(locals, FADE_SECONDS)
+    }
 }
 
 fn subtract(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {

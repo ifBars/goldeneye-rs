@@ -212,6 +212,15 @@ fn reached_body_header_and_compressed_span_errors_do_not_become_misses() {
             .to_string()
             .contains("section")
     );
+    let mut data = fixture();
+    half(&mut data, 0xe4, 0x8001);
+    assert!(
+        Edb::parse(data)
+            .unwrap()
+            .skeletal_animation_in(0, Sections::Any, budget())
+            .unwrap()
+            .is_some()
+    );
     // The runtime-initialized high bit does not itself change section zero.
     let mut data = fixture();
     half(&mut data, 0xe4, 0x8000);

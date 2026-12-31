@@ -24,9 +24,20 @@ the heights that divide the body are authored.
   switches take as long as each gun's own arm animations: the times are the
   events in their scripts (`weapon_static::arm_times`). If those cannot be read,
   the game says so and uses authored times. These rules follow
-  the original; the switch button (the 1 key, a pad's top face button) is
-  authored. Nothing
-  places or drops guns in the world yet.
+  the original. Next gun is D-pad right on a pad, as in the original's presets,
+  and also the top face button; on the keyboard it is the 1 key. Nothing places
+  or drops guns in the world yet.
+- `Grenades` is the throwing hand and `Frag` a grenade in the world. A spawn
+  brings two. The grenade button (G, or a pad's right shoulder) puts the gun
+  away; the pin comes out after 0.3 seconds and starts a 3 second fuse, letting
+  go throws from 0.6 seconds on, and the gun comes back. Holding on too long
+  bursts it in the hand, and a dying player drops one whose pin is out. It flies
+  as a small sphere at 19 units a second, or 10 at a target nearer than 4.5, and
+  keeps 35% of its speed into a surface and half of its speed along it. A blast
+  does 1.5 times full health within 3 units of a player's feet and nothing at 6,
+  to its thrower too. One line, from just above the blast to a metre above the
+  feet, decides cover. These numbers are the original's. Its spin, and starting
+  the flight at the hand instead of the eye, are missing.
 - `Sights` raises the gun while aim is held: 0.24 seconds in and 0.2 out, as in
   the original. The view narrows from 49 degrees to the gun's own angle, which
   comes from its row. The easing between them is authored. Reloading, switching
@@ -38,6 +49,10 @@ the heights that divide the body are authored.
   it. A gun that has rested for its settle time shoots straight even while the
   reticle is still open. The random draws are the host's own, and whether a
   shot's own kick widens it is not known; here it does not.
+- `Melee` is a swing with the gun (F, or a pad's left shoulder). It lands between
+  0.2 and 0.43 seconds after the press and kills, as in the original. It cancels
+  a reload, and a wall stops it. The reach of 1.5 units, the 45 degree angle and
+  the 0.7 seconds until the gun fires again are authored.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
@@ -93,7 +108,10 @@ steps it after that player's camera is committed:
 4. Aim is the right mouse button or the left trigger. `LiveWeapon::raised` hands
    the zoom to the player's camera and to the next frame's movement, which walks
    at the aiming speed. See [aiming](aiming.md) for how it slows turning.
-5. An orange dot marks each impact for 0.6 seconds, visible through walls.
+5. `live_grenades.rs` steps every grenade against the same level lines and gives
+   its damage to the match with the frame's shots. Grenades and blasts are drawn
+   as plain cubes, which are stand-ins.
+6. An orange dot marks each impact for 0.6 seconds, visible through walls.
 
 A match must resolve every player's shot against the same bodies before it
 applies damage, so frame order cannot decide a duel.
@@ -102,8 +120,8 @@ The Tutorial player starts with item `02000830`, which has no ammunition, so
 nothing changes in New Game by default. `play --stand-in-weapon` starts it with
 the P99, `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun, and
 `=loadout` with the main gun and sidearm of a new profile's multiplayer loadout
-(row `7d09001f` of sheet `14000038` in `0109003c`). Perks and equipment in that
-row are not read. Attachments are kept on the gun but change nothing yet.
+(row `7d09001f` of sheet `14000038` in `0109003c`). Its perks are read (see below); its
+equipment is not.
 
 ## Numbers from the disc
 
@@ -114,10 +132,56 @@ of 100; `ge_core::combat` uses fractions of full health. Range is the bullet's
 speed times its life. The original's bullets take time to fly; these land at
 once.
 
+A shotgun's shell is five bullets that each do the gun's whole damage. One
+leaves in each frame, up to the row's `+0x3c` times 0.225 degrees from the
+shot's own line, and each turns 45 to 90 degrees further around it. These are
+the original's rules; `Pellets` and `Spray` hold them. Which rows are shotguns
+is a list, because the mark in the row is not known.
+
+A row with `+0x0f` above zero loads one round at a time. Its reload has a start,
+a part for each round and a finish, timed by three arm animations. Once a round
+is in, pulling the trigger goes straight to the finish without firing.
+
+A Reflex Sight narrows the aimed view to 0.9 of its angle and an ACOG Scope to
+0.78. Both raise accuracy and lower the loss per shot by 3%. A silencer takes
+the gun's separate, weaker row. The two sniper rifles and the Thermal Scope show
+a scope picture once fully aimed: `LiveWeapon::scoped`.
+
+The MJR-409's rounds fly: `Rocket` moves one straight ahead at the row's speed
+and it goes off on the first thing it touches, or vanishes at the end of its
+life. A direct hit does the row's damage and the blast adds to it. The blast is
+the frag grenade's, but whole only within 2 units.
+
+The fire-mode button (V, or D-pad up) goes through a row's modes. The Grenade
+Launcher attachment adds a last one, which fires and reloads by the numbers of
+the launcher's own row, from its own rounds. Its grenades fall as they fly and
+burst like the rocket.
+
+## Perks
+
+`Perks` holds the loadout perks that change one number, with the original's
+factors:
+
+| Perk | Change |
+| --- | --- |
+| Hi Cap Magazine | Magazine x 1.25, rounded |
+| Speed Loader | Reload 1.25 times faster |
+| Snap Shot | Both accuracies x 1.1, aimed too |
+| Heavy Hitter | Bullet damage dealt x 1.15 |
+| Reactive Armor | Bullet and explosion damage taken x 0.85 |
+| Bio Booster | All damage taken x 0.9 |
+| Light Foot | Every walking speed x 1.1 |
+
+They belong to the player, so a gun picked up gets them and a dropped one loses
+them. A death ends them until the next spawn's loadout. All damage of a frame
+passes `settle` in `game/loading.rs`, with what caused it, before the match
+takes it. Whether a rocket's direct hit counts as a bullet is not known; here it
+is an explosion. The row's words that hold perks are found by the prefix of the
+perk keys. Mines, flash and smoke grenades, Mine Sweeper and Polarized Contact
+Lenses do nothing yet.
+
 ## Not done
 
-- Reload times, spread and its change while aiming, recoil, bullet flight, damage zones and sounds.
-- Shotguns, whose pellets and single-round loading are not handled, and
-  launchers, which are refused.
-- Pickups in the world, dropped guns and grenades.
-- A model for each gun (every gun looks like the [pistol](split-screen.md#characters)) and muzzle flash.
+- Recoil and bullet flight.
+- Muzzle flash, and sounds for grenades, melee and fire modes.
+- The other firing modes of a gun placed in a level: it keeps its first one.

@@ -43,8 +43,9 @@ impl Steadiness {
         }
     }
 
-    /// The numbers for a crouched player.
-    pub fn crouched(self, factor: f32) -> Self {
+    /// The numbers with both accuracies times `factor`, as for a crouched
+    /// player.
+    pub fn scaled(self, factor: f32) -> Self {
         Self {
             still: self.still * factor,
             moving: self.moving * factor,

@@ -123,6 +123,7 @@ fn a_button_or_door_has_use_before_a_gun() {
     assert_eq!(key(&mut own), 8);
     assert_eq!(pickups.note(0), Some(Note::Offer("E", Offer::Open)));
     assert!(pickups.hands(0, &mut own).use_pressed, "the door gets it");
+    assert!(pickups.offers_use(0), "and no vault starts from it");
 
     pickups.placed(0, Taken::Nothing, None);
     pickups.step(0, &mut own, Some(HERE), rest(ControlDevice::Remote), DT);

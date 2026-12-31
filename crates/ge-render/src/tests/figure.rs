@@ -107,7 +107,7 @@ fn each_view_draws_its_own_figures_inside_its_own_half() {
         // The top view looks at the figure; the bottom view looks past it.
         for (index, x) in [(0, 0.), (1, 20.)] {
             figures
-                .update(&queue, index, matrix(x), &[figure()])
+                .update(&queue, index, matrix(x), &[figure()], &[])
                 .unwrap();
             let rect = [0, 64 * index as u32, 64, 64];
             figures.encode(&mut encoder, &color, &depth, ViewTarget { index, rect });
@@ -134,6 +134,21 @@ fn a_crouched_figure_is_shorter_and_keeps_its_width() {
     };
     assert!((bounds(&low, 1)[1] - 1.75 * 0.6).abs() < 1e-5);
     assert_eq!(bounds(&low, 0), bounds(&figure(), 0));
+}
+
+#[test]
+fn a_block_is_a_cube_around_its_center() {
+    let vertices = block_vertices(&Block {
+        center: [1., 2., 3.],
+        size: 0.5,
+        color: [1.; 3],
+    });
+    for axis in 0..3 {
+        let values = vertices.map(|(p, _)| p[axis]);
+        let center = [1., 2., 3.][axis];
+        assert_eq!(values.into_iter().fold(f32::MAX, f32::min), center - 0.25);
+        assert_eq!(values.into_iter().fold(f32::MIN, f32::max), center + 0.25);
+    }
 }
 
 #[test]

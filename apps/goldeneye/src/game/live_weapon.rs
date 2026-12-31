@@ -4,29 +4,31 @@
 //! fire and reload buttons follow the original presets.
 use anyhow::Result;
 use ge_core::{
-    collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Board, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights,
-        Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Frag, Grenades, Gun, Handling, Melee,
+        Perks, Rocket, Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec,
+        nearest_board, resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
 
 use super::{
+    level_line,
     live_input::Presses,
-    objects::Solids,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{
-    character::Grip, gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot,
-};
+use crate::{character::Grip, gameplay_input::aim::Raised, mission::MissionContext};
 
+/// Changes the fire mode in the fresh profile's preset for every device.
+const MODE_BUTTON: Buttons = Buttons::DPAD_UP;
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
 const MAX_IMPACTS: usize = 8;
-/// The grenade line's component filter, the only original line caller read.
-pub(super) const LINE_FILTER_SLOT: u32 = 1;
+/// Frag grenades handed out with the guns, as in every ordinary loadout.
+const SPAWN_GRENADES: u32 = 2;
+/// How far ahead a throw looks for a target.
+const TARGET_REACH: f32 = 10.;
 
 /// How a player stands this frame.
 #[derive(Debug, Clone, Copy)]
@@ -41,12 +43,16 @@ pub(super) struct Stance {
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub(crate) struct Evidence {
     pub shots: u64,
+    /// Hits and misses count every pellet of a shotgun.
     pub world_hits: u64,
     pub player_hits: u64,
     pub misses: u64,
     /// Shots whose level query failed; they pass through walls.
     pub level_query_failures: u64,
     pub reloads: u64,
+    /// Grenades that left the hand or went off in it.
+    pub grenades: u64,
+    pub melee_hits: u64,
     pub ammo: Option<Ammo>,
     /// The gun in hand's arm animation times.
     pub handling: Option<Handling>,
@@ -89,10 +95,16 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct LiveWeapon {
     guns: Arsenal,
+    grenades: Grenades,
+    melee: Melee,
+    /// What the throwing hand did in the latest step.
+    toss: Option<Toss>,
     sights: Sights,
     accuracy: Accuracy,
     crouched: bool,
-    /// Shots fired so far, which number the random draws.
+    /// The last shot, while its pellets are leaving.
+    spray: Option<(Spray, WeaponSpec)>,
+    /// Random draws so far.
     draws: u64,
     presses: Presses,
     impacts: Impacts,
@@ -104,6 +116,10 @@ impl LiveWeapon {
     /// Replaces everything carried, as on a spawn.
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
+        self.grenades = Grenades::new(SPAWN_GRENADES);
+        self.toss = None;
+        self.melee = Melee::default();
+        self.spray = None;
         self.accuracy = Accuracy::default();
         self.note_gun();
     }
@@ -142,8 +158,9 @@ impl LiveWeapon {
     fn steadiness(&self) -> Option<Steadiness> {
         let spec = self.guns.held()?.spec();
         let numbers = spec.hip.blend(&spec.aimed, self.sights.amount());
+        let numbers = self.guns.perks().steadied(numbers);
         Some(if self.crouched {
-            numbers.crouched(spec.crouched_accuracy)
+            numbers.scaled(spec.crouched_accuracy)
         } else {
             numbers
         })
@@ -151,28 +168,53 @@ impl LiveWeapon {
 
     /// How steady the gun is, from 0 to 1, for the reticle's arms. `None`
     /// without a gun.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "The match display will draw it.")
-    )]
     pub fn accuracy(&self) -> Option<f32> {
         Some(self.accuracy.value(&self.steadiness()?))
+    }
+
+    /// Whether the scope picture covers the view: a scoped gun is all the way
+    /// up. It is centred on the aim point.
+    #[expect(dead_code, reason = "The match display will draw it.")]
+    pub fn scoped(&self) -> bool {
+        self.sights.aiming()
+            && self.sights.amount() >= 0.99
+            && self
+                .guns
+                .held()
+                .is_some_and(|gun| super::original_gun::scoped(gun.id()))
     }
 
     pub fn raised(&self) -> Raised {
         Raised {
             aiming: self.sights.aiming(),
             zoom: self.sights.zoom(),
+            pace: self.perks().pace(),
         }
+    }
+
+    /// The hands are switching guns, throwing or hitting.
+    pub fn busy(&self) -> bool {
+        self.guns.switching() || self.grenades.busy() || self.melee.swinging()
+    }
+
+    pub fn perks(&self) -> Perks {
+        self.guns.perks()
+    }
+
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        self.guns.ready()
     }
 
     /// How the gun in hand looks this frame.
     pub fn grip(&self) -> Grip {
         Grip {
+            gun: self.guns.held().map(Gun::id),
             raised: self.sights.amount(),
             shots: self.evidence.shots,
-            lowered: self.guns.lowered(),
-            reload: self.guns.reload(),
+            switch: self.guns.switch_progress(),
+            reload: self.guns.reload_seconds(),
+            empty: self.ammo().is_some_and(|ammo| ammo.magazine == 0),
         }
     }
 
@@ -184,10 +226,20 @@ impl LiveWeapon {
         self.guns.held().map(Gun::ammo)
     }
 
+    /// The held gun's inventory key; zero for one without a source row.
+    pub fn held_key(&self) -> Option<u32> {
+        Some(self.guns.held()?.id().inventory_key)
+    }
+
     /// What the latest step did, for sounds and animation.
-    #[expect(dead_code, reason = "The mission sound queue will read it.")]
     pub fn events(&self) -> StepEvents {
         self.events
+    }
+
+    /// The radar does not show shots of the gun in hand.
+    pub fn silenced(&self) -> bool {
+        let silenced = |gun: &Gun| super::original_gun::silenced(gun.id());
+        self.guns.held().is_some_and(silenced)
     }
 
     pub fn evidence(&self) -> Evidence {
@@ -198,7 +250,90 @@ impl LiveWeapon {
         self.impacts
     }
 
-    /// Reads one frame of buttons and returns the shot that leaves, if any.
+    /// Grenades left, for the display.
+    #[expect(dead_code, reason = "The match display will draw it.")]
+    pub fn grenades(&self) -> u32 {
+        self.grenades.count()
+    }
+
+    fn throw(&mut self, held: Option<(ControlDevice, Buttons)>, dt: f32) {
+        let button = held.and_then(|(device, held)| grenade_button(device, held));
+        let pressed = !self.melee.swinging()
+            && button.is_some_and(|button| self.presses.pressed(held, button));
+        self.toss = self.grenades.step(pressed, button.is_some(), dt);
+        match self.toss {
+            Some(Toss::Started) => self.guns.put_away(),
+            Some(Toss::Finished) => self.guns.take_out(),
+            Some(Toss::Thrown { .. } | Toss::Burst) => self.evidence.grenades += 1,
+            None => {}
+        }
+    }
+
+    /// A melee cancels a reload and is refused during a switch or a throw.
+    fn swing(&mut self, held: Option<(ControlDevice, Buttons)>, dt: f32) {
+        if self.melee.step(dt) {
+            self.guns.resume();
+        }
+        let pressed = held
+            .and_then(|(device, held)| melee_button(device, held))
+            .is_some_and(|button| self.presses.pressed(held, button));
+        if pressed && self.armed() && !self.guns.switching() && !self.grenades.busy() {
+            self.guns.put_away();
+            self.melee.start();
+        }
+    }
+
+    /// Whether this player's swing can land now. Call [`Self::land_melee`] when
+    /// it does.
+    pub fn melee_live(&self) -> bool {
+        self.melee.live()
+    }
+
+    pub fn land_melee(&mut self) {
+        self.melee.land();
+        self.evidence.melee_hits += 1;
+    }
+
+    /// Turns a bullet from [`Self::step`] into a flying round, if the gun fires
+    /// those.
+    pub fn launched(&self, shot: &Shot) -> Option<Rocket> {
+        let (_, spec) = self.spray?;
+        Some(Rocket::new(shot, spec.flight?))
+    }
+
+    /// The grenade that left the hand in the latest [`Self::step`].
+    pub fn thrown(
+        &self,
+        owner: usize,
+        view: &View,
+        context: &MissionContext,
+    ) -> Result<Option<Frag>> {
+        let eye = view.camera.view.eye;
+        Ok(match self.toss {
+            Some(Toss::Thrown { fuse }) => {
+                // With the pointer off the screen it goes straight ahead.
+                let aim = view.aim.unwrap_or(AimPoint::Angles([0.; 2]));
+                let direction = aim.direction(&view.camera, view.aspect)?;
+                // A level that cannot be read only costs the softer throw.
+                let target = level_line::trace(context, eye, direction, TARGET_REACH)
+                    .ok()
+                    .flatten()
+                    .map(|contact| contact.distance);
+                Some(Frag::thrown(owner, eye, direction, target, fuse))
+            }
+            Some(Toss::Burst) => Some(Frag::dropped(owner, eye, 0.)),
+            _ => None,
+        })
+    }
+
+    /// The live grenade a dying player lets go of at `position`.
+    pub fn drop_grenade(&mut self, owner: usize, position: [f32; 3]) -> Option<Frag> {
+        let fuse = self.grenades.drop_live()?;
+        Some(Frag::dropped(owner, position, fuse))
+    }
+
+    /// Reads one frame of buttons and returns the bullet that leaves, if any. A
+    /// shotgun's pellets leave one in each frame.
     /// `held` is `None` when the player read no input this frame.
     pub fn step(
         &mut self,
@@ -210,8 +345,14 @@ impl LiveWeapon {
         self.impacts.age(dt);
         self.events = StepEvents::default();
         let controls = controls(held, &self.presses);
-        if held.is_some_and(|(device, _)| self.presses.pressed(held, switch_button(device))) {
+        self.throw(held, dt);
+        self.swing(held, dt);
+        if switch_buttons(held).any(|button| self.presses.pressed(held, button)) {
             self.guns.switch_next();
+        }
+        let changes_mode = held.is_some_and(|_| self.presses.pressed(held, MODE_BUTTON));
+        if changes_mode && self.guns.next_mode() {
+            self.spray = None;
         }
         self.presses.end_frame(held);
         // Without an aim point the trigger does nothing, but a reload runs on.
@@ -233,36 +374,54 @@ impl LiveWeapon {
         } = self.events;
         self.evidence.reloads += u64::from(reload_started);
         self.note_gun();
-        let (Some((view, aim)), true, Some(gun)) = (aimed, fired, self.guns.held()) else {
+        let Some((view, aim)) = aimed else {
+            self.spray = None;
             return Ok(None);
         };
-        self.evidence.shots += 1;
-        let spec = *gun.spec();
-        // The shot's own kick comes after it. The original's order is not known.
-        let spread = self
-            .steadiness()
-            .map_or(0., |numbers| self.accuracy.spread(&numbers));
+        if let (true, Some(gun)) = (fired, self.guns.held()) {
+            self.evidence.shots += 1;
+            let spec = *gun.spec();
+            // The shot's own kick comes after it. The original's order is not
+            // known.
+            let spread = self
+                .steadiness()
+                .map_or(0., |numbers| self.accuracy.spread(&numbers));
+            let spray = Spray::new(spec.pellets, spread, self.draw(shooter));
+            self.spray = Some((spray, spec));
+        }
+        let Some((mut spray, spec)) = self.spray else {
+            return Ok(None);
+        };
         let direction = aim.direction(&view.camera, view.aspect)?;
-        self.draws += 1;
+        let Some(direction) = spray.next(direction, self.draw(shooter)) else {
+            self.spray = None;
+            return Ok(None);
+        };
+        self.spray = Some((spray, spec));
         Ok(Some(Shot {
             shooter,
             origin: view.camera.view.eye,
-            direction: scatter(direction, spread, draws(shooter, self.draws)),
+            direction,
             range: spec.range,
             damage: spec.damage,
         }))
+    }
+
+    fn draw(&mut self, shooter: usize) -> [f32; 2] {
+        self.draws += 1;
+        draws(shooter, self.draws)
     }
 
     /// Finds what a shot from [`Self::step`] met and marks it. Resolve every
     /// player's shot against the same bodies before applying any damage.
     pub fn resolve(
         &mut self,
-        level: (&MissionContext, &Solids),
+        context: &MissionContext,
         shot: &Shot,
         bodies: &[(usize, Body)],
         boards: &[Board],
     ) -> (ShotEnd, Option<usize>) {
-        let level = level_distance(level, shot);
+        let level = level_distance(context, shot.origin, shot.direction, shot.range);
         self.land_among(shot, level, bodies, boards)
     }
 
@@ -318,7 +477,7 @@ impl LiveWeapon {
     }
 }
 
-/// Two random numbers from 0 to 1 for a player's nth shot (SplitMix64). They
+/// Two random numbers from 0 to 1 for a player's nth draw (SplitMix64). They
 /// are the host's own and leave the original's random sequence alone.
 fn draws(shooter: usize, shot: u64) -> [f32; 2] {
     let mix = |mut x: u64| {
@@ -353,14 +512,42 @@ const fn aim_button(device: ControlDevice) -> Buttons {
     }
 }
 
-/// Next weapon. Authored: which button the original presets use for it has not
-/// been read. It is the 1 key, a generic pad's top face button and the
-/// GameCube's Y.
-const fn switch_button(device: ControlDevice) -> Buttons {
-    match device {
-        ControlDevice::Remote | ControlDevice::Classic => Buttons::ONE_X,
+/// Next weapon: D-pad down on the Remote and right on the others in the
+/// original's presets. The Remote's 1, which is the 1 key, and a pad's top face
+/// button are the host's own.
+fn switch_buttons(held: Option<(ControlDevice, Buttons)>) -> impl Iterator<Item = Buttons> {
+    let buttons: &[Buttons] = match held {
+        Some((ControlDevice::Remote, _)) => &[Buttons::DPAD_DOWN, Buttons::ONE_X],
+        Some((ControlDevice::Classic, _)) => &[Buttons::DPAD_RIGHT, Buttons::ONE_X],
+        Some((ControlDevice::GameCube, _)) => &[Buttons::DPAD_RIGHT],
+        None => &[],
+    };
+    buttons.iter().copied()
+}
+
+/// The melee button of the fresh profile's preset, if it is down. The Remote's
+/// is a gesture; D-pad left, which is the F key, stands in for it.
+fn melee_button(device: ControlDevice, held: Buttons) -> Option<Buttons> {
+    let button = match device {
+        ControlDevice::Remote => Buttons::DPAD_LEFT,
+        ControlDevice::Classic => Buttons::L,
+        // Read only while Z is held.
+        ControlDevice::GameCube if held.contains(Buttons::ZR) => Buttons::B,
+        ControlDevice::GameCube => return None,
+    };
+    held.contains(button).then_some(button)
+}
+
+/// The grenade button of the fresh profile's preset, if it is down.
+fn grenade_button(device: ControlDevice, held: Buttons) -> Option<Buttons> {
+    let button = match device {
+        ControlDevice::Remote => Buttons::PLUS,
+        ControlDevice::Classic => Buttons::R,
+        // Read only while Z is up.
+        ControlDevice::GameCube if held.contains(Buttons::ZR) => return None,
         ControlDevice::GameCube => Buttons::TWO_Y,
-    }
+    };
+    held.contains(button).then_some(button)
 }
 
 fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Controls {
@@ -377,47 +564,27 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
     }
 }
 
-/// Distance to the static level along a shot, from the maps and objects in it.
-fn level_distance(level: (&MissionContext, &Solids), shot: &Shot) -> Result<Option<f32>> {
-    let delta = shot.direction.map(|value| value * shot.range);
-    let parameter = level_parameter(level, shot.origin, delta)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
+/// The level does not block the way between two points.
+pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> Result<bool> {
+    let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
+    let length = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if length <= 0. {
+        return Ok(true);
+    }
+    let direction = delta.map(|v| v / length);
+    Ok(level_distance(context, from, direction, length)?.is_none())
 }
 
-/// The share of `delta` at which a line first meets the level or a solid
-/// object in it.
-pub(super) fn level_parameter(
-    (context, solids): (&MissionContext, &Solids),
+/// Distance to the static level along a unit direction, up to `range`, from the
+/// maps of `context`.
+pub(super) fn level_distance(
+    context: &MissionContext,
     origin: [f32; 3],
-    delta: [f32; 3],
+    direction: [f32; 3],
+    range: f32,
 ) -> Result<Option<f32>> {
-    let maps = context.trigger_maps()?;
-    let selected = select_loaded_world(maps.len(), origin, |index| {
-        let bits = maps[index].data.descriptor.declared_bounds_bits;
-        Ok(StoredBounds {
-            minimum: bits[0].map(f32::from_bits),
-            maximum: bits[1].map(f32::from_bits),
-        })
-    })?;
-    let line = LineSnapshot {
-        origin,
-        delta,
-        constructor_delta: None,
-        maximum_parameter: 1.,
-        filter_slot: LINE_FILTER_SLOT,
-        filter_flags: 0,
-        required_any: 0,
-        excluded_any: 0,
-        stop_first_raw: 0,
-    };
-    let map = match selected.map(|index| &maps[index]) {
-        Some(map) => {
-            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
-        }
-        None => None,
-    };
-    let object = solids.parameter(context, &line)?;
-    Ok(map.into_iter().chain(object).reduce(f32::min))
+    let contact = level_line::trace(context, origin, direction, range)?;
+    Ok(contact.map(|contact| contact.distance))
 }
 
 #[cfg(test)]

@@ -151,6 +151,19 @@ impl OwnedWorld {
         ))
     }
 
+    pub fn take_trigger_sounds(&mut self) -> Vec<super::live_triggers::TriggerSound> {
+        self.triggers
+            .as_mut()
+            .map_or_else(|_| Vec::new(), |triggers| triggers.take_sounds())
+    }
+
+    /// The guns the level's triggers can give.
+    pub fn gun_ids(&self) -> Vec<ge_core::combat::GunId> {
+        self.triggers
+            .as_ref()
+            .map_or_else(|_| Vec::new(), |triggers| triggers.gun_ids())
+    }
+
     /// The level's boards that wait for a shot.
     pub fn boards(
         &self,
@@ -193,7 +206,7 @@ impl OwnedWorld {
 
     /// Shows the objects that are there after the last trigger pass. Returns
     /// the solid ones.
-    pub fn refresh_objects(&mut self) -> super::objects::Solids {
+    pub fn refresh_objects(&mut self) -> crate::mission::solids::Solids {
         let Ok(triggers) = &self.triggers else {
             return Default::default();
         };

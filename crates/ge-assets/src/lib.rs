@@ -8,6 +8,7 @@ pub mod coarse;
 pub mod collision;
 pub mod disc;
 pub mod edb;
+pub mod edge_lines;
 pub mod entity_spatial;
 pub mod filelist;
 pub mod frontend_font;

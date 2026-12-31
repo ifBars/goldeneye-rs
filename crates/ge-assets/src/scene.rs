@@ -8,6 +8,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+mod sky;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Vertex {
@@ -35,6 +36,8 @@ pub struct MaterialReference {
 #[derive(Debug, Clone, Serialize)]
 pub struct Batch {
     pub model: [f32; 16],
+    /// The model's X and Z are relative to the viewer, as for some skies.
+    pub follows_camera: bool,
     pub placement_index: Option<usize>,
     pub entity_address: usize,
     pub entity_flags: u32,
@@ -54,8 +57,19 @@ pub struct Batch {
 #[derive(Debug, Serialize)]
 pub struct Zone {
     pub reference: u32,
+    /// The zone's common record, which starts with its fog.
     pub identifier_offset: usize,
     pub bounds: [[f32; 3]; 2],
+    /// `None` when the record's switch is off.
+    pub fog: Option<Fog>,
+}
+
+/// Distance fog of one map zone, in world units along the view direction.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Fog {
+    pub start: f32,
+    pub end: f32,
+    pub color: [u8; 3],
 }
 
 #[derive(Debug, Serialize)]
@@ -67,6 +81,8 @@ pub struct Scene {
     pub placements_loaded: usize,
     pub render_placements: usize,
     pub navigation_placements: usize,
+    /// Entities shown by the skies this map's zones select.
+    pub sky_instances: usize,
     /// Shared navmesh assets; placement status/model records locate instances.
     /// Use entity-graph for detailed JSON; scene summaries omit these arrays.
     #[serde(skip)]
@@ -94,6 +110,11 @@ pub struct Geometry {
 }
 
 impl Scene {
+    /// The first zone with fog. The original applies each zone's own fog; in
+    /// every checked map the zones agree.
+    pub fn fog(&self) -> Option<Fog> {
+        self.zones.iter().find_map(|zone| zone.fog)
+    }
     pub fn triangle_count(&self) -> usize {
         self.geometry
             .batches
@@ -253,24 +274,8 @@ fn append_placements(
         }
         match &cache[&p.object_hash] {
             Ok(CachedEntity::Geometry(prototype)) => {
-                ensure!(
-                    scene.geometry.batches.len() + prototype.batches.len() <= 65536,
-                    "scene draw budget exceeded"
-                );
                 let first_batch = scene.geometry.batches.len();
-                for b in &prototype.batches {
-                    let mut draw = b.clone();
-                    draw.model = p.model;
-                    draw.placement_index = Some(index);
-                    scene.geometry.batches.push(draw);
-                }
-                for v in &scene.geometry.vertices[prototype.vertices.clone()] {
-                    let world = transform::point(&p.model, v.position)?;
-                    for (axis, value) in world.into_iter().enumerate() {
-                        scene.geometry.bounds[0][axis] = scene.geometry.bounds[0][axis].min(value);
-                        scene.geometry.bounds[1][axis] = scene.geometry.bounds[1][axis].max(value);
-                    }
-                }
+                place_prototype(&mut scene.geometry, prototype, p.model, Some(index))?;
                 p.status = Some(PlacementState::Loaded {
                     first_batch,
                     batch_count: prototype.batches.len(),
@@ -298,6 +303,65 @@ fn append_placements(
     }
     scene.placements_not_loaded = placements.len() as u32 - scene.placements_loaded as u32;
     scene.placements = placements;
+    scene.sky_instances = sky::append(data, tables, textures, hash, &mut scene.geometry)?;
+    Ok(())
+}
+
+/// Entities by address, each at its own transform.
+pub(crate) fn read_objects(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    objects: &[(usize, [f32; 16])],
+) -> Result<Scene> {
+    let materials = read_material_references(Bytes(data), tables, textures)?;
+    let mut scene = Scene {
+        map_hash: 0,
+        zones: vec![],
+        placements_not_loaded: 0,
+        placements_loaded: 0,
+        render_placements: 0,
+        navigation_placements: 0,
+        nav_meshes: vec![],
+        sky_instances: 0,
+        placements: vec![],
+        geometry: Geometry::new(materials, textures),
+    };
+    let mut cache = BTreeMap::new();
+    for &(address, model) in objects {
+        if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(address) {
+            let prototype = read_entity_geometry(data, tables, textures, address)?;
+            slot.insert(append_prototype(&mut scene.geometry, prototype)?);
+        }
+        place_prototype(&mut scene.geometry, &cache[&address], model, None)?;
+    }
+    Ok(scene)
+}
+
+/// Draws one shared prototype at `model`.
+fn place_prototype(
+    geometry: &mut Geometry,
+    prototype: &CachedPrototype,
+    model: [f32; 16],
+    placement_index: Option<usize>,
+) -> Result<()> {
+    ensure!(
+        geometry.batches.len() + prototype.batches.len() <= 65536,
+        "scene draw budget exceeded"
+    );
+    for b in &prototype.batches {
+        let mut draw = b.clone();
+        draw.model = model;
+        draw.placement_index = placement_index;
+        geometry.batches.push(draw);
+    }
+    for v in &geometry.vertices[prototype.vertices.clone()] {
+        let world = transform::point(&model, v.position)?;
+        for (axis, value) in world.into_iter().enumerate() {
+            geometry.bounds[0][axis] = geometry.bounds[0][axis].min(value);
+            geometry.bounds[1][axis] = geometry.bounds[1][axis].max(value);
+        }
+    }
     Ok(())
 }
 
@@ -325,6 +389,7 @@ pub(crate) fn read_models(
         render_placements: 0,
         navigation_placements: 0,
         nav_meshes: vec![],
+        sky_instances: 0,
         placements: vec![],
         geometry: Geometry::new(materials, textures),
     };
@@ -346,16 +411,7 @@ pub(crate) fn read_models(
             left_out.push(index);
             continue;
         };
-        ensure!(
-            scene.geometry.batches.len() + prototype.batches.len() <= 65536,
-            "scene draw budget exceeded"
-        );
-        for batch in &prototype.batches {
-            let mut draw = batch.clone();
-            draw.model = instance.model;
-            draw.placement_index = Some(index);
-            scene.geometry.batches.push(draw);
-        }
+        place_prototype(&mut scene.geometry, prototype, instance.model, Some(index))?;
         scene.placements_loaded += 1;
         scene.render_placements += 1;
     }
@@ -579,6 +635,7 @@ fn read_allow_empty(
         placements_loaded: 0,
         render_placements: 0,
         navigation_placements: 0,
+        sky_instances: 0,
         nav_meshes: vec![],
         placements: vec![],
         geometry: Geometry::new(materials, textures),
@@ -599,6 +656,7 @@ fn read_allow_empty(
             reference,
             identifier_offset: b.relative(zone + 4)?,
             bounds: bounds(b, zone + 0x68)?,
+            fog: zone_fog(b, b.relative(zone + 4)?)?,
         });
         let target = reader.reference(reference)?;
         reader
@@ -606,6 +664,20 @@ fn read_allow_empty(
             .with_context(|| format!("map zone {i}, entity {target:#x}"))?;
     }
     Ok(scene)
+}
+
+fn zone_fog(b: Bytes<'_>, record: usize) -> Result<Option<Fog>> {
+    if b.u32(record + 0x10)? == 0 {
+        return Ok(None);
+    }
+    let [red, green, blue, _] = b.u32(record + 0x2c)?.to_be_bytes();
+    let fog = Fog {
+        start: b.f32(record)?,
+        end: b.f32(record + 4)?,
+        color: [red, green, blue],
+    };
+    ensure!(fog.end * 2. > fog.start, "invalid map zone fog range");
+    Ok(Some(fog))
 }
 
 struct Reader<'a, 'b> {
@@ -799,6 +871,7 @@ impl Reader<'_, '_> {
             );
             self.geometry.batches.push(Batch {
                 model: transform::IDENTITY,
+                follows_camera: false,
                 placement_index: None,
                 entity_address: address,
                 entity_flags: flags,
