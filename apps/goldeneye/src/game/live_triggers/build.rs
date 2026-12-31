@@ -20,8 +20,8 @@ use ge_core::mission::{
 };
 
 use super::{
-    Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume, character::SmartObject,
-    door, evidence,
+    Cover, Level, LiveTriggers, Placed, Sequence, Shape, UnreadSequence, Volume,
+    character::SmartObject, door, evidence,
 };
 use crate::{
     game::{original_gun::Rack, world::factory},
@@ -66,6 +66,7 @@ pub(in crate::game) fn build(
         unread_sequences: Vec::new(),
         gaps: BTreeMap::new(),
         volumes: HashMap::new(),
+        cover: Cover::default(),
         start_points: HashMap::new(),
         sequences: HashMap::new(),
         guns: HashMap::new(),
@@ -162,6 +163,7 @@ pub(in crate::game) fn build(
             _ => {}
         }
     }
+    level.cover = Cover::new(&seeds, &level.volumes);
     for unread in &level.unread_sequences {
         // A Radius03 stalls at its spawn; a Generic goes on without it.
         eprintln!(

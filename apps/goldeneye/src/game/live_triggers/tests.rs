@@ -175,6 +175,7 @@ fn level() -> LiveTriggers {
             unread_sequences: Vec::new(),
             gaps: Default::default(),
             volumes,
+            cover: Cover::default(),
             start_points: HashMap::new(),
             sequences: HashMap::from([(id(CUE), sequence)]),
             guns: HashMap::new(),
@@ -953,4 +954,47 @@ fn a_doorway_turns_on_an_area_and_a_generic_remembers_its_visit() {
     // Back again: the area is on, and its trigger is entered and left.
     let back = walk(&[-1.5, 1.5, 9.0, 9.0, 1.5, 1.5, 9.0, 9.0]);
     assert_eq!(back, (Some(1), Some(10)));
+}
+
+#[test]
+fn a_zone_gathers_the_cover_and_enemies_inside_its_parts() {
+    const PART: u64 = 5;
+    const OPEN: u64 = 6;
+    let mut cover = seed(GOAL, TriggerKind::CoverA5, 10.0);
+    cover.numeric[0] = 1; // Two ends.
+    let mut open = seed(OPEN, TriggerKind::PositionA9, 90.0);
+    open.numeric[1] = 15;
+    let mut zone = seed(CUE, TriggerKind::ZoneB3, 90.0);
+    (zone.numeric[1], zone.numeric[2]) = (3, 1);
+    let mut part = seed(PART, TriggerKind::ZoneB3, 9.0);
+    part.parent = Some(id(CUE));
+    let enemy = seed(EXIT, TriggerKind::Actor12, 8.0);
+    let seeds = vec![cover, open, zone, part, enemy];
+    let mut level = level();
+    let volume = |seed: &NodeSeed| Volume {
+        row: seed.ordinal,
+        position: [f32::from_bits(seed.position_bits[0]), 0.0, 0.0],
+        yaw: 0.5,
+        radius_squared: seed.radius_squared_bits.map(f32::from_bits),
+        shape: None,
+    };
+    level.level.volumes = seeds.iter().map(|s| (s.id, volume(s))).collect();
+    level.level.cover = Cover::new(&seeds, &level.level.volumes);
+    level.runtime = Runtime::new(Graph::new(seeds).unwrap(), Kinds::tutorial());
+
+    let spots = &level.cover().spots;
+    let found: Vec<_> = spots.iter().map(|s| (s.row, s.end, s.radius)).collect();
+    assert_eq!(found, [(1, 0, 4.0), (1, 1, 4.0), (6, 0, 1.5)]);
+    let [zone] = &level.cover().zones[..] else {
+        panic!("only the outer zone counts");
+    };
+    assert_eq!((zone.limit, zone.reacts), (3, true));
+    // The outer zone's own volume, around the open position, does not count.
+    assert_eq!(zone.spots, [0, 1]);
+    assert_eq!(zone.enemies, [id(EXIT)]);
+
+    assert_eq!(level.cover_enabled().spots, [false; 3]);
+    run(&mut level, 50.0, 1);
+    assert_eq!(level.cover_enabled().spots, [true; 3]);
+    assert_eq!(level.cover_enabled().zones, [true]);
 }

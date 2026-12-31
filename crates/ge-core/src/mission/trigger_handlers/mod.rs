@@ -17,6 +17,7 @@ pub mod actor12;
 pub mod ad;
 pub mod area;
 pub mod messages;
+pub mod place;
 pub mod radius03;
 pub mod radius06;
 pub mod radius1b;
@@ -26,7 +27,6 @@ pub mod range_use;
 pub mod relay;
 pub mod resource08;
 pub mod sequence;
-pub mod smart_object;
 pub mod start_point;
 pub mod volumes;
 
@@ -60,6 +60,9 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
             [Here, Here, DefaultReceive]
         }
         TriggerKind::Shape71
+        | TriggerKind::CoverA5
+        | TriggerKind::PositionA9
+        | TriggerKind::ZoneB3
         | TriggerKind::AuxAc
         | TriggerKind::Switch9a
         | TriggerKind::Doorway99 => [Here, Here, DefaultReceive],
@@ -118,9 +121,15 @@ pub fn dispatch<H: Host + ?Sized>(
         (K::Switch9a, Slot::ActiveUpdate) => area::switch_active_update(rt, host),
         (K::Switch9a, Slot::InactivePoll) => area::switch_inactive_poll(rt, host),
         (K::Doorway99, Slot::ActiveUpdate) => area::doorway_active_update(rt, host),
-        (K::SmartObjectA4, Slot::ActiveUpdate) => Ok(smart_object::active_update(rt, host)),
-        (K::SmartObjectA4, Slot::InactivePoll) => Ok(smart_object::inactive_poll(rt)),
-        (K::SmartObjectA4, Slot::ReceiveMessage) => smart_object::receive(rt, host, message()?),
+        (K::SmartObjectA4 | K::CoverA5 | K::PositionA9 | K::ZoneB3, Slot::ActiveUpdate) => {
+            Ok(place::active_update(rt, host))
+        }
+        (K::SmartObjectA4 | K::CoverA5 | K::PositionA9 | K::ZoneB3, Slot::InactivePoll) => {
+            Ok(place::inactive_poll(rt))
+        }
+        (K::SmartObjectA4, Slot::ReceiveMessage) => {
+            place::smart_object_receive(rt, host, message()?)
+        }
         (K::Doorway99, Slot::InactivePoll) => area::doorway_inactive_poll(rt, host),
         (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::ActiveUpdate) => {
             Ok(relay::constant_active_update())

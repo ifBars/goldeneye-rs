@@ -5,13 +5,13 @@ mod actors;
 mod area;
 mod coverage;
 mod exit_path;
+mod place;
 mod radius06;
 mod range;
 mod range27;
 mod range_use;
 mod relay;
 mod resource08;
-mod smart_object;
 mod volumes;
 
 use std::collections::VecDeque;

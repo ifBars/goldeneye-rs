@@ -72,6 +72,8 @@ SourceNull rows create no runtime object.
   numeric1. Being disabled stores nothing.
 - SmartObjectA4 is a place where a character does something. It is active, and
   can be used, exactly while it is enabled. Its timer is not built.
+- CoverA5, PositionA9 and ZoneB3 are active exactly while they are enabled too.
+  The app gathers each zone's spots when it loads the level.
 - Common09 sends numeric0 to link 0, numeric1 to link 1 and so on, on message
   0x10.
 - AD spawns its actor group once, on message or entry. The spawned and gone

@@ -130,6 +130,18 @@ impl Descriptor {
     pub fn is_smart_object_a4(self) -> bool {
         self.class == 0x1e00_0009 && self.subtype == 0x1f00_00a4
     }
+    /// Cover to fight from.
+    pub fn is_cover_a5(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00a5
+    }
+    /// A position in the open to fight from.
+    pub fn is_position_a9(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00a9
+    }
+    /// A combat zone.
+    pub fn is_zone_b3(self) -> bool {
+        self.class == 0x1e00_0009 && self.subtype == 0x1f00_00b3
+    }
     /// An area switch.
     pub fn is_switch9a(self) -> bool {
         self.class == 0x1e00_0004 && self.subtype == 0x1f00_009a
@@ -192,6 +204,12 @@ impl Descriptor {
             Some(TriggerKind::Object96)
         } else if self.is_smart_object_a4() {
             Some(TriggerKind::SmartObjectA4)
+        } else if self.is_cover_a5() {
+            Some(TriggerKind::CoverA5)
+        } else if self.is_position_a9() {
+            Some(TriggerKind::PositionA9)
+        } else if self.is_zone_b3() {
+            Some(TriggerKind::ZoneB3)
         } else {
             None
         }
@@ -227,6 +245,9 @@ pub enum TriggerKind {
     /// Shares Generic's construction, flag and exit.
     Object96,
     SmartObjectA4,
+    CoverA5,
+    PositionA9,
+    ZoneB3,
 }
 
 impl TriggerKind {
@@ -255,7 +276,10 @@ impl TriggerKind {
             | Self::Switch9a
             | Self::Doorway99
             | Self::Object96
-            | Self::SmartObjectA4 => FactoryStatus::Status1,
+            | Self::SmartObjectA4
+            | Self::CoverA5
+            | Self::PositionA9
+            | Self::ZoneB3 => FactoryStatus::Status1,
         }
     }
 }

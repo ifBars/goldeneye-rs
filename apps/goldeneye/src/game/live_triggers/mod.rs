@@ -7,6 +7,7 @@
 //! every stall and every effect that was reached but not performed.
 pub(super) mod build;
 mod character;
+mod cover;
 mod door;
 mod evidence;
 mod host;
@@ -36,6 +37,7 @@ use ge_core::{
 use super::split::PlayerPose;
 use character::Characters;
 pub(super) use character::{CharacterOrder, CharacterReport};
+pub(super) use cover::Cover;
 pub(crate) use door::Offer;
 pub use evidence::Evidence;
 #[cfg(test)]
@@ -128,6 +130,8 @@ pub(super) struct Volume {
     pub shape: Option<Shape>,
 }
 
+type Volumes = HashMap<TriggerId, Volume>;
+
 /// Everything the passes read that does not change during the mission.
 pub(super) struct Level {
     pub hash: u32,
@@ -139,7 +143,8 @@ pub(super) struct Level {
     pub unread_programs: Vec<TriggerId>,
     pub unread_sequences: Vec<UnreadSequence>,
     pub gaps: BTreeMap<String, usize>,
-    pub volumes: HashMap<TriggerId, Volume>,
+    pub volumes: Volumes,
+    pub cover: Cover,
     /// Numeric 0 of every StartPoint.
     pub start_points: HashMap<TriggerId, u32>,
     /// Sequences by the trigger that creates them.
@@ -317,6 +322,18 @@ impl LiveTriggers {
     #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
     pub fn take_character_orders(&mut self) -> Vec<CharacterOrder> {
         std::mem::take(&mut self.state.characters.orders)
+    }
+
+    /// Every spot and zone the level has. It never changes.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn cover(&self) -> &Cover {
+        &self.level.cover
+    }
+
+    /// Which of them can be used after the last pass.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn cover_enabled(&self) -> cover::Enabled {
+        self.level.cover.enabled(self.runtime.graph())
     }
 
     /// Queues what a character did. The next pass hears it first, in order.

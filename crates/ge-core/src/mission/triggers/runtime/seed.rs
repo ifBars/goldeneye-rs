@@ -219,6 +219,10 @@ fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
             trigger.shape71().map(|state| state.radius_squared_bits()),
             none,
         ),
+        TriggerKind::ZoneB3 => {
+            let radius = super::super::numeric::signed_tenths(trigger.common().numeric[0]);
+            (Some((radius * radius).to_bits()), none)
+        }
         TriggerKind::Doorway99 => (
             Some(super::super::area::doorway_radius_squared_bits(
                 trigger.common().numeric[0],
@@ -255,6 +259,8 @@ fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
         }
         TriggerKind::Generic
         | TriggerKind::SmartObjectA4
+        | TriggerKind::CoverA5
+        | TriggerKind::PositionA9
         | TriggerKind::Object96
         | TriggerKind::StartPoint
         | TriggerKind::CommonBe

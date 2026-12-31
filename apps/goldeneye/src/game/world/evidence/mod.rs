@@ -544,7 +544,10 @@ impl Audit {
                 TriggerKind::Switch9a
                 | TriggerKind::Doorway99
                 | TriggerKind::Object96
-                | TriggerKind::SmartObjectA4 => {}
+                | TriggerKind::SmartObjectA4
+                | TriggerKind::CoverA5
+                | TriggerKind::PositionA9
+                | TriggerKind::ZoneB3 => {}
             }
             active_triggers += usize::from(trigger.runtime_flags_raw() & 1 != 0);
             self.hash.trigger_state(trigger);
