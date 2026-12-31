@@ -13,7 +13,8 @@ parity.
 
 Choose one with `play --aim-style centred`, or press F6 in a mission to switch (F7 for player 2).
 `--mouse-sensitivity` scales the mouse for `centred`; at 1 a count
-is 0.04 degrees. The choice is not saved yet.
+is 0.04 degrees. The choice is saved with the
+player's [profile](profiles.md).
 The two styles behave the same on a gamepad.
 
 `centred` turns the view by exactly the mouse motion and keeps the original
@@ -58,4 +59,4 @@ the ordinary cursor is used. F6 changes player 1's style and F7 player 2's.
   shrink the zone to zero, so aimed shots are centred.
 - Turning the first-person weapon towards the aim point.
 - Aim assist for sticks. The original rule is in `ge_core::input::assist`.
-- The first-time question, a settings-menu entry, saved choice and per-device sensitivity.
+- A settings-menu entry for mouse speed, and saved or per-device sensitivity.

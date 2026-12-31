@@ -33,6 +33,7 @@ mod navigation;
 mod path;
 mod placement_audit;
 mod portal_audit;
+mod profiles;
 mod request;
 mod spatial_audit;
 mod startup_resources;
