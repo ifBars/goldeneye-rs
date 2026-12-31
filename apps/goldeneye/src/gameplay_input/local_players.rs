@@ -104,6 +104,10 @@ impl LocalPlayers {
         self.players[player].aim.style = style;
     }
 
+    pub fn sensitivity(&self, player: usize) -> f64 {
+        self.players[player].sensitivity
+    }
+
     /// Call once per gamepad pump, with the keyboard and mouse activity since
     /// the previous call.
     pub fn update(&mut self, pads: &ChannelFrame, keyboard: Activity) {

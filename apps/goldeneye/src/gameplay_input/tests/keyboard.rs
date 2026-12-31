@@ -109,3 +109,33 @@ fn captured_mouse_motion_accumulates_and_counts_as_use() {
     input.mouse_moved([40.0, 0.0]);
     assert_eq!(input.motion(), [55.0, -4.0]);
 }
+
+#[test]
+fn a_held_pointer_stays_inside_its_own_view() {
+    // The bottom half of a 1000x800 window.
+    let held = HeldPointer {
+        area: [0, 400, 1000, 400],
+        window: [1000, 800],
+        speed: 2.0,
+    };
+    let mut input = device();
+    input.hold_pointer(Some(held));
+    assert_eq!(input.sample().pointer, [0.0, 0.5], "starts in the middle");
+    input.mouse_moved([50.0, 0.0]);
+    let moved = input.sample();
+    assert!((moved.pointer[0] - 0.2).abs() < 1e-6);
+    // The real cursor and a repeated hold change nothing.
+    input.cursor_moved([10.0, 10.0], [1000, 800]);
+    input.cursor_left();
+    input.hold_pointer(Some(held));
+    assert_eq!(input.sample().pointer, moved.pointer);
+    // Far past the corner it stops at the edge of the view, still valid.
+    input.mouse_moved([-9000.0, -9000.0]);
+    assert_eq!(input.sample().pointer, [-1.0, 0.0]);
+    input.mouse_moved([9000.0, 9000.0]);
+    let corner = input.sample();
+    assert_eq!(corner.pointer_valid, 1);
+    assert!(corner.pointer.iter().all(|at| (0.99..1.0).contains(at)));
+    input.hold_pointer(None);
+    assert_eq!(input.sample().pointer_valid, 0);
+}

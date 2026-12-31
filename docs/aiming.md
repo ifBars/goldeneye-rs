@@ -46,8 +46,11 @@ device stays with its player:
 - An unplugged pad leaves its player without input until a free device is used.
 
 The mouse aims for one player only, and the original pointer is measured inside
-that player's view. F6 changes player 1's style and F7 player 2's. The window
-still asks for one player until split screen is connected.
+that player's view. With two players the window holds the mouse in both styles.
+In `original` the mouse then moves a pointer that stops at the edges of its
+player's half, marked by the reticle. `--mouse-sensitivity`
+scales it; at 1 a count is one pixel. If the system refuses to hold the mouse,
+the ordinary cursor is used. F6 changes player 1's style and F7 player 2's.
 
 ## Not done
 

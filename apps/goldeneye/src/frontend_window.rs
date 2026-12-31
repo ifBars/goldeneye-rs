@@ -1,6 +1,8 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
 use crate::game::split::{self, PlayerView};
-use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
+use crate::gameplay_input::{
+    aim::AimStyle, keyboard::HeldPointer, local_players::LocalPlayers, player::MenuPress,
+};
 use crate::menu::{
     session::Session,
     view::{Hit, hit},
@@ -117,6 +119,7 @@ pub fn run(
             session.mouse_sensitivity,
         ),
         mouse_captured: false,
+        mouse_hold_failed: false,
         gameplay_input: session.gameplay_input,
         keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse::new(
             crate::gameplay_input::bindings::Bindings::default().keyboard,
@@ -607,6 +610,8 @@ struct App<'a> {
     local_players: LocalPlayers,
     /// The window holds and hides the cursor.
     mouse_captured: bool,
+    /// Set when the system refused, so that it is not asked every frame.
+    mouse_hold_failed: bool,
     gameplay_input: crate::gameplay_input::script::Script,
     keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse,
     last_tick: Instant,
@@ -686,55 +691,66 @@ impl App<'_> {
         }
         Ok(effect)
     }
-    /// Gives a new session's players their devices. A window cursor cannot
-    /// point for one half of a split screen without straying into the other,
-    /// so two players start with centred aim; the single player gets the
-    /// chosen style back.
+    /// Gives a new session's players their devices and the chosen style.
     fn set_players(&mut self, players: usize) {
+        self.mouse_hold_failed = false;
         self.local_players.set_count(players);
         for player in 0..players {
-            let style = match self.aim_style {
-                AimStyle::Original if players > 1 => AimStyle::Centred,
-                style => style,
-            };
-            self.local_players.set_style(player, style);
+            self.local_players.set_style(player, self.aim_style);
         }
     }
-    /// The centred style holds the cursor while a mission is on
-    /// screen and a player aims with the mouse. Hidden and bounded probes never touch the host cursor.
+    /// The window holds the mouse while a mission is on screen and its player
+    /// uses centred aim, or two players share the window. Hidden and bounded
+    /// probes never touch the host cursor.
     fn sync_mouse_capture(&mut self) {
         let player = self.local_players.mouse_player(&self.pads);
+        let players = self.local_players.count();
         // With no player on the mouse, the first player's style decides.
         let style = self.local_players.style(player.unwrap_or(0));
-        let wanted = style != AimStyle::Original
+        let wanted = (style == AimStyle::Centred || players > 1)
+            && !self.mouse_hold_failed
             && self.active
             && !self.options.hidden
             && self.options.frames.is_none()
             && self.game.camera_snapshot().is_some();
-        if wanted == self.mouse_captured {
-            return;
-        }
         let Some(state) = self.native.as_ref() else {
             return;
         };
         let window = &state.window;
-        if wanted {
-            let grabbed = window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
-            if let Err(error) = grabbed {
-                eprintln!("cannot hold the mouse cursor; using the original aim style: {error}");
-                self.local_players
-                    .set_style(player.unwrap_or(0), AimStyle::Original);
-                return;
+        if wanted != self.mouse_captured {
+            if wanted {
+                let grabbed = window
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
+                if let Err(error) = grabbed {
+                    eprintln!(
+                        "cannot hold the mouse cursor; using the original aim style: {error}"
+                    );
+                    self.mouse_hold_failed = true;
+                    self.local_players
+                        .set_style(player.unwrap_or(0), AimStyle::Original);
+                    return;
+                }
+            } else if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
+                eprintln!("cannot release the mouse cursor: {error}");
             }
-        } else if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
-            eprintln!("cannot release the mouse cursor: {error}");
+            window.set_cursor_visible(!wanted);
+            self.mouse_captured = wanted;
         }
-        window.set_cursor_visible(!wanted);
-        self.mouse_captured = wanted;
+        // The original style needs a pointer. In a split view the held mouse
+        // moves one that cannot leave its player's part of the window.
+        let size = [state.config.width, state.config.height];
+        let pointer = player
+            .filter(|_| wanted && players > 1 && style == AimStyle::Original)
+            .map(|player| HeldPointer {
+                area: split::views(size, players)[player],
+                window: size,
+                speed: self.local_players.sensitivity(player),
+            });
+        self.keyboard_mouse.hold_pointer(pointer);
     }
     fn next_aim_style(&mut self, player: usize) {
+        self.mouse_hold_failed = false;
         let style = self.local_players.style(player).next();
         self.local_players.set_style(player, style);
         if self.local_players.count() == 1 {
