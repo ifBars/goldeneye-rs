@@ -28,6 +28,7 @@ const PLAYING: VersusStatus = VersusStatus {
     result: None,
     slot: 0,
     standings: [None; 4],
+    radar: Radar::Always,
     death: None,
     ended_seconds: None,
 };
@@ -269,7 +270,10 @@ fn a_damage_mark_points_at_the_attacker_as_the_player_turns() {
 fn the_radar_turns_with_the_player_and_stays_in_the_view() {
     use std::f32::consts::FRAC_PI_2;
     let mut enemies = [None; 4];
-    enemies[1] = Some([7.4, 0., 0.]);
+    enemies[1] = Some(ge_core::hud::player::Contact {
+        offset: [7.4, 0., 0.],
+        opacity: 1.,
+    });
     let seen = status(PLAYING, &[Frame { enemies, ..frame() }]);
     let height = SPLIT[1] as f32;
     let centre_of_radar = [SPLIT[0] as f32 * 0.903, height * 0.689];

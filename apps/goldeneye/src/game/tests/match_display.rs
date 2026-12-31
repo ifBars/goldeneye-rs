@@ -23,6 +23,8 @@ fn happened(views: &[PlayerView; 2]) -> Happened<'_> {
         poses: views.map(|view| view.pose),
         living: [true; 2],
         accuracy: [Some(1.); 2],
+        fired: [false; 2],
+        radar: versus::Radar::Always,
         scoreboard: [false; 2],
         hits: &[],
         events: &[],
@@ -125,4 +127,21 @@ fn a_hit_marks_both_players_and_a_death_reaches_both_message_lists() {
     }
     step(&mut display, &views, |happened| happened.hits = &fall);
     assert_eq!(display.display(0).damage_marks().count(), 0);
+}
+
+#[test]
+fn the_radar_can_wait_for_a_shot_or_stay_empty() {
+    let mut display = MatchDisplay::default();
+    let views = [view(0., 10.), view(5., 20.)];
+    let mut blips = |radar, fired| {
+        step(&mut display, &views, |happened| {
+            happened.radar = radar;
+            happened.fired = [false, fired];
+        });
+        display.display(0).blips().count()
+    };
+    assert_eq!(blips(versus::Radar::WhileFiring, false), 0);
+    assert_eq!(blips(versus::Radar::WhileFiring, true), 1);
+    assert_eq!(blips(versus::Radar::WhileFiring, false), 1);
+    assert_eq!(blips(versus::Radar::Off, true), 0);
 }

@@ -22,6 +22,17 @@ const DEATH_HEALTH: f32 = 0.001;
 /// Most players in one local match.
 pub const MAX_PLAYERS: usize = 4;
 
+/// Whom each player's radar shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Radar {
+    /// There is no radar.
+    Off,
+    /// Only where an opponent last fired, for a few seconds.
+    WhileFiring,
+    #[default]
+    Always,
+}
+
 /// Match settings. `None` turns the matching rule off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rules {
@@ -36,6 +47,7 @@ pub struct Rules {
     /// Time after a spawn during which damage is ignored.
     pub spawn_protection_seconds: f32,
     pub regeneration: Option<Regeneration>,
+    pub radar: Radar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +72,7 @@ impl Rules {
             delay_seconds: 4.,
             per_second: 0.18,
         }),
+        radar: Radar::Always,
     };
 
     fn validate(&self) -> Result<()> {
@@ -137,6 +150,7 @@ pub struct VersusStatus {
     pub standings: [Option<Standing>; MAX_PLAYERS],
     /// While dead in a running match.
     pub death: Option<Death>,
+    pub radar: Radar,
     /// Time since the match ended.
     pub ended_seconds: Option<f32>,
 }
@@ -236,6 +250,10 @@ impl Match {
         self.phase = Phase::Waiting;
     }
 
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
     /// Time since the match ended; 0 while it runs.
     pub fn ended_seconds(&self) -> f32 {
         self.ended_seconds
@@ -308,6 +326,7 @@ impl Match {
                     killer: player.killer,
                     seconds: self.rules.respawn_seconds - left,
                 }),
+            radar: self.rules.radar,
             ended_seconds: self.is_over().then_some(self.ended_seconds),
         })
     }

@@ -8,7 +8,7 @@ use crate::hud::{Art, Face, SOLID};
 use ge_core::{
     combat::Ammo,
     hud::player::{Elevation, Kill, low_health_opacity, ring},
-    versus::{MatchResult, Standing, VersusStatus},
+    versus::{MatchResult, Radar, Standing, VersusStatus},
 };
 use ge_render::frontend::Layer;
 
@@ -107,7 +107,9 @@ pub fn layers(out: &mut Vec<Layer>, status: &PlayerStatus, scene: &Scene, text: 
     if alive {
         sheet.health(status.health.unwrap_or(1.));
         sheet.damage_marks(status);
-        sheet.radar(status);
+        if versus.radar != Radar::Off {
+            sheet.radar(status);
+        }
         if let Some(ammo) = status.ammo {
             sheet.ammo(ammo);
         }
@@ -285,7 +287,7 @@ impl<T: Text> Sheet<'_, T> {
                 [0.; 2],
                 [half * scale; 2],
                 angle,
-                with(RED, 1.),
+                with(RED, blip.opacity),
             ));
         }
     }

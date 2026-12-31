@@ -4,7 +4,7 @@ use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use anyhow::Result;
 use ge_core::{
     combat::{Body, Falloff, Shot, ShotEnd, resolve_shot},
-    hud::player::{Display, Frame, Kill},
+    hud::player::{Contact, Display, Frame, Kill, LastShot},
     versus,
 };
 use serde::Serialize;
@@ -39,6 +39,9 @@ pub(super) struct Happened<'a> {
     pub poses: [Option<PlayerPose>; MAX_PLAYERS],
     pub living: [bool; MAX_PLAYERS],
     pub accuracy: [Option<f32>; MAX_PLAYERS],
+    /// Who fired a shot.
+    pub fired: [bool; MAX_PLAYERS],
+    pub radar: versus::Radar,
     pub scoreboard: [bool; MAX_PLAYERS],
     /// Damage that took health, with who caused it and to whom.
     pub hits: &'a [versus::Damage],
@@ -50,6 +53,7 @@ pub(super) struct MatchDisplay {
     displays: [Display; MAX_PLAYERS],
     /// Whether each player's last look at an enemy in the reticle was clear.
     clear: [bool; MAX_PLAYERS],
+    shots: [LastShot; MAX_PLAYERS],
     next_look: [f32; MAX_PLAYERS],
     evidence: Evidence,
 }
@@ -79,6 +83,12 @@ impl MatchDisplay {
                 versus::Event::Ended { .. } => {}
             }
         }
+        for (slot, shot) in self.shots.iter_mut().enumerate() {
+            let place = happened.poses[slot]
+                .filter(|_| happened.fired[slot])
+                .map(|pose| pose.position);
+            shot.step(place, happened.seconds);
+        }
         for slot in 0..MAX_PLAYERS {
             let hurt_from: Vec<_> = happened
                 .hits
@@ -103,7 +113,15 @@ impl MatchDisplay {
                 let body = Body::player(pose.position, happened.views[other].crouch);
                 let aspect = happened.aspects[slot];
                 aimed = aimed.or(aim_line(view, slot, other, body, aspect)?);
-                *enemy = Some(std::array::from_fn(|i| pose.position[i] - own.position[i]));
+                let mark = match happened.radar {
+                    versus::Radar::Off => None,
+                    versus::Radar::WhileFiring => self.shots[other].mark(),
+                    versus::Radar::Always => Some((pose.position, 1.)),
+                };
+                *enemy = mark.map(|(place, opacity)| Contact {
+                    offset: std::array::from_fn(|i| place[i] - own.position[i]),
+                    opacity,
+                });
             }
             let on_enemy = self.clear_line(&wall, slot, aimed, happened.seconds);
             self.displays[slot].step(&Frame {
