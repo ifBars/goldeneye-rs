@@ -40,7 +40,7 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
             Action::DialogVolume,
         ],
         Screen::Extras => &[Action::Credits, Action::CheatCodes],
-        Screen::Credits | Screen::Unavailable(_) => &[],
+        Screen::Credits | Screen::SelectProfile | Screen::Unavailable(_) => &[],
     }
 }
 
@@ -54,6 +54,7 @@ pub(super) const fn destination(action: Action) -> Screen {
         Action::SoundSettings => Screen::SoundSettings,
         Action::Extras => Screen::Extras,
         Action::Credits => Screen::Credits,
+        Action::SelectProfile => Screen::SelectProfile,
         _ => Screen::Unavailable(action),
     }
 }
