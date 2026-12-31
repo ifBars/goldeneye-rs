@@ -52,6 +52,7 @@ fn geometry() -> Geometry {
         index_format_raw: 0x203,
         binding_index: 0,
         raw_binding_index: 0,
+        sort_priority: 0,
         flags: 0,
         transparency: 0,
         declared_triangles: 1,
