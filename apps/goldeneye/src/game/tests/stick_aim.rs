@@ -6,7 +6,10 @@ const DT: f32 = 1. / 60.;
 
 fn aim(aiming: bool, enemy: Option<[f32; 3]>) -> AimInput {
     AimInput {
-        sights: Raised { aiming, zoom: 1. },
+        sights: Raised {
+            aiming,
+            ..Raised::default()
+        },
         enemy,
         ..Default::default()
     }

@@ -163,6 +163,8 @@ incomplete. docs/player-creation.md describes the reached boundary.
   docs/networking-crate-plan.md.
 - crates/ge-net-transport: the QUIC backend for ge-net. Owns its socket,
   worker thread and TLS identity.
+- crates/ge-phone: the phone controller page and its local-network server. No
+  game data or game crate; see docs/phone-controllers.md.
 - apps/goldeneye: native lifecycle, worker ownership, local settings and I/O.
 - apps/goldeneye/src/game: retained mission, player and provider bindings.
 - apps/goldeneye/src/menu and crates/ge-core/src/frontend: frontend work.

@@ -8,7 +8,7 @@ fn shared_and_undecoded_slots_report_pending_not_success() {
     for (kind, slot, entry) in [
         (TriggerKind::Generic, Slot::ActiveUpdate, 0),
         (TriggerKind::A3, Slot::ReceiveMessage, 0x8002_3c70),
-        (TriggerKind::Radius88, Slot::ActiveUpdate, 0),
+        (TriggerKind::Radius88, Slot::ReceiveMessage, 0x8002_3c70),
     ] {
         let err = dispatch(kind, slot, &mut rt, &mut host, Some(Message(0))).unwrap_err();
         assert_eq!(

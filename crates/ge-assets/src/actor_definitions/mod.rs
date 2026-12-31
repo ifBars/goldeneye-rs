@@ -3,6 +3,8 @@
 use crate::{edb::Edb, spreadsheet};
 use anyhow::{Context, Result, ensure};
 
+pub mod playable;
+
 pub const RESOURCE: u32 = 0x0109_0013;
 pub const SHEET: u32 = 0x1400_0021;
 

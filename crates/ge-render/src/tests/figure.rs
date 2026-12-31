@@ -3,9 +3,11 @@ use crate::{camera::Camera, depth_texture, readback};
 
 fn figure() -> Figure {
     Figure {
+        shape: Shape::Player,
         feet: [0.; 3],
         yaw: 0.,
         height: 1.,
+        size: [1.; 2],
         color: [1., 0.5, 0.],
     }
 }
@@ -31,6 +33,16 @@ fn a_figure_stands_on_its_feet_and_points_its_gun_where_it_faces() {
     };
     assert!((bounds(&turned, 0)[1] - 5.75).abs() < 1e-5);
     assert_eq!(bounds(&turned, 1), [1., 2.75]);
+}
+
+#[test]
+fn a_gun_lies_on_the_ground() {
+    let gun = vertices(&Figure {
+        shape: Shape::Gun,
+        ..figure()
+    });
+    assert_eq!(gun.len(), GUN_PARTS.len() * FACES * 6);
+    assert!(gun.iter().all(|(p, _)| (0.0..0.2).contains(&p[1])));
 }
 
 #[test]
@@ -95,7 +107,7 @@ fn each_view_draws_its_own_figures_inside_its_own_half() {
         // The top view looks at the figure; the bottom view looks past it.
         for (index, x) in [(0, 0.), (1, 20.)] {
             figures
-                .update(&queue, index, matrix(x), &[figure()])
+                .update(&queue, index, matrix(x), &[figure()], &[])
                 .unwrap();
             let rect = [0, 64 * index as u32, 64, 64];
             figures.encode(&mut encoder, &color, &depth, ViewTarget { index, rect });
@@ -122,4 +134,36 @@ fn a_crouched_figure_is_shorter_and_keeps_its_width() {
     };
     assert!((bounds(&low, 1)[1] - 1.75 * 0.6).abs() < 1e-5);
     assert_eq!(bounds(&low, 0), bounds(&figure(), 0));
+}
+
+#[test]
+fn a_block_is_a_cube_around_its_center() {
+    let vertices = block_vertices(&Block {
+        center: [1., 2., 3.],
+        size: 0.5,
+        color: [1.; 3],
+    });
+    for axis in 0..3 {
+        let values = vertices.map(|(p, _)| p[axis]);
+        let center = [1., 2., 3.][axis];
+        assert_eq!(values.into_iter().fold(f32::MAX, f32::min), center - 0.25);
+        assert_eq!(values.into_iter().fold(f32::MIN, f32::max), center + 0.25);
+    }
+}
+
+#[test]
+fn a_board_takes_its_size_from_the_figure() {
+    let board = Figure {
+        shape: Shape::Board,
+        feet: [1., 2., 3.],
+        height: 1.5,
+        size: [0.2, 0.6],
+        ..figure()
+    };
+    let near = |[low, high]: [f32; 2], expected: [f32; 2]| {
+        (low - expected[0]).abs() < 1e-5 && (high - expected[1]).abs() < 1e-5
+    };
+    assert!(near(bounds(&board, 0), [0.9, 1.1]));
+    assert!(near(bounds(&board, 1), [2., 3.5]));
+    assert!(near(bounds(&board, 2), [2.7, 3.3]));
 }

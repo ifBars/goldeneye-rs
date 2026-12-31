@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{gameplay_input::local_players::LocalInput, mission::MissionContext};
 use anyhow::{Context, Result};
+use ge_core::versus::SplitLayout;
 use std::time::Duration;
 
 /// How far to the side of the first player the second one starts, in metres,
@@ -22,14 +23,16 @@ pub(super) struct Second {
     pub movement: LiveMovement,
     guest: Option<Guest>,
     camera: Option<CameraSnapshot>,
+    layout: SplitLayout,
 }
 
 impl Second {
-    pub fn build(context: &MissionContext) -> Result<Self> {
+    pub fn build(context: &MissionContext, layout: SplitLayout) -> Result<Self> {
         Ok(Self {
-            movement: LiveMovement::build(context)?,
+            movement: LiveMovement::build(context)?.yielding(),
             guest: None,
             camera: None,
+            layout,
         })
     }
 
@@ -56,7 +59,7 @@ impl Second {
                 none.insert(guest)
             }
         };
-        self.camera = Some(CameraSnapshot::live(guest.view()?)?.for_split());
+        self.camera = Some(CameraSnapshot::live(guest.view()?)?.for_split(self.layout));
         Ok(())
     }
 

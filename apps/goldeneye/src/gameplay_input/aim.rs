@@ -45,6 +45,9 @@ pub struct AimInput {
     /// Mouse motion since the window opened, in radians, x right and y up. A
     /// running total, because the worker skips some frame requests.
     pub motion: [f64; 2],
+    /// The device drags the view, so `motion` turns it whatever the device's
+    /// class; a touch controller is otherwise a dual-analog pad.
+    pub drag: bool,
     /// Width over height of the view this player sees.
     pub aspect: f32,
     /// How the mission has the player's gun raised. The window leaves it alone.
@@ -88,6 +91,8 @@ pub struct Raised {
     /// Size of the view over its size at the hip. Turning slows with it, so a
     /// target crosses the screen at the same speed.
     pub zoom: f32,
+    /// Times every walking speed, for the perk that quickens it.
+    pub pace: f32,
 }
 
 impl Default for Raised {
@@ -95,6 +100,7 @@ impl Default for Raised {
         Self {
             aiming: false,
             zoom: 1.,
+            pace: 1.,
         }
     }
 }
@@ -105,6 +111,7 @@ impl Default for AimInput {
             mode: 0,
             style: AimStyle::default(),
             motion: [0.; 2],
+            drag: false,
             aspect: 4. / 3.,
             sights: Raised::default(),
             enemy: None,

@@ -10,6 +10,10 @@ use std::sync::Arc;
 #[path = "tests/preload.rs"]
 mod preload_tests;
 
+/// Memory the executable reserves but does not fill, right after the retained
+/// DATA. Many guns' maps for crouched actions point here: blank, so no rows.
+const BLANK: std::ops::Range<u32> = 0x805c_9440..0x806f_3878;
+
 #[derive(Clone, Copy)]
 struct RecordIndex {
     key: u32,
@@ -64,7 +68,7 @@ impl WeaponRecord<'_> {
     fn word(&self, offset: u32) -> Result<u32> {
         self.data.u32(field(self.index.address, offset)?)
     }
-    fn map_field(&self, offset: u32) -> Result<Option<MapRef>> {
+    pub(super) fn map_field(&self, offset: u32) -> Result<Option<MapRef>> {
         let raw = self.word(offset)?;
         Ok((raw != 0).then_some(MapRef(raw)))
     }
@@ -222,7 +226,7 @@ impl WeaponTables {
         maximum_rows: usize,
         rows: &mut usize,
     ) -> Result<MapLookup> {
-        let Some(MapRef(mut address)) = map else {
+        let Some(MapRef(mut address)) = map.filter(|map| !BLANK.contains(&map.0)) else {
             return Ok(MapLookup {
                 matched_source_ordinal: None,
                 mapped_raw: 0,

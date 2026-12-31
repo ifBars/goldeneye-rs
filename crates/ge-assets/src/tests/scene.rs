@@ -325,6 +325,112 @@ fn repeated_placements_share_geometry_but_keep_models_bounds_and_draw_ranges() {
     );
 }
 
+/// Two skies and one zone record, which starts at 0xb00.
+fn sky_fixture() -> (Vec<u8>, Vec<Table>, Vec<Texture>) {
+    let (mut d, mut t, tx) = placed_fixture();
+    d.resize(0x1000, 0);
+    relative(&mut d, 0x28c, 0xb00);
+    put(&mut d, 0x240, 2);
+    relative(&mut d, 0x244, 0xb80);
+    put(&mut d, 0xb80, 0x8200_0000);
+    put(&mut d, 0xb84, 0x8400_0000);
+    t[5].name = "animation_scripts";
+    t[5].count = 1;
+    t[5].offset = 0xbc0;
+    put(&mut d, 0xbc0, 0x8400_0000);
+    put(&mut d, 0xbc8, 0xc00);
+    (d, t, tx)
+}
+
+#[test]
+fn zones_select_fog_and_a_sky_that_can_follow_the_camera() {
+    let (mut d, t, tx) = sky_fixture();
+    let load =
+        |d: &[u8]| read_with_placements(d, &t, &tx, 0x85000000, PlacementPolicy::AllowUnsupported);
+    let scene = load(&d).unwrap();
+    assert_eq!((scene.sky_instances, scene.fog()), (1, None));
+    let sky = scene.geometry.batches.last().unwrap();
+    assert!(!sky.follows_camera && sky.placement_index.is_none());
+    assert_eq!(sky.model, transform::IDENTITY);
+
+    put(&mut d, 0xb00, (-2f32).to_bits());
+    put(&mut d, 0xb04, 300f32.to_bits());
+    put(&mut d, 0xb10, 3);
+    put(&mut d, 0xb20, 0x10001);
+    put(&mut d, 0xb2c, 0x8c76_7800);
+    put(&mut d, 0xb3c, 5f32.to_bits());
+    let scene = load(&d).unwrap();
+    let fog = Fog {
+        start: -2.,
+        end: 300.,
+        color: [140, 118, 120],
+    };
+    assert_eq!(scene.fog(), Some(fog));
+    let sky = scene.geometry.batches.last().unwrap();
+    assert!(sky.follows_camera);
+    assert_eq!(sky.model[12..15], [0., 5., 0.]);
+
+    put(&mut d, 0xb38, u32::MAX);
+    assert_eq!(load(&d).unwrap().sky_instances, 0);
+    put(&mut d, 0xb38, 2);
+    assert!(load(&d).is_err());
+}
+
+#[test]
+fn a_sky_script_shows_its_entities_at_their_first_pose() {
+    let (mut d, t, tx) = sky_fixture();
+    put(&mut d, 0xb38, 1);
+    for (at, value) in [
+        (0xc00, 0x300),
+        (0xc04, 25),
+        (0xc08, 0x0100_0000),
+        (0xc0c, 30f32.to_bits()),
+        // An entity command in slot 0 without a parent, then the terminal.
+        (0xc44, 0x0318_00ff),
+        (0xc48, 25),
+        (0xc4c, 0x0000_00ff),
+        (0xc50, u32::MAX),
+        (0xc54, u32::MAX),
+        (0xc58, 0x8200_0000),
+        (0xc5c, 0x1200_18ff),
+        // One track bundle: a single translation key.
+        (0xd04, 4),
+        (0xd0c, 0x0001_0000),
+        (0xd24, 7f32.to_bits()),
+        (0xd28, 8f32.to_bits()),
+        (0xd2c, 9f32.to_bits()),
+    ] {
+        put(&mut d, at, value);
+    }
+    relative(&mut d, 0xc34, 0xce0);
+    relative(&mut d, 0xce0, 0xd00);
+    relative(&mut d, 0xd10, 0xd20);
+    let scene =
+        read_with_placements(&d, &t, &tx, 0x85000000, PlacementPolicy::AllowUnsupported).unwrap();
+    assert_eq!(scene.sky_instances, 1);
+    let sky = scene.geometry.batches.last().unwrap();
+    assert_eq!(sky.model[12..15], [7., 8., 9.]);
+}
+
+#[test]
+fn a_placed_empty_mesh_loads_without_draws_but_a_half_empty_one_is_corrupt() {
+    let (mut d, t, tx) = placed_fixture();
+    // Give the third placement a mesh body without batches or positions.
+    d.resize(0xc00, 0);
+    put(&mut d, 0x16c, 0xb00);
+    put(&mut d, 0xb00, 0x601);
+    put(&mut d, 0xbb0, 0x10000203);
+    let scene = read_with_placements(&d, &t, &tx, 0x85000000, PlacementPolicy::RequireAll).unwrap();
+    assert_eq!(scene.placements_loaded, 3);
+    assert!(matches!(
+        scene.placements[2].status,
+        Some(PlacementState::Loaded { batch_count: 0, .. })
+    ));
+    assert_eq!(scene.geometry.batches.len(), 3);
+    put(&mut d, 0xba4, 1);
+    assert!(read_with_placements(&d, &t, &tx, 0x85000000, PlacementPolicy::RequireAll).is_err());
+}
+
 #[test]
 fn partial_inspection_does_not_hide_corruption_or_missing_entities() {
     let (original, t, tx) = placed_fixture();

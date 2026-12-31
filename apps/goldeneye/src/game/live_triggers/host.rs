@@ -8,7 +8,7 @@ use ge_core::mission::{
         ItemHandle as HandlerItem, KindEffect, KindReply, Occupant, OccupantQuery, PromptFade,
         Request,
     },
-    trigger_scripts::{CreateGate, ScriptQuery},
+    trigger_scripts::{CreateGate, ScriptEffect, ScriptQuery},
     triggers::{
         AnimatorId, AnimatorRequest, TriggerId,
         runtime::{
@@ -18,25 +18,32 @@ use ge_core::mission::{
     },
 };
 
-use super::{Frame, HudRequest, Level, Resources, State, sequence::Playing};
+use super::{CharacterOrder, character::Character};
+use super::{
+    Frame, Hands, HudRequest, Level, Resources, State, TriggerSound, pickup, sequence::Playing,
+};
 
 /// Identities made here start above every item and registration-time animator.
 pub(super) const FIRST_INSTANCE: u64 = 1 << 40;
 const PLAYER: Occupant = Occupant(1);
 /// Occupant query bit under which Radius1b looks for the player.
 const PLAYER_BIT: u32 = 1;
+/// Resource tokens that name one sound.
+const SOUND_CLASS: u32 = 0x2d70;
 /// StartPoint checkpoint: shown unless option bit 5 is set.
 const CHECKPOINT_NOTICE: u32 = 0x4300_0007;
 const CHECKPOINT_SILENT: u32 = 0x20;
 
-pub(super) struct Host<'a> {
+pub(super) struct Host<'a, 'h> {
     pub level: &'a Level,
     pub state: &'a mut State,
     pub frame: &'a Frame,
     pub resources: &'a mut dyn Resources,
+    /// What the player carries, during a pass.
+    pub hands: Option<&'a mut Hands<'h>>,
 }
 
-impl Host<'_> {
+impl Host<'_, '_> {
     fn instance(&mut self) -> u64 {
         let id = self.state.next_instance;
         self.state.next_instance += 1;
@@ -46,6 +53,68 @@ impl Host<'_> {
     fn delete_sequence(&mut self, item: ItemHandle) -> bool {
         let playing = self.state.playing.iter_mut().find(|p| p.item == item);
         playing.map(|playing| playing.deleted = true).is_some()
+    }
+
+    /// Orders a trigger's character, if somebody will carry that out.
+    fn spawn(&mut self, trigger: TriggerId) -> bool {
+        let Some(volume) = self.level.volumes.get(&trigger) else {
+            return false;
+        };
+        if !self.state.characters.served {
+            return false;
+        }
+        let item = ItemHandle(self.instance());
+        let characters = &mut self.state.characters;
+        let character = Character {
+            item,
+            position: volume.position,
+            fade: 1.0,
+        };
+        characters.living.insert(trigger, character);
+        characters.spawned += 1;
+        characters.orders.push(CharacterOrder::Spawn {
+            trigger,
+            row: volume.row,
+            position: volume.position,
+            yaw: volume.yaw,
+        });
+        true
+    }
+
+    /// Passes a trigger's message on to its sequence.
+    fn tell(&mut self, item: ItemHandle, message: Message) -> bool {
+        let playing = self.state.playing.iter_mut().find(|p| p.item == item);
+        playing.map(|playing| playing.message(message)).is_some()
+    }
+
+    /// Plays the sequence a trigger owns, if it was read.
+    fn start_sequence(&mut self, trigger: TriggerId) -> Option<ItemHandle> {
+        let sequence = self.level.sequences.get(&trigger)?.clone();
+        let item = ItemHandle(self.instance());
+        self.state
+            .playing
+            .push(Playing::new(trigger, item, sequence));
+        Some(item)
+    }
+
+    /// Offers the player the gun a trigger holds. `None` when it holds
+    /// something the host does not know.
+    fn take(&mut self, trigger: TriggerId, effect: KindEffect) -> Option<KindReply> {
+        let KindEffect::PickupTake { options, state, .. } = effect else {
+            return None;
+        };
+        let placed = self.level.guns.get(&trigger)?;
+        // The original does nothing without a local player either.
+        let state = match &mut self.hands {
+            Some(hands) => {
+                if pickup::unlimited(state) {
+                    self.state.tally.omit("unlimited ammunition");
+                }
+                hands.take(trigger, placed, options, state, self.frame.player.position)
+            }
+            None => state,
+        };
+        Some(KindReply::Pickup(state))
     }
 
     fn player_inside(&mut self, trigger: TriggerId) -> Option<bool> {
@@ -63,7 +132,7 @@ impl Host<'_> {
     }
 }
 
-impl Environment for Host<'_> {
+impl Environment for Host<'_, '_> {
     fn reference_point(&mut self) -> Option<[f32; 3]> {
         self.state.reference_point
     }
@@ -87,9 +156,17 @@ impl Environment for Host<'_> {
     }
 }
 
-impl Effects for Host<'_> {
-    fn play_sound(&mut self, _: TriggerId, _: u32, _: i32) -> Applied {
-        self.state.tally.omit("sound");
+impl Effects for Host<'_, '_> {
+    fn play_sound(&mut self, trigger: TriggerId, resource: u32, _: i32) -> Applied {
+        if resource >> 16 == SOUND_CLASS {
+            let at = self.level.volumes.get(&trigger).map(|v| v.position);
+            self.state.sounds.push(TriggerSound { resource, at });
+        } else {
+            // The index picks from a list whose format is not known.
+            self.state
+                .tally
+                .omit(format!("sound list {resource:#010x}"));
+        }
         Applied::Done
     }
     fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome {
@@ -126,21 +203,28 @@ impl Effects for Host<'_> {
     }
     fn attached(
         &mut self,
-        _: TriggerId,
+        trigger: TriggerId,
         item: Option<ItemHandle>,
         op: AttachedOp,
     ) -> AttachedOutcome {
         match op {
             AttachedOp::Spawn { .. } => {
+                if let Some(item) = self.start_sequence(trigger) {
+                    return AttachedOutcome::Spawned(item);
+                }
                 self.state.tally.omit("attached item spawn");
                 AttachedOutcome::NotSpawned
             }
             // Sequences have no item lists to leave.
             AttachedOp::Detach => AttachedOutcome::Done,
+            AttachedOp::Release if self.state.characters.remove(trigger) => AttachedOutcome::Done,
             AttachedOp::Release => {
                 if !item.is_some_and(|item| self.delete_sequence(item)) {
                     self.state.tally.omit("attached item release");
                 }
+                AttachedOutcome::Done
+            }
+            AttachedOp::Message(message) if item.is_some_and(|item| self.tell(item, message)) => {
                 AttachedOutcome::Done
             }
             AttachedOp::Message(_)
@@ -154,8 +238,8 @@ impl Effects for Host<'_> {
     }
 }
 
-impl Services for Host<'_> {
-    fn perform(&mut self, _: TriggerId, work: Work) -> Applied {
+impl Services for Host<'_, '_> {
+    fn perform(&mut self, trigger: TriggerId, work: Work) -> Applied {
         match work {
             Work::ResourceNotify { token, value, .. } if self.resources.write(token, value) => {}
             Work::Notice(token) => self.state.hud.push(HudRequest::Notice(token)),
@@ -172,6 +256,34 @@ impl Services for Host<'_> {
             }
             Work::Trigger(Request::ItemDelete(item))
                 if self.delete_sequence(ItemHandle(item.0)) => {}
+            Work::Kind(KindEffect::Actor12MarkActor) => {
+                self.state.characters.remove(trigger);
+            }
+            Work::Kind(KindEffect::Actor12SetFade { value_bits }) => {
+                if let Some(character) = self.state.characters.living.get_mut(&trigger) {
+                    character.fade = f32::from_bits(value_bits);
+                }
+            }
+            Work::Kind(KindEffect::Actor12OrderPlayer)
+                if self.state.characters.living.contains_key(&trigger) =>
+            {
+                let order = CharacterOrder::FacePlayer(trigger);
+                self.state.characters.orders.push(order);
+            }
+            Work::Script(ScriptEffect::StripToDefaultWeapon) if self.hands.is_some() => {
+                if let Some(hands) = &mut self.hands {
+                    hands.guns.keep_only(&self.level.default_guns);
+                }
+            }
+            // Only the gun itself is drawn; its item is not built.
+            Work::Kind(KindEffect::RangeSpawn) if self.level.guns.contains_key(&trigger) => {
+                if !self.state.lying.contains(&trigger) {
+                    self.state.lying.push(trigger);
+                }
+            }
+            Work::Kind(KindEffect::PickupUnregister) => {
+                self.state.lying.retain(|lying| *lying != trigger);
+            }
             Work::Kind(KindEffect::Checkpoint { options, .. }) => {
                 if options & CHECKPOINT_SILENT == 0 {
                     self.state.hud.push(HudRequest::Notice(CHECKPOINT_NOTICE));
@@ -199,19 +311,52 @@ impl Services for Host<'_> {
             .map(|inside| inside.then_some(PLAYER))
     }
     fn kind_query(&mut self, trigger: TriggerId, effect: KindEffect) -> Option<KindReply> {
-        let sequence = match effect {
-            KindEffect::Radius03Spawn { .. } => self.level.sequences.get(&trigger).cloned(),
+        match effect {
+            // Each spawner looks once every four frames, staggered by row.
+            KindEffect::Actor12VariantMatches => {
+                let row = self.level.volumes.get(&trigger)?.row;
+                let turn = self.state.frame % 4 == u64::from(row % 4);
+                return Some(KindReply::Flag(turn));
+            }
+            // The files are read when something asks for them, so the step's
+            // load is always over.
+            KindEffect::Radius74Step => return Some(KindReply::Flag(true)),
+            // Every room is resident.
+            KindEffect::Actor12InWindow => {
+                return self.player_inside(trigger).map(KindReply::Flag);
+            }
+            KindEffect::Actor12Spawn if self.spawn(trigger) => {
+                return Some(KindReply::Flag(true));
+            }
+            // A living character is awake, and every room is resident.
+            KindEffect::Actor12ActorIdle => return Some(KindReply::Flag(false)),
+            KindEffect::Actor12ActorResident => return Some(KindReply::Flag(true)),
+            KindEffect::Actor12Fade => {
+                let character = self.state.characters.living.get(&trigger)?;
+                return Some(KindReply::Value(character.fade.to_bits()));
+            }
+            KindEffect::PickupTake { .. } => {
+                let reply = self.take(trigger, effect);
+                if reply.is_none() {
+                    self.state.tally.unanswered(effect);
+                }
+                return reply;
+            }
+            _ => {}
+        }
+        let item = match effect {
+            KindEffect::Radius03Spawn { .. } => self.start_sequence(trigger),
             _ => None,
         };
-        let Some(sequence) = sequence else {
+        let Some(item) = item else {
             self.state.tally.unanswered(effect);
             return None;
         };
-        let item = self.instance();
-        self.state
-            .playing
-            .push(Playing::new(trigger, ItemHandle(item), sequence));
-        Some(KindReply::Spawned(Some(HandlerItem(item))))
+        Some(KindReply::Spawned(Some(HandlerItem(item.0))))
+    }
+    fn actor_position(&mut self, trigger: TriggerId) -> Option<[f32; 3]> {
+        let character = self.state.characters.living.get(&trigger)?;
+        Some(character.position)
     }
     fn player_exists(&mut self) -> Option<bool> {
         Some(true)
@@ -243,9 +388,15 @@ impl Services for Host<'_> {
         match query {
             ScriptQuery::PlayerByteC54 => Some(u32::from(self.frame.player.byte_c54)),
             ScriptQuery::PlayerByteD00 => Some(u32::from(self.frame.player.byte_d00)),
-            // After the load the original reads a different, unidentified word.
-            ScriptQuery::ProfileWord => self.state.starting.then_some(self.level.requested_start),
-            ScriptQuery::PlayerHoldsDefaultWeapon => None,
+            // After the load the original reads a different word. Scripts take
+            // it as the checkpoint this attempt began at, which here is always
+            // the start point New Game asked for.
+            ScriptQuery::ProfileWord => Some(self.level.requested_start),
+            ScriptQuery::PlayerHoldsDefaultWeapon => {
+                let guns = &self.level.default_guns;
+                let holds = self.hands.as_ref().is_some_and(|hands| hands.holds(guns));
+                Some(u32::from(holds))
+            }
         }
     }
     fn create_gate(&mut self, trigger: TriggerId) -> Option<CreateGate> {

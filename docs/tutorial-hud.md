@@ -91,7 +91,7 @@ left mouse button, or the bottom or right face button of an Xbox-layout pad.
 The owner mode is player `+0x704`. The body variant uses user bytes `+0x136` and
 `+0x137` and the default preset of the device in use, so its text names the
 original controller's buttons even on a keyboard. The controller kind has no
-producer and is passed as 0. Reveal sounds are counted, not played.
+producer and is passed as 0. Reveal sounds go to the mission sound queue.
 
 A bounded probe shows the text without triggers. Rows index the sorted table:
 
@@ -103,21 +103,15 @@ goldeneye play game.rvz --skip-startup --mute --frames 600 --menu-inputs confirm
 
 ## Reticle, ammunition and health
 
-`game::status` draws a reticle at the player's aim point, health and armor bars
-at the lower left and ammunition at the lower right. In a versus match it adds
-both scores, the clock, a respawn countdown and the result. This look is authored for
-the native host. The original HUD's art and draw rules are not reconstructed, so
-none of it is evidence of parity.
+Outside a match, `game::status` draws health and armor bars at the lower left and
+ammunition at the lower right. This look is authored for the native host and is
+not evidence of parity. The reticle uses the original's pictures; see
+[match display](match-display.md), which covers everything a match shows.
 
 The mission worker publishes `PlayerStatus` in the frame receipt. Each value is
-optional and only drawn when a system supplies it. Ammunition comes
-from the [stand-in weapon](combat.md); the Tutorial player starts unarmed. No
-system supplies health, armor or match values yet. The reticle appears
-in every aiming style.
-
-`status::layers` takes the pixel size of one player's view, and
-`Frontend::encode_view_layers` draws inside that rectangle, so each half of a
-split screen can have its own. The mission still has one full-window view.
+optional and only drawn when a system supplies it. Ammunition comes from the
+[stand-in weapon](combat.md); the Tutorial player starts unarmed and sees only the
+reticle's dot. No system supplies armor yet, or health outside a match.
 
 ## Open inputs
 
@@ -147,6 +141,5 @@ The full constructor and render path remain separate work.
   picture selector.
 - The original pause owner and continue input, and the post-layout gate byte.
 - The controller kind behind the body variant.
-- The original gameplay HUD: its reticle, ammunition and health art and draw
-  rules. The player HUD constructor (`8018b8d0`) is located but not
+- The original single-player HUD: its ammunition and health art and draw rules. The player HUD constructor (`8018b8d0`) is located but not
   reconstructed.

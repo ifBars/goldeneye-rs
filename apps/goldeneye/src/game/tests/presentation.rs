@@ -113,7 +113,7 @@ fn zoom_scales_the_view_and_leaves_an_unzoomed_one_alone() {
     let zoom = half(30.) / half(49.);
     assert!((camera.zoomed(zoom).view.fov_degrees - 30.).abs() < 1e-3);
     // Zooming half of a split screen keeps the same ratio.
-    let split = camera.for_split();
+    let split = camera.for_split(ge_core::versus::SplitLayout::TopBottom);
     let ratio = half(split.zoomed(zoom).view.fov_degrees) / half(split.view.fov_degrees);
     assert!((ratio - zoom).abs() < 1e-5);
 }

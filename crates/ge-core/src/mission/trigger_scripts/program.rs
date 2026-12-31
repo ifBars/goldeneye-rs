@@ -36,6 +36,8 @@ pub mod events {
 
 /// Variable written by the base message handler before [`events::MESSAGE`].
 pub const MESSAGE_VARIABLE: u8 = 7;
+/// Variable that receives a character's new state before [`events::REACTION`].
+pub const STATE_VARIABLE: u8 = 4;
 /// Variable receiving a depth-zero END value in the reaction state.
 pub const REACTION_RESULT_VARIABLE: u8 = 4;
 

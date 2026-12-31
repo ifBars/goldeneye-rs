@@ -41,7 +41,8 @@ fn fixture() -> Vec<u8> {
     let row = 0x204 + 0x44;
     b[row + 0x0d] = 12;
     b[row + 0x0e] = 5;
-    for (at, v) in [(0x10, 4f32), (0x14, 200.), (0x40, 1.)] {
+    b[row + 0x0f] = 1;
+    for (at, v) in [(0x10, 4f32), (0x14, 200.), (0x3c, 12.), (0x40, 1.)] {
         put(&mut b, row + at, v.to_bits());
     }
     for at in 0..4 {
@@ -65,7 +66,7 @@ fn fixture() -> Vec<u8> {
             (i as f32 + 40.).to_bits(),
         );
     }
-    put(&mut b, 0x604 + 0x84 + 0x4c, 33f32.to_bits());
+    put(&mut b, 0x604 + 0x84 + 0x50, 33f32.to_bits());
     put(&mut b, 0x804 + 0x24 + 0x18, 0x0200_0aa1);
     put(&mut b, 0x804 + 0x24 + 0x1c, 0x0200_0aa2);
     b
@@ -118,25 +119,26 @@ fn every_field_comes_from_its_own_group_and_row() {
 }
 
 #[test]
-fn the_first_mode_word_is_the_starting_mode() {
+fn modes_run_from_the_starting_one_to_the_first_gap() {
     let edb = Edb::parse(fixture()).unwrap();
     let row = find_combat(&edb, ITEM + 1, 4).unwrap().unwrap();
     let mode = |raw| {
         let mut row = row;
-        row.modes_raw[0] = raw;
-        row.first_mode()
+        row.modes_raw = [raw, 0x4b10_0001, u32::MAX, 0x4b10_0002];
+        row.modes()
     };
     for (raw, expected) in [
-        (0x4b10_0001, Some(Mode::Semi)),
-        (0x4b10_0002, Some(Mode::Automatic)),
-        (0x4b10_0003, Some(Mode::Burst(3))),
-        (0x4b10_0004, Some(Mode::Burst(5))),
-        (0x4b10_0005, Some(Mode::Launcher)),
-        (u32::MAX, None),
+        (0x4b10_0001, vec![Mode::Semi, Mode::Semi]),
+        (0x4b10_0002, vec![Mode::Automatic, Mode::Semi]),
+        (0x4b10_0003, vec![Mode::Burst(3), Mode::Semi]),
+        (0x4b10_0004, vec![Mode::Burst(5), Mode::Semi]),
+        (0x4b10_0005, vec![Mode::Launcher, Mode::Semi]),
+        (u32::MAX, vec![]),
+        (0, vec![]),
     ] {
         assert_eq!(mode(raw).unwrap(), expected);
     }
-    assert!(mode(0).is_err());
+    assert!(mode(7).is_err());
 }
 
 #[test]
@@ -152,4 +154,22 @@ fn a_layout_that_does_not_line_up_is_an_error() {
         let edb = Edb::parse(bytes).unwrap();
         assert!(find_combat(&edb, ITEM + 1, 4).is_err(), "{at:#x}");
     }
+}
+
+#[test]
+fn a_marked_row_of_the_same_gun_is_its_variant() {
+    let mut b = fixture();
+    // The row under test becomes another row of the first one's gun.
+    put(&mut b, 0x804 + 0x24 + 4, ITEM);
+    let find = |b: &[u8], variant| {
+        let edb = Edb::parse(b.to_vec()).unwrap();
+        let row = find_combat_variant(&edb, ITEM, variant, 4).unwrap();
+        row.map(|row| row.magazine)
+    };
+    assert_eq!(find(&b, Variant::Silenced), None);
+    b[0x204 + 0x44 + 8] = 1;
+    assert_eq!(find(&b, Variant::Silenced), Some(12));
+    assert_eq!(find(&b, Variant::Launcher), None);
+    b[0x204 + 0x44 + 9] = 1;
+    assert_eq!(find(&b, Variant::Launcher), Some(12));
 }
