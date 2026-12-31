@@ -33,9 +33,8 @@ const STYLES: [(AimStyle, &str, &str); 2] = [
     ),
 ];
 
-/// Look speeds the pages offer, in percent.
+/// Mouse speeds the page offers, in percent.
 const MOUSE_PERCENT: [i32; 2] = [10, 500];
-const STICK_PERCENT: [i32; 2] = [30, 400];
 const PERCENT_STEP: i32 = 10;
 
 /// Rows that fit on a page.
@@ -118,15 +117,13 @@ pub struct Row {
 enum Setting {
     AimStyle,
     MouseSpeed,
-    StickSpeed,
     Bindings(Device),
     Reset,
 }
 
-const SETTINGS: [Setting; 6] = [
+const SETTINGS: [Setting; 5] = [
     Setting::AimStyle,
     Setting::MouseSpeed,
-    Setting::StickSpeed,
     Setting::Bindings(Device::KeyboardMouse),
     Setting::Bindings(Device::Gamepad),
     Setting::Reset,
@@ -301,16 +298,9 @@ impl Menu {
                         "Aiming Style",
                         self.draft.aim_style.map(|style| style_label(style).into()),
                     ),
-                    Setting::MouseSpeed | Setting::StickSpeed => Row {
+                    Setting::MouseSpeed => Row {
                         slider: true,
-                        ..marked(
-                            if *setting == Setting::MouseSpeed {
-                                "Mouse Speed"
-                            } else {
-                                "Controller Speed"
-                            },
-                            self.percent(*setting).map(|percent| percent.to_string()),
-                        )
+                        ..marked("Mouse Speed", Some(self.mouse_percent().to_string()))
                     },
                     Setting::Bindings(Device::KeyboardMouse) => row("Keyboard and Mouse"),
                     Setting::Bindings(Device::Gamepad) => row("Controller Buttons"),
@@ -351,12 +341,9 @@ impl Menu {
                 Setting::MouseSpeed => {
                     "How fast the mouse aims with the Centred style. 100 is normal. Left and Right change it."
                 }
-                Setting::StickSpeed => {
-                    "How fast the right stick turns. 100 is normal. Left and Right change it."
-                }
                 Setting::Bindings(_) => "Choose what each control uses.",
                 Setting::Reset => {
-                    "Put the speeds, keys and buttons back to normal. Keeps the aiming style."
+                    "Put the speed, keys and buttons back to normal. Keeps the aiming style."
                 }
             },
             Page::Bindings(..) => {
@@ -435,44 +422,25 @@ impl Menu {
         }
     }
 
-    fn percent(&self, setting: Setting) -> Option<i32> {
-        let speed = match setting {
-            Setting::MouseSpeed => self.draft.mouse_speed.unwrap_or(1.),
-            Setting::StickSpeed => self.draft.stick_speed.map_or(1., f64::from),
-            _ => return None,
-        };
-        Some((speed * 100.).round() as i32)
+    fn mouse_percent(&self) -> i32 {
+        (self.draft.mouse_speed.unwrap_or(1.) * 100.).round() as i32
     }
 
     /// Moves a speed to the next step. Normal speed is stored as no choice.
     fn adjust(&mut self, up: bool) -> Outcome {
-        let none = Outcome::Effect(Effect::None);
-        if !matches!(self.page, Page::Controls(_)) {
-            return none;
-        }
-        let setting = SETTINGS[self.cursor];
-        let Some(percent) = self.percent(setting) else {
-            return none;
-        };
-        let [lowest, highest] = if setting == Setting::MouseSpeed {
-            MOUSE_PERCENT
-        } else {
-            STICK_PERCENT
-        };
+        let on_speed =
+            matches!(self.page, Page::Controls(_)) && SETTINGS[self.cursor] == Setting::MouseSpeed;
+        let percent = self.mouse_percent();
+        let [lowest, highest] = MOUSE_PERCENT;
         let next = if up {
             (percent / PERCENT_STEP + 1) * PERCENT_STEP
         } else {
             (percent - 1) / PERCENT_STEP * PERCENT_STEP
         };
-        if (up && next > highest) || (!up && next < lowest) {
-            return none;
+        if !on_speed || (up && next > highest) || (!up && next < lowest) {
+            return Outcome::Effect(Effect::None);
         }
-        let speed = (next != 100).then(|| f64::from(next) / 100.);
-        if setting == Setting::MouseSpeed {
-            self.draft.mouse_speed = speed;
-        } else {
-            self.draft.stick_speed = speed.map(|speed| speed as f32);
-        }
+        self.draft.mouse_speed = (next != 100).then(|| f64::from(next) / 100.);
         Outcome::Effect(Effect::Adjust)
     }
 
@@ -643,9 +611,9 @@ impl Menu {
                         aim_style: self.draft.aim_style,
                         ..Settings::default()
                     };
-                    self.notice = Some("Speeds, keys and buttons are back to normal.".into());
+                    self.notice = Some("Speed, keys and buttons are back to normal.".into());
                 }
-                Setting::MouseSpeed | Setting::StickSpeed => {
+                Setting::MouseSpeed => {
                     return Outcome::Effect(Effect::None);
                 }
             },

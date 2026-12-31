@@ -170,17 +170,9 @@ fn speeds_move_in_steps_and_stop_at_the_ends() {
     assert_eq!(mark(&menu), "120", "an odd saved value joins the steps");
     press(&mut menu, &[Input::Left; 2]);
     assert_eq!(mark(&menu), "100");
-    press(&mut menu, &[Input::Down, Input::Right, Input::Right]);
-    assert_eq!(mark(&menu), "120");
     assert_eq!(
         menu.input(Input::Back),
-        Outcome::Command(Command::SaveSettings(
-            0,
-            Settings {
-                stick_speed: Some(1.2),
-                ..styled(AimStyle::Centred)
-            }
-        )),
+        Outcome::Command(Command::SaveSettings(0, styled(AimStyle::Centred))),
         "normal speed is stored as no choice"
     );
     menu.input(Input::Confirm);
@@ -196,10 +188,7 @@ fn speeds_move_in_steps_and_stop_at_the_ends() {
 fn a_control_waits_for_a_key_and_keeps_it_until_saved() {
     let mut menu = Menu::list(profiles(&["Ana"]), [None; 2], Some(0));
     open_controls(&mut menu);
-    press(
-        &mut menu,
-        &[Input::Down, Input::Down, Input::Down, Input::Confirm],
-    );
+    press(&mut menu, &[Input::Down, Input::Down, Input::Confirm]);
     assert_eq!(menu.title(), "Keyboard and Mouse");
     assert_eq!(menu.rows().len(), 10);
     let key = |code| Pressed::Key(Binding::from_key(code).unwrap());
@@ -217,7 +206,7 @@ fn a_control_waits_for_a_key_and_keeps_it_until_saved() {
     press(&mut menu, &[Input::Confirm, Input::Back]);
     assert_eq!(menu.rows()[9].mark.as_deref(), Some("L"));
     menu.input(Input::Back);
-    assert_eq!(menu.cursor(), 3);
+    assert_eq!(menu.cursor(), 2);
     let Outcome::Command(Command::SaveSettings(0, settings)) = menu.input(Input::Back) else {
         panic!("not saved")
     };

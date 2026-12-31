@@ -200,10 +200,9 @@ fn the_mouse_aims_for_one_wii_remote_at_most() {
 }
 
 #[test]
-fn look_speeds_belong_to_one_player() {
+fn mouse_speed_belongs_to_one_player() {
     let mut local = players(2);
-    local.set_look_speed(0, 2., 1.);
-    local.set_look_speed(1, 1., 1.5);
+    local.set_mouse_speed(0, 2.);
     let pads = pump(&[(0, 1, true)]);
     local.update(&pads, Activity::None);
     assert_eq!([local.source(0), local.source(1)], [KEYS, PAD0]);
@@ -213,7 +212,6 @@ fn look_speeds_belong_to_one_player() {
         .map(|input| input.unwrap().aim);
     assert_eq!(first.motion[0], 20. * RADIANS_PER_COUNT);
     assert_eq!(second.motion, [0.; 2]);
-    assert_eq!([first.stick_speed, second.stick_speed], [1., 1.5]);
 }
 
 #[test]

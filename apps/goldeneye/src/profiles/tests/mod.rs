@@ -168,19 +168,19 @@ fn controls_are_saved_per_player_over_the_shared_ones() {
             Input::Right,
         ],
     );
-    press(&mut profiles, &[down, down, Input::Confirm]);
+    press(&mut profiles, &[down, Input::Confirm]);
     press(&mut profiles, &[down, down, down, down, Input::Confirm]);
     assert!(profiles.page_mut().unwrap().bind(key(KeyCode::ControlLeft)));
-    assert_eq!(profiles.look_speed(0), (1., 1.), "not before it is saved");
+    assert_eq!(profiles.mouse_speed(0), 1., "not before it is saved");
     press(&mut profiles, &[Input::Back, Input::Back]);
     assert_eq!(profiles.page().unwrap().cursor(), 2);
     // The page holds the saved values, so nothing is left to save.
     press(&mut profiles, &[Input::Confirm]);
     assert_eq!(profiles.input(Input::Back).0, Effect::Back);
     for profiles in [&profiles, &folder.open(true, false)] {
-        assert_eq!(profiles.look_speed(0), (1.1, 1.));
+        assert_eq!(profiles.mouse_speed(0), 1.1);
         assert_eq!(crouch(profiles.bindings(0)), "Left Ctrl");
-        assert_eq!(profiles.look_speed(1), (1., 1.));
+        assert_eq!(profiles.mouse_speed(1), 1.);
         assert_eq!(crouch(profiles.bindings(1)), "C", "a guest");
     }
 }
@@ -220,7 +220,7 @@ fn controls_that_cannot_be_saved_say_so_and_do_not_trap_the_player() {
     press(&mut profiles, &[Input::Back]);
     let page = profiles.page().unwrap();
     assert!(page.description().starts_with("Could not save"));
-    assert_eq!(profiles.look_speed(0), (1., 1.));
+    assert_eq!(profiles.mouse_speed(0), 1.);
     let leave = press(&mut profiles, &[Input::Back, Input::Back]);
     assert_eq!(leave, Some(Closed::Backed));
     std::fs::remove_file(folder.path()).unwrap();

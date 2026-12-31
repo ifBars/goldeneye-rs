@@ -151,14 +151,11 @@ impl Profiles {
             .map(|index| &self.profiles[index].settings)
     }
 
-    /// The mouse and stick look speeds; 1 is the ordinary speed.
-    pub fn look_speed(&self, player: usize) -> (f64, f32) {
-        self.settings(player).map_or((1., 1.), |settings| {
-            (
-                settings.mouse_speed.unwrap_or(1.),
-                settings.stick_speed.unwrap_or(1.),
-            )
-        })
+    /// 1 is the ordinary speed.
+    pub fn mouse_speed(&self, player: usize) -> f64 {
+        self.settings(player)
+            .and_then(|settings| settings.mouse_speed)
+            .unwrap_or(1.)
     }
 
     pub fn bindings(&self, player: usize) -> &Bindings {

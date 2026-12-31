@@ -23,9 +23,8 @@ const SCHEMA_VERSION: u32 = 1;
 /// Host limit on profiles, so the list stays usable.
 const MAX_PROFILES: usize = 64;
 
-/// Look speeds a file may hold; 1 is the ordinary speed.
+/// Mouse speeds a file may hold; 1 is the ordinary speed.
 const MOUSE_SPEED: RangeInclusive<f64> = 0.01..=100.;
-const STICK_SPEED: RangeInclusive<f32> = 0.25..=4.;
 
 /// How a player controls the game. `None` means not chosen, so later changes to
 /// the defaults still reach the player.
@@ -33,7 +32,6 @@ const STICK_SPEED: RangeInclusive<f32> = 0.25..=4.;
 pub struct Settings {
     pub aim_style: Option<AimStyle>,
     pub mouse_speed: Option<f64>,
-    pub stick_speed: Option<f32>,
     pub bindings: Option<Bindings>,
 }
 
@@ -67,8 +65,6 @@ struct ProfileDocument {
     aim_style: Option<AimStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mouse_speed: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stick_speed: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bindings: Option<Bindings>,
 }
@@ -168,7 +164,6 @@ impl Store {
                 name: profile.name.to_string(),
                 aim_style: settings.aim_style,
                 mouse_speed: settings.mouse_speed,
-                stick_speed: settings.stick_speed,
                 bindings: settings.bindings,
             },
         )
@@ -245,11 +240,8 @@ fn load_profile(path: &Path) -> Result<Profile> {
     ensure!(
         document
             .mouse_speed
-            .is_none_or(|speed| MOUSE_SPEED.contains(&speed))
-            && document
-                .stick_speed
-                .is_none_or(|speed| STICK_SPEED.contains(&speed)),
-        "look speed out of range in {}",
+            .is_none_or(|speed| MOUSE_SPEED.contains(&speed)),
+        "mouse speed out of range in {}",
         path.display()
     );
     let id = path
@@ -262,7 +254,6 @@ fn load_profile(path: &Path) -> Result<Profile> {
         settings: Settings {
             aim_style: document.aim_style,
             mouse_speed: document.mouse_speed,
-            stick_speed: document.stick_speed,
             bindings: document.bindings,
         },
     })

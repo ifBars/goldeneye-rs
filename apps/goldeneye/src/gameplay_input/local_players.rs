@@ -104,11 +104,9 @@ impl LocalPlayers {
         self.players[player].aim.style = style;
     }
 
-    /// `mouse` scales mouse motion and `stick` a stick's turn rate; 1 is the
-    /// ordinary speed.
-    pub fn set_look_speed(&mut self, player: usize, mouse: f64, stick: f32) {
-        self.players[player].sensitivity = mouse;
-        self.players[player].aim.stick_speed = stick;
+    /// Scales mouse motion; 1 is the ordinary speed.
+    pub fn set_mouse_speed(&mut self, player: usize, speed: f64) {
+        self.players[player].sensitivity = speed;
     }
 
     /// The device a player uses; `None` without one.

@@ -45,8 +45,6 @@ pub struct AimInput {
     /// Mouse motion since the window opened, in radians, x right and y up. A
     /// running total, because the worker skips some frame requests.
     pub motion: [f64; 2],
-    /// Scales a stick's turn rate; 1 is the original's.
-    pub stick_speed: f32,
     /// Width over height of the view this player sees.
     pub aspect: f32,
 }
@@ -57,7 +55,6 @@ impl Default for AimInput {
             mode: 0,
             style: AimStyle::default(),
             motion: [0.; 2],
-            stick_speed: 1.,
             aspect: 4. / 3.,
         }
     }

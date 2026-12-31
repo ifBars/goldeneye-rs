@@ -701,9 +701,10 @@ impl App<'_> {
                 style => style,
             };
             self.local_players.set_style(player, style);
-            let (mouse, stick) = self.menu.profiles.look_speed(player);
-            let mouse = self.mouse_speed_override.unwrap_or(mouse);
-            self.local_players.set_look_speed(player, mouse, stick);
+            let speed = self
+                .mouse_speed_override
+                .unwrap_or_else(|| self.menu.profiles.mouse_speed(player));
+            self.local_players.set_mouse_speed(player, speed);
         }
     }
     /// Gives every device the bindings of the player who uses it.

@@ -25,7 +25,6 @@ fn profiles_and_players_roundtrip_in_name_order() {
             Settings {
                 aim_style: Some(AimStyle::Centred),
                 mouse_speed: Some(0.1),
-                stick_speed: Some(1.3),
                 bindings: Some(Bindings::default()),
             },
         )
@@ -73,7 +72,7 @@ fn damaged_profiles_are_reported_and_left_unchanged() {
     let store = Store::open(folder.path().into()).store;
     let good = store.create(0, name("Ana"), Settings::default()).unwrap();
     let directory = folder.path().join("profiles");
-    let damaged: [(&str, Vec<u8>); 7] = [
+    let damaged: [(&str, Vec<u8>); 6] = [
         ("broken.json", b"broken".to_vec()),
         ("large.json", vec![b' '; MAX_BYTES as usize + 1]),
         (
@@ -91,10 +90,6 @@ fn damaged_profiles_are_reported_and_left_unchanged() {
         (
             "mouse.json",
             br#"{"schema_version":1,"name":"Ben","aim_style":null,"mouse_speed":0}"#.to_vec(),
-        ),
-        (
-            "stick.json",
-            br#"{"schema_version":1,"name":"Ben","aim_style":null,"stick_speed":9}"#.to_vec(),
         ),
     ];
     for (file, bytes) in &damaged {
