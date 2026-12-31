@@ -13,9 +13,11 @@ use ge_core::frame::{
 };
 use serde::Serialize;
 
+use crate::gameplay_input::local_players::LocalInput;
+
 use super::{
     player::update::Progress,
-    presentation::{AimPoint, CameraSnapshot},
+    split::{MAX_PLAYERS, PlayerView},
     world_hooks::loader::LateStatus,
 };
 
@@ -24,28 +26,40 @@ const TICKS_PER_SECOND: u64 = 1_000_000_000;
 #[derive(Debug, Clone)]
 pub(super) struct Request {
     pub requested_at: Instant,
-    pub input: crate::gameplay_input::player::PlayerInput,
+    /// One entry per player; `None` stands still.
+    pub players: [Option<LocalInput>; MAX_PLAYERS],
     pub movement_probe: Option<[f32; 2]>,
-    pub aim: crate::gameplay_input::aim::AimInput,
-    /// Arms an unarmed player with a copy of these guns.
+    /// The guns each player gets when they start or respawn.
     pub guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
+    /// Developer probe: the first player shoots the second.
+    pub duel_probe: bool,
+    /// A bounded developer probe's HUD event.
+    pub hud_event: Option<super::live_hud::probe::Event>,
+}
+
+/// The HUD one in-mission frame produced.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct HudFrame {
+    pub layers: Vec<ge_render::frontend::Layer>,
+    pub evidence: super::live_hud::Evidence,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Receipt {
     pub iteration: Iteration,
-    /// The view the latest reconstructed camera update committed.
-    pub camera: Option<CameraSnapshot>,
-    /// Where the player aims in that view.
-    pub aim: Option<AimPoint>,
-    /// Where recent shots landed.
-    pub impacts: super::live_weapon::Impacts,
-    pub weapon: Option<super::live_weapon::Evidence>,
+    /// What each player sees after this frame.
+    pub views: [PlayerView; MAX_PLAYERS],
+    /// Per player; absent without a second player or a mission.
+    pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    pub second_movement: Option<super::live_movement::Evidence>,
+    pub versus: Option<super::versus::Evidence>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
+    /// Present when this request ran an in-mission frame with a loaded HUD.
+    pub hud: Option<HudFrame>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -108,13 +122,14 @@ impl<C> WorkerLoop<C> {
         );
         Receipt {
             iteration,
-            camera: None,
-            aim: None,
-            impacts: Default::default(),
-            weapon: None,
+            views: Default::default(),
+            second_movement: None,
+            versus: None,
+            weapons: Default::default(),
             loader: None,
             movement: None,
             player: None,
+            hud: None,
         }
     }
 }
@@ -137,9 +152,18 @@ pub struct Evidence {
     /// Late loader phases the frames advanced, once phase 21 returned.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
-    pub weapon: Option<super::live_weapon::Evidence>,
+    /// The split-screen guest's movement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second_movement: Option<super::live_movement::Evidence>,
+    /// The split-screen match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub versus: Option<super::versus::Evidence>,
+    /// Each player's shots and ammunition.
+    pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
+    /// The text HUD, once a frame advanced it.
+    pub hud: Option<super::live_hud::Evidence>,
     pub scope: &'static str,
 }
 
@@ -165,8 +189,17 @@ impl Evidence {
         if receipt.movement.is_some() {
             self.movement = receipt.movement.clone();
         }
-        if receipt.weapon.is_some() {
-            self.weapon = receipt.weapon;
+        if receipt.second_movement.is_some() {
+            self.second_movement = receipt.second_movement.clone();
+        }
+        if receipt.versus.is_some() {
+            self.versus = receipt.versus.clone();
+        }
+        for (slot, weapon) in receipt.weapons.iter().enumerate() {
+            self.weapons[slot] = weapon.or(self.weapons[slot]);
+        }
+        if let Some(hud) = &receipt.hud {
+            self.hud = Some(hud.evidence.clone());
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

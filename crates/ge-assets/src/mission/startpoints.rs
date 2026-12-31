@@ -3,6 +3,7 @@
 use super::{TriggerLocator, triggers};
 use crate::edb::Table;
 use anyhow::{Context, Result, ensure};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Budget {
@@ -22,10 +23,25 @@ pub struct StartPoint {
     pub locator: TriggerLocator,
 }
 
+/// SJBE52 r0 native descriptor28 is enabled class1e000003/subtype1f000081.
+pub const START_POINT_TYPE: u32 = 28;
+
 pub fn read(
     data: &[u8],
     maps: &Table,
     reference: u32,
+    budget: Budget,
+) -> Result<Option<Vec<StartPoint>>> {
+    read_type(data, maps, reference, START_POINT_TYPE, budget)
+}
+
+/// Reads the common TriggerInit pose of every record with one native type. `id`
+/// is property 0, or zero when absent; it is a start ID for StartPoints only.
+pub fn read_type(
+    data: &[u8],
+    maps: &Table,
+    reference: u32,
+    native_type_index: u32,
     budget: Budget,
 ) -> Result<Option<Vec<StartPoint>>> {
     let Some(mut records) = triggers::records(
@@ -43,9 +59,8 @@ pub fn read(
     };
     let mut points = Vec::new();
     while let Some(record) = records.next_record()? {
-        // SJBE52 r0 native descriptor28 is enabled class1e000003/subtype1f000081.
         // Different classes, including SpawnPoint, do not become StartPoints.
-        if record.locator.native_type_index != 28 {
+        if record.locator.native_type_index != native_type_index {
             continue;
         }
         ensure!(
@@ -87,6 +102,23 @@ pub fn read(
         });
     }
     Ok(Some(points))
+}
+
+/// Number of trigger records per native type on one map.
+pub fn type_counts(
+    data: &[u8],
+    maps: &Table,
+    reference: u32,
+    budget: triggers::Budget,
+) -> Result<Option<BTreeMap<u32, usize>>> {
+    let Some(mut records) = triggers::records(data, maps, reference, budget)? else {
+        return Ok(None);
+    };
+    let mut counts = BTreeMap::new();
+    while let Some(record) = records.next_record()? {
+        *counts.entry(record.locator.native_type_index).or_insert(0) += 1;
+    }
+    Ok(Some(counts))
 }
 
 #[cfg(test)]

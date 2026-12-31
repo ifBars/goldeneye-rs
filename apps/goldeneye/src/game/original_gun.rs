@@ -4,7 +4,7 @@ use ge_assets::{
     resource::GameAssets,
     weapon_metadata::{self, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
 };
-use ge_core::combat::{Arsenal, Falloff, FireMode, Gun, GunId, WeaponSpec};
+use ge_core::combat::{Arsenal, Falloff, FireMode, Gun, GunId, STAND_IN_PISTOL, WeaponSpec};
 
 use crate::mission::resource;
 
@@ -57,6 +57,15 @@ impl StartingGuns {
             weapon_metadata::find_combat_row(&guns, row_key, ROW_LIMIT)
         })
     }
+}
+
+/// A made-up pistol, for when the disc's guns cannot be read.
+pub fn stand_in() -> Result<Arsenal> {
+    let id = GunId {
+        inventory_key: 0,
+        attachments: 0,
+    };
+    Arsenal::new(vec![Gun::full(id, STAND_IN_PISTOL)?])
 }
 
 fn arsenal(loadout: Loadout, find: impl Fn(u32) -> Result<Option<CombatRow>>) -> Result<Arsenal> {
