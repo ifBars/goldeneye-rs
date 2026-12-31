@@ -1,5 +1,5 @@
 use super::*;
-use ge_core::combat::STAND_IN_PISTOL;
+use ge_core::combat::{GunId, STAND_IN_PISTOL, WeaponSpec};
 
 const DT: f32 = 1. / 60.;
 const FIRE: Option<(ControlDevice, Buttons)> = Some((ControlDevice::Remote, Buttons::B));
@@ -20,9 +20,21 @@ fn centred() -> Option<View> {
     view(Some(AimPoint::Angles([0.; 2])))
 }
 
+fn gun(inventory_key: u32, magazine: u32) -> Gun {
+    let id = GunId {
+        inventory_key,
+        attachments: 0,
+    };
+    let spec = WeaponSpec {
+        magazine,
+        ..STAND_IN_PISTOL
+    };
+    Gun::full(id, spec).unwrap()
+}
+
 fn armed() -> LiveWeapon {
     let mut weapon = LiveWeapon::default();
-    weapon.give(STAND_IN_PISTOL).unwrap();
+    weapon.equip(Arsenal::new(vec![gun(1, STAND_IN_PISTOL.magazine)]).unwrap());
     // One frame at rest, so the next press is fresh.
     assert!(weapon.step(0, REST, centred(), DT).unwrap().is_none());
     weapon
@@ -41,7 +53,7 @@ fn a_shot_leaves_the_eye_through_the_aim_point() {
 #[test]
 fn a_button_held_from_before_does_not_fire() {
     let mut weapon = LiveWeapon::default();
-    weapon.give(STAND_IN_PISTOL).unwrap();
+    weapon.equip(Arsenal::new(vec![gun(1, STAND_IN_PISTOL.magazine)]).unwrap());
     for _ in 0..30 {
         assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
     }
@@ -127,17 +139,6 @@ fn every_layout_switches_guns_once_per_press() {
         (ControlDevice::Classic, Buttons::ONE_X),
         (ControlDevice::GameCube, Buttons::TWO_Y),
     ] {
-        let gun = |inventory_key, magazine| {
-            let id = GunId {
-                inventory_key,
-                attachments: 0,
-            };
-            let spec = WeaponSpec {
-                magazine,
-                ..STAND_IN_PISTOL
-            };
-            Gun::full(id, spec).unwrap()
-        };
         let mut weapon = LiveWeapon::default();
         weapon.equip(Arsenal::new(vec![gun(1, 5), gun(2, 9)]).unwrap());
         let mut magazine = |buttons| {

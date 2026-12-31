@@ -49,11 +49,14 @@ applies damage, so frame order cannot decide a duel.
 
 The Tutorial player starts with item `02000830`, which has no ammunition, so
 nothing changes in New Game by default. `play --stand-in-weapon` starts it with
-the P99, and `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun.
+the P99, `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun, and
+`=loadout` with the main gun and sidearm of a new profile's multiplayer loadout
+(row `7d09001f` of sheet `14000038` in `0109003c`). Perks and equipment in that
+row are not read. Attachments are kept on the gun but change nothing yet.
 
 ## Numbers from the disc
 
-`weapon_metadata::find_combat` reads a gun's row and `game/original_gun.rs`
+`weapon_metadata::find_combat_row` reads a gun's row and `game/original_gun.rs`
 turns it into a `WeaponSpec`: starting mode, rate of fire, magazine, reserve and
 the multiplayer damage by distance. Damage in the sheet counts against a health
 of 100; `ge_core::combat` uses fractions of full health. Range is the bullet's

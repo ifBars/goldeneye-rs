@@ -50,7 +50,7 @@ pub(super) trait Retained {
         Ok(false)
     }
     /// The reconstructed part of the world's item handler passes.
-    fn begin_frame(&mut self, _request: frame::Request) {}
+    fn begin_frame(&mut self, _request: &frame::Request) {}
     fn item_handler_passes(&mut self, _input: &FrameInput) -> Result<()> {
         Ok(())
     }
@@ -85,7 +85,7 @@ struct LoadedMission {
         crate::gameplay_input::aim::AimInput,
     )>,
     weapon: super::live_weapon::LiveWeapon,
-    weapon_spec: Option<ge_core::combat::WeaponSpec>,
+    guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -100,10 +100,10 @@ impl Drop for Admission {
 impl LoadedMission {
     /// Shots leave from the camera this frame committed.
     fn weapon_pass(&mut self, aspect: f32, dt: f32) -> Result<()> {
-        if let Some(spec) = self.weapon_spec
+        if let Some(guns) = &self.guns
             && !self.weapon.armed()
         {
-            self.weapon.give(spec)?;
+            self.weapon.equip(guns.as_ref().clone());
         }
         let view = self
             .world
@@ -136,9 +136,9 @@ impl Retained for LoadedMission {
     fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.world.camera_snapshot()
     }
-    fn begin_frame(&mut self, request: frame::Request) {
+    fn begin_frame(&mut self, request: &frame::Request) {
         self.frame_input = Some((request.input, request.movement_probe, request.aim));
-        self.weapon_spec = request.weapon;
+        self.guns = request.guns.clone();
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
         let (sample, probe, aim) = self
@@ -268,7 +268,7 @@ pub(super) fn spawn(
             movement,
             frame_input: None,
             weapon: Default::default(),
-            weapon_spec: None,
+            guns: None,
         })
     })
 }
@@ -396,7 +396,7 @@ where
                     }
                     match frame_requests.recv_timeout(Duration::from_millis(16)) {
                         Ok(request) => {
-                            retained.begin_frame(request);
+                            retained.begin_frame(&request);
                             let mut receipt = frame_loop.iterate(&mut retained, request);
                             if let Err(error) = after_frame(&mut retained, &mut receipt) {
                                 eprintln!("mission frame failed: {error:#}");

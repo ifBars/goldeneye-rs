@@ -89,18 +89,19 @@ pub struct PlayOptions {
     /// Mouse speed for the centred and free styles.
     #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: f64,
-    /// Start missions with a gun, the P99 unless another is named. Its numbers
-    /// come from the disc, except the reload time. Left mouse or the right
-    /// trigger fires; R or the left face button reloads.
+    /// Start missions with a gun, the P99 unless another is named, or with the
+    /// default multiplayer loadout's two. Their numbers come from the disc,
+    /// except the reload time. Left mouse or the right trigger fires; R or the
+    /// left face button reloads; 1 or the top face button switches.
     #[arg(
         long,
         value_enum,
-        value_name = "GUN",
+        value_name = "GUNS",
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "p99"
     )]
-    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
+    pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -388,7 +389,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     };
     let weapon = options
         .stand_in_weapon
-        .map(|gun| gun.load(&mut source))
+        .map(|guns| guns.load(&mut source))
         .transpose()?;
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(

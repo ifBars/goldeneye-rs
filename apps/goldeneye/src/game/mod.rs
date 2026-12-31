@@ -55,7 +55,7 @@ pub struct Controller {
     aim: Option<presentation::AimPoint>,
     impacts: live_weapon::Impacts,
     /// Handed to an unarmed player when the mission's frames run.
-    weapon: Option<ge_core::combat::WeaponSpec>,
+    guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -79,7 +79,7 @@ impl Controller {
             camera: None,
             aim: None,
             impacts: Default::default(),
-            weapon: None,
+            guns: None,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -348,7 +348,7 @@ impl Controller {
             input,
             movement_probe,
             aim,
-            weapon: self.weapon,
+            guns: self.guns.clone(),
         }) {
             Ok(()) => {
                 self.frame.requested();
@@ -369,9 +369,9 @@ impl Controller {
         self.camera
     }
 
-    /// Arms the player of every mission with a stand-in weapon.
-    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
-        self.weapon = weapon;
+    /// Arms the player of every mission.
+    pub fn arm(&mut self, guns: Option<ge_core::combat::Arsenal>) {
+        self.guns = guns.map(std::sync::Arc::new);
     }
 
     /// Where recent shots landed, to mark in the current camera's view.

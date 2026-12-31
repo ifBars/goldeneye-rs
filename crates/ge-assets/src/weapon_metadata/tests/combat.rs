@@ -91,6 +91,8 @@ fn every_field_comes_from_its_own_group_and_row() {
         (0x0200_0aa1, 0x0200_0aa2)
     );
     assert!(find_combat(&edb, 0x0200_0001, 4).unwrap().is_none());
+    assert_eq!(find_combat_row(&edb, KEY, 4).unwrap(), Some(row));
+    assert!(find_combat_row(&edb, ITEM + 1, 4).unwrap().is_none());
 }
 
 #[test]

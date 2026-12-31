@@ -5,10 +5,7 @@
 use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
-    combat::{
-        Ammo, Arsenal, Body, Controls, Gun, GunId, Shot, ShotEnd, StepEvents, WeaponSpec,
-        resolve_shot,
-    },
+    combat::{Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, StepEvents, resolve_shot},
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
@@ -78,17 +75,6 @@ pub(super) struct LiveWeapon {
 }
 
 impl LiveWeapon {
-    /// Replaces everything carried with one fresh, loaded weapon.
-    pub fn give(&mut self, spec: WeaponSpec) -> Result<()> {
-        // A weapon that did not come from the guns sheet has no key.
-        let id = GunId {
-            inventory_key: 0,
-            attachments: 0,
-        };
-        self.equip(Arsenal::new(vec![Gun::full(id, spec)?])?);
-        Ok(())
-    }
-
     /// Replaces everything carried, as on a spawn.
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;

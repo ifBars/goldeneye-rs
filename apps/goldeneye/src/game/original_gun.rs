@@ -1,43 +1,80 @@
-//! A stand-in weapon's numbers, read from the disc's guns sheet.
+//! The guns a player starts with, read from the disc.
 use anyhow::{Context, Result, bail, ensure};
 use ge_assets::{
     resource::GameAssets,
-    weapon_metadata::{self, CombatRow, Mode},
+    weapon_metadata::{self, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
 };
-use ge_core::combat::{Falloff, FireMode, WeaponSpec};
+use ge_core::combat::{Arsenal, Falloff, FireMode, Gun, GunId, WeaponSpec};
+
+use crate::mission::resource;
 
 const ROW_LIMIT: usize = 4096;
+const RESOURCE_LIMIT: u32 = 16 * 1024 * 1024;
 /// Health in the sheet's damage unit; `ge_core::combat` counts in fractions.
 const FULL_HEALTH: f32 = 100.;
 /// Authored. The original's reload lasts as long as each gun's arm animation,
 /// which is not read yet.
 const RELOAD_SECONDS: f32 = 2.;
 
+/// The loadout a new profile starts with.
+const DEFAULT_LOADOUT: u32 = 0x7d09_001f;
+
+/// What a player starts a mission with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum Gun {
+pub enum StartingGuns {
     P99,
     Sigmus9,
     Ak47,
     Wolfe44,
+    /// The main gun and sidearm of a new profile's multiplayer loadout.
+    Loadout,
 }
 
-impl Gun {
-    const fn inventory_key(self) -> u32 {
-        match self {
-            Self::P99 => 0x0200_016e,
-            Self::Sigmus9 => 0x0200_031e,
-            Self::Ak47 => 0x0200_0319,
-            Self::Wolfe44 => 0x0200_074e,
-        }
+impl StartingGuns {
+    /// Reads the guns, each with a full magazine and reserve. Clone the result
+    /// for every spawn.
+    pub fn load(self, assets: &mut GameAssets) -> Result<Arsenal> {
+        let single = |row_key| Loadout {
+            main: LoadoutGun {
+                row_key,
+                attachment_flags: 0,
+            },
+            sidearm: None,
+        };
+        let loadout = match self {
+            Self::P99 => single(0x4b00_0009),
+            Self::Sigmus9 => single(0x4b00_0010),
+            Self::Ak47 => single(0x4b00_000d),
+            Self::Wolfe44 => single(0x4b00_001e),
+            Self::Loadout => {
+                let table = resource::load(assets, LOADOUT_RESOURCE, RESOURCE_LIMIT)?;
+                weapon_metadata::find_loadout(&table, DEFAULT_LOADOUT, ROW_LIMIT)?
+                    .context("the default loadout is absent")?
+            }
+        };
+        let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
+        arsenal(loadout, |row_key| {
+            weapon_metadata::find_combat_row(&guns, row_key, ROW_LIMIT)
+        })
     }
+}
 
-    pub fn load(self, assets: &mut GameAssets) -> Result<WeaponSpec> {
-        let guns =
-            crate::mission::resource::load(assets, weapon_metadata::RESOURCE, 16 * 1024 * 1024)?;
-        let row = weapon_metadata::find_combat(&guns, self.inventory_key(), ROW_LIMIT)?
-            .with_context(|| format!("the guns sheet has no row for {self:?}"))?;
-        spec(&row).with_context(|| format!("{self:?} cannot be used"))
-    }
+fn arsenal(loadout: Loadout, find: impl Fn(u32) -> Result<Option<CombatRow>>) -> Result<Arsenal> {
+    let guns = std::iter::once(loadout.main)
+        .chain(loadout.sidearm)
+        .map(|gun| {
+            let row = find(gun.row_key)?
+                .with_context(|| format!("the guns sheet has no row {:#010x}", gun.row_key))?;
+            let id = GunId {
+                inventory_key: row.inventory_key,
+                attachments: gun.attachment_flags,
+            };
+            let spec =
+                spec(&row).with_context(|| format!("gun {:#010x} is unusable", gun.row_key))?;
+            Gun::full(id, spec)
+        })
+        .collect::<Result<_>>()?;
+    Arsenal::new(guns)
 }
 
 /// The row's multiplayer numbers.

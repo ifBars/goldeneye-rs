@@ -54,3 +54,34 @@ fn rows_without_a_usable_trigger_are_refused() {
         assert!(spec(&bad).is_err());
     }
 }
+
+#[test]
+fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
+    let gun = |row_key, attachment_flags| LoadoutGun {
+        row_key,
+        attachment_flags,
+    };
+    let loadout = Loadout {
+        main: gun(20, 0x10),
+        sidearm: Some(gun(10, 0)),
+    };
+    let find = |key: u32| {
+        Ok((key != 0).then(|| CombatRow {
+            inventory_key: key + 1,
+            ..row()
+        }))
+    };
+    let guns = arsenal(loadout, find).unwrap();
+    let id = |inventory_key, attachments| GunId {
+        inventory_key,
+        attachments,
+    };
+    let ids: Vec<_> = guns.guns().iter().map(Gun::id).collect();
+    assert_eq!(ids, [id(21, 0x10), id(11, 0)]);
+    assert_eq!(guns.held().unwrap().id(), id(21, 0x10));
+    let missing = Loadout {
+        main: gun(0, 0),
+        sidearm: None,
+    };
+    assert!(arsenal(missing, find).is_err());
+}

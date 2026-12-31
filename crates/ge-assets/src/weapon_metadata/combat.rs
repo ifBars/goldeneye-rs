@@ -71,9 +71,19 @@ impl CombatRow {
 
 /// The first registered row for an inventory key.
 pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
-    let Some(inventory) = find_inventory(edb, key, maximum_rows)? else {
-        return Ok(None);
-    };
+    find_inventory(edb, key, maximum_rows)?
+        .map(|inventory| read(edb, &inventory, maximum_rows))
+        .transpose()
+}
+
+/// The registered row with this primary key (`4bxxxxxx`).
+pub fn find_combat_row(edb: &Edb, row_key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
+    find_registered(edb, maximum_rows, |primary_key, _| primary_key == row_key)?
+        .map(|inventory| read(edb, &inventory, maximum_rows))
+        .transpose()
+}
+
+fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result<CombatRow> {
     let sheet = edb
         .spreadsheet(SHEET)?
         .context("weapon combat sheet absent")?;
@@ -139,7 +149,7 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
         .all(|value| value.is_finite() && value >= 0.),
         "weapon combat row holds unusable numbers"
     );
-    Ok(Some(row))
+    Ok(row)
 }
 
 #[cfg(test)]

@@ -21,14 +21,14 @@ use super::{
 
 const TICKS_PER_SECOND: u64 = 1_000_000_000;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Request {
     pub requested_at: Instant,
     pub input: crate::gameplay_input::player::PlayerInput,
     pub movement_probe: Option<[f32; 2]>,
     pub aim: crate::gameplay_input::aim::AimInput,
-    /// Arms an unarmed player with this weapon.
-    pub weapon: Option<ge_core::combat::WeaponSpec>,
+    /// Arms an unarmed player with a copy of these guns.
+    pub guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
