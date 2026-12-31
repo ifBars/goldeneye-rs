@@ -106,8 +106,17 @@ shot's own line, and each turns 45 to 90 degrees further around it. These are
 the original's rules; `Pellets` and `Spray` hold them. Which rows are shotguns
 is a list, because the mark in the row is not known.
 
+A row with `+0x0f` above zero loads one round at a time. Its reload has a start,
+a part for each round and a finish, timed by three arm animations. Once a round
+is in, pulling the trigger goes straight to the finish without firing.
+
+The MJR-409's rounds fly: `Rocket` moves one straight ahead at the row's speed
+and it goes off on the first thing it touches, or vanishes at the end of its
+life. A direct hit does the row's damage and the blast adds to it. The blast is
+the frag grenade's, but whole only within 2 units.
+
 ## Not done
 
 - Recoil, bullet flight and sounds.
-- Guns that load one round at a time, and launchers, which are refused.
+- Grenade launchers under a rifle: a launcher row is refused.
 - A weapon model and muzzle flash.

@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::{Pellets, Steadiness};
+use super::{Flight, Pellets, Steadiness};
 
 /// Damage by distance, as fractions of full health: flat up to the near
 /// distance, linear to the far one and flat beyond.
@@ -56,6 +56,8 @@ pub struct WeaponSpec {
     /// Rounds carried besides the full magazine.
     pub reserve: u32,
     pub pellets: Pellets,
+    /// Set for rounds that fly and explode.
+    pub flight: Option<Flight>,
     /// Shortest time between two shots.
     pub shot_interval: f32,
     pub handling: Handling,
@@ -80,6 +82,23 @@ pub struct Handling {
     pub lower: f32,
     /// Taking the gun out until it can fire.
     pub raise: f32,
+    /// Set for a gun that loads one round at a time; it replaces `load` and
+    /// `reload`.
+    pub shells: Option<Shells>,
+}
+
+/// The parts of loading one round at a time, in seconds. Pulling the trigger
+/// after the first round goes straight to the finish.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Shells {
+    /// Until the hand reaches for the first round.
+    pub start: f32,
+    /// From reaching for a round until it is in the magazine.
+    pub load: f32,
+    /// From reaching for a round until reaching for the next.
+    pub next: f32,
+    /// From the last round until the gun can fire.
+    pub finish: f32,
 }
 
 /// Seconds of summed frame times that may be missing when a wait ends.
@@ -91,12 +110,14 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     magazine: 7,
     reserve: 70,
     pellets: Pellets::ONE,
+    flight: None,
     shot_interval: 0.2,
     handling: Handling {
         load: 1.,
         reload: 1.5,
         lower: 0.25,
         raise: 0.25,
+        shells: None,
     },
     range: 200.,
     mode: FireMode::Semi,
@@ -151,8 +172,32 @@ pub struct StepEvents {
 /// A running reload.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Reload {
+    part: Part,
+    /// Seconds into the part.
     elapsed: f32,
+    /// The part's rounds are in the magazine.
     loaded: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// A whole magazine.
+    Magazine,
+    ShellStart,
+    Shell {
+        first: bool,
+    },
+    ShellFinish,
+}
+
+impl Reload {
+    fn new(part: Part) -> Self {
+        Self {
+            part,
+            elapsed: 0.,
+            loaded: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -192,8 +237,24 @@ impl Weapon {
             "weapon aimed view is not an angle"
         );
         ensure!(
+            spec.handling.shells.is_none_or(|times| {
+                [times.start, times.load, times.next, times.finish]
+                    .iter()
+                    .all(|value| value.is_finite() && *value >= 0.)
+            }),
+            "weapon shell times must be finite and not negative"
+        );
+        ensure!(
             spec.hip.usable() && spec.aimed.usable(),
             "weapon accuracy numbers must be finite and not negative"
+        );
+        ensure!(
+            spec.flight.is_none_or(|flight| {
+                [flight.speed, flight.drop, flight.life]
+                    .iter()
+                    .all(|value| value.is_finite() && *value >= 0.)
+            }),
+            "weapon flight numbers must be finite and not negative"
         );
         ensure!(spec.pellets.count > 0, "weapon round holds no pellets");
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
@@ -255,21 +316,11 @@ impl Weapon {
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
         // The part of a frame past the end of the wait counts toward the next.
         self.cooldown = (self.cooldown - dt).max(-dt);
-        if let Some(mut reload) = self.reload {
-            let times = self.spec.handling;
-            reload.elapsed += dt;
-            let over = reload.elapsed + ROUNDING >= times.reload;
-            if !reload.loaded && (over || reload.elapsed + ROUNDING >= times.load) {
-                let moved = (self.spec.magazine - self.ammo.magazine).min(self.ammo.reserve);
-                self.ammo.magazine += moved;
-                self.ammo.reserve -= moved;
-                reload.loaded = true;
-            }
-            if !over {
-                self.reload = Some(reload);
+        if let Some(reload) = self.reload {
+            self.reload = self.step_reload(reload, controls.fire_pressed, dt);
+            if self.reload.is_some() {
                 return events;
             }
-            self.reload = None;
             events.reload_finished = true;
         }
         let held = self.spec.mode == FireMode::Automatic && controls.fire_held;
@@ -300,15 +351,56 @@ impl Weapon {
             && self.ammo.magazine < self.spec.magazine
             && self.ammo.reserve > 0
         {
-            self.reload = Some(Reload {
-                elapsed: 0.,
-                loaded: false,
-            });
+            self.reload = Some(Reload::new(match self.spec.handling.shells {
+                Some(_) => Part::ShellStart,
+                None => Part::Magazine,
+            }));
             self.burst = 0;
             events.reload_started = true;
         } else if trigger && self.ammo.total() == 0 {
             events.dry = true;
         }
         events
+    }
+
+    /// The reload after one frame, or `None` once the gun can fire.
+    fn step_reload(&mut self, mut reload: Reload, stop: bool, dt: f32) -> Option<Reload> {
+        let handling = self.spec.handling;
+        // The seconds until the part's rounds are in, and until it ends.
+        let (load, end) = match (reload.part, handling.shells) {
+            (Part::ShellStart, Some(times)) => (f32::INFINITY, times.start),
+            (Part::Shell { .. }, Some(times)) => (times.load, times.next),
+            (Part::ShellFinish, Some(times)) => (f32::INFINITY, times.finish),
+            _ => (handling.load, handling.reload),
+        };
+        reload.elapsed += dt;
+        let over = reload.elapsed + ROUNDING >= end;
+        let shell = matches!(reload.part, Part::Shell { .. });
+        if !reload.loaded && load.is_finite() && (over || reload.elapsed + ROUNDING >= load) {
+            let most = if shell { 1 } else { u32::MAX };
+            let room = self.spec.magazine - self.ammo.magazine;
+            let moved = room.min(self.ammo.reserve).min(most);
+            self.ammo.magazine += moved;
+            self.ammo.reserve -= moved;
+            reload.loaded = true;
+        }
+        let first = matches!(reload.part, Part::Shell { first: true });
+        if stop && shell && (reload.loaded || !first) {
+            return Some(Reload::new(Part::ShellFinish));
+        }
+        if !over {
+            return Some(reload);
+        }
+        let more = self.ammo.magazine < self.spec.magazine && self.ammo.reserve > 0;
+        let part = match reload.part {
+            Part::Magazine | Part::ShellFinish => return None,
+            Part::ShellStart => Part::Shell { first: true },
+            Part::Shell { .. } if more => Part::Shell { first: false },
+            Part::Shell { .. } => Part::ShellFinish,
+        };
+        Some(Reload {
+            elapsed: reload.elapsed - end,
+            ..Reload::new(part)
+        })
     }
 }

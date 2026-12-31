@@ -4,11 +4,11 @@ use ge_assets::{
     edb::Edb,
     resource::GameAssets,
     weapon_metadata::{self, AccuracyRow, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
-    weapon_static::{ARMS_RESOURCE, LoadBudget, WeaponTables},
+    weapon_static::{ARMS_RESOURCE, LoadBudget, ReloadTimes, WeaponTables},
 };
 use ge_core::combat::{
-    Arsenal, Falloff, FireMode, Gun, GunId, Handling, Pellets, STAND_IN_PISTOL, Steadiness,
-    WeaponSpec,
+    Arsenal, Falloff, FireMode, Flight, Gun, GunId, Handling, Pellets, STAND_IN_PISTOL, Shells,
+    Steadiness, WeaponSpec,
 };
 
 use crate::mission::resource;
@@ -21,6 +21,8 @@ const LAUNCHER: u32 = 0x100;
 /// The PT-9 Interdictus and the Masterton M-557. What marks a shotgun in its
 /// row is not known.
 const SHOTGUNS: [u32; 2] = [0x0200_0935, 0x0200_0936];
+/// The MJR-409, whose rounds fly straight and explode.
+const ROCKETS: u32 = 0x0200_0828;
 /// The original's bullets in one shell, and degrees in one unit of spread.
 const SHELL_PELLETS: u32 = 5;
 const SPREAD_DEGREES: f32 = 0.225;
@@ -32,6 +34,7 @@ const HANDLING: Handling = Handling {
     reload: 2.,
     lower: 0.6,
     raise: 0.5,
+    shells: None,
 };
 
 /// The loadout a new profile starts with.
@@ -72,10 +75,10 @@ impl StartingGuns {
         };
         let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
         let arms = arms(assets);
-        let handling = |id: GunId| {
+        let handling = |id: GunId, shells: bool| {
             arms.as_ref()
                 .map_err(|error| anyhow!("{error:#}"))
-                .and_then(|arms| arms.handling(id))
+                .and_then(|arms| arms.handling(id, shells))
                 .unwrap_or_else(|error| {
                     eprintln!(
                         "Gun {:#010x} reloads and switches at made-up speeds: {error:#}",
@@ -110,16 +113,30 @@ fn arms(assets: &mut GameAssets) -> Result<Arms> {
 }
 
 impl Arms {
-    fn handling(&self, gun: GunId) -> Result<Handling> {
+    fn handling(&self, gun: GunId, shells: bool) -> Result<Handling> {
         let launcher = gun.attachments & LAUNCHER != 0;
         let times = self
             .tables
-            .arm_times(&self.animations, gun.inventory_key, launcher)?;
+            .arm_times(&self.animations, gun.inventory_key, launcher, shells)?;
+        let (load, reload, shells) = match times.reload {
+            ReloadTimes::Magazine { loaded, finished } => (loaded, finished, None),
+            ReloadTimes::Shells(shell) => (
+                shell.started + shell.loaded,
+                shell.started + shell.next + shell.finished,
+                Some(Shells {
+                    start: shell.started,
+                    load: shell.loaded,
+                    next: shell.next,
+                    finish: shell.finished,
+                }),
+            ),
+        };
         Ok(Handling {
-            load: times.loaded,
-            reload: times.reloaded,
+            load,
+            reload,
             lower: times.lowered,
             raise: times.raised,
+            shells,
         })
     }
 }
@@ -136,7 +153,7 @@ pub fn stand_in() -> Result<Arsenal> {
 fn arsenal(
     loadout: Loadout,
     find: impl Fn(u32) -> Result<Option<CombatRow>>,
-    handling: impl Fn(GunId) -> Handling,
+    handling: impl Fn(GunId, bool) -> Handling,
 ) -> Result<Arsenal> {
     let guns = std::iter::once(loadout.main)
         .chain(loadout.sidearm)
@@ -147,7 +164,7 @@ fn arsenal(
                 inventory_key: row.inventory_key,
                 attachments: gun.attachment_flags,
             };
-            let spec = spec(&row, handling(id))
+            let spec = spec(&row, handling(id, row.loads_single_rounds))
                 .with_context(|| format!("gun {:#010x} is unusable", gun.row_key))?;
             Gun::full(id, spec)
         })
@@ -175,6 +192,11 @@ fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
         magazine: row.magazine.into(),
         reserve: u32::from(row.magazine) * u32::from(row.reserve_magazines),
         pellets: pellets(row)?,
+        flight: (row.inventory_key == ROCKETS).then_some(Flight {
+            speed: row.projectile_speed,
+            drop: 0.,
+            life: row.projectile_life,
+        }),
         shot_interval: 1. / row.rounds_per_second,
         handling,
         range: row.projectile_speed * row.projectile_life,

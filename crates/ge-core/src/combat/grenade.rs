@@ -26,7 +26,9 @@ const GRIP: f32 = 0.5;
 /// Damage as a fraction of full health, whole up to one distance and falling
 /// evenly to nothing at the other.
 const BLAST_DAMAGE: f32 = 1.5;
-const BLAST_FULL: f32 = 3.;
+pub const FRAG_FULL: f32 = 3.;
+/// Rockets and launched grenades.
+pub const ROCKET_FULL: f32 = 2.;
 /// Nothing past this distance is hurt.
 pub const BLAST_REACH: f32 = 6.;
 
@@ -225,9 +227,10 @@ impl Frag {
     }
 }
 
-/// Damage of a blast at `distance`, as a fraction of full health.
-pub fn blast_damage(distance: f32) -> f32 {
-    let outside = (distance - BLAST_FULL) / (BLAST_REACH - BLAST_FULL);
+/// Damage of a blast at `distance`, as a fraction of full health. It is whole
+/// up to `full`: [`FRAG_FULL`] or [`ROCKET_FULL`].
+pub fn blast_damage(distance: f32, full: f32) -> f32 {
+    let outside = (distance - full) / (BLAST_REACH - full);
     BLAST_DAMAGE * (1. - outside.clamp(0., 1.))
 }
 

@@ -8,20 +8,24 @@ mod arsenal;
 mod grenade;
 mod melee;
 mod pellets;
+mod rocket;
 mod shot;
 mod sights;
 mod weapon;
 
 pub use accuracy::{Accuracy, Steadiness, scatter};
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
-pub use grenade::{BLAST_REACH, Contact, Frag, Grenades, Toss, blast_damage};
+pub use grenade::{
+    BLAST_REACH, Contact, FRAG_FULL, Frag, Grenades, ROCKET_FULL, Toss, blast_damage,
+};
 pub use melee::{MELEE_DAMAGE, Melee, in_melee_reach};
 pub use pellets::{Pellets, Spray};
+pub use rocket::{Flight, Rocket, RocketStep};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
 pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{
-    Ammo, Controls, Falloff, FireMode, Handling, STAND_IN_PISTOL, STAND_IN_STEADINESS, StepEvents,
-    Weapon, WeaponSpec,
+    Ammo, Controls, Falloff, FireMode, Handling, STAND_IN_PISTOL, STAND_IN_STEADINESS, Shells,
+    StepEvents, Weapon, WeaponSpec,
 };
 
 #[cfg(test)]
@@ -39,6 +43,9 @@ mod melee_tests;
 #[cfg(test)]
 #[path = "tests/pellets.rs"]
 mod pellets_tests;
+#[cfg(test)]
+#[path = "tests/rocket.rs"]
+mod rocket_tests;
 #[cfg(test)]
 #[path = "tests/sights.rs"]
 mod sights_tests;

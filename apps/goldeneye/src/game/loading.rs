@@ -180,7 +180,12 @@ impl LoadedMission {
                 aspect,
             });
             let held = held.filter(|_| acts);
-            shots.extend(weapon.step(slot, held, sight, dt)?);
+            if let Some(shot) = weapon.step(slot, held, sight, dt)? {
+                match weapon.launched(&shot) {
+                    Some(rocket) => self.grenades.launch(rocket),
+                    None => shots.push(shot),
+                }
+            }
             if let Some(sight) = sight
                 && let Some(frag) = weapon.thrown(slot, &sight, map)?
             {
@@ -193,9 +198,11 @@ impl LoadedMission {
             };
             weapon.aim(held, stance, dt);
         }
-        let mut hits = self.grenades.step(dt, feet, |origin, direction, length| {
-            super::level_line::trace(map, origin, direction, length)
-        });
+        let mut hits = self
+            .grenades
+            .step(dt, &bodies, |origin, direction, length| {
+                super::level_line::trace(map, origin, direction, length)
+            });
         for slot in 0..self.weapons.len() {
             let (Some(from), Some(camera)) = (feet[slot], views[slot].camera) else {
                 continue;

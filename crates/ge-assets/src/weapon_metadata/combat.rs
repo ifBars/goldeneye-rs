@@ -37,6 +37,8 @@ pub struct CombatRow {
     pub magazine: u8,
     /// `+0x0e`: full magazines carried as reserve.
     pub reserve_magazines: u8,
+    /// `+0x0f` is above zero: reloads go in one round at a time.
+    pub loads_single_rounds: bool,
     /// `+0x10`.
     pub rounds_per_second: f32,
     /// `+0x14`, in units per second.
@@ -161,6 +163,7 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         inventory_key: inventory.inventory_key,
         magazine: primary.row(index)?[0x0d],
         reserve_magazines: primary.row(index)?[0x0e],
+        loads_single_rounds: primary.row(index)?[0x0f] > 0,
         rounds_per_second: f32::from_bits(words[0x10 / 4]),
         projectile_speed: f32::from_bits(words[0x14 / 4]),
         projectile_life: f32::from_bits(words[0x40 / 4]),

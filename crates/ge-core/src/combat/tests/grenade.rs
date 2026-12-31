@@ -117,6 +117,9 @@ fn a_near_target_gets_a_softer_throw() {
 #[test]
 fn a_blast_fades_from_three_units_to_six() {
     for (distance, damage) in [(0., 1.5), (3., 1.5), (4., 1.), (6., 0.), (50., 0.)] {
-        assert!((blast_damage(distance) - damage).abs() < 1e-6, "{distance}");
+        assert!(
+            (blast_damage(distance, FRAG_FULL) - damage).abs() < 1e-6,
+            "{distance}"
+        );
     }
 }

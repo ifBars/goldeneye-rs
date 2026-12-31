@@ -20,6 +20,7 @@ fn row() -> CombatRow {
         inventory_key: 1,
         magazine: 8,
         reserve_magazines: 3,
+        loads_single_rounds: false,
         rounds_per_second: 4.,
         projectile_speed: 50.,
         projectile_life: 2.,
@@ -78,6 +79,17 @@ fn only_shotguns_fire_pellets() {
 }
 
 #[test]
+fn only_rockets_fly() {
+    let rocket = CombatRow {
+        inventory_key: ROCKETS,
+        ..row()
+    };
+    let flight = spec(&rocket, HANDLING).unwrap().flight.unwrap();
+    assert_eq!((flight.speed, flight.drop, flight.life), (50., 0., 2.));
+    assert_eq!(spec(&row(), HANDLING).unwrap().flight, None);
+}
+
+#[test]
 fn rows_without_a_usable_trigger_are_refused() {
     for bad in [
         CombatRow {
@@ -113,7 +125,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
             ..row()
         }))
     };
-    let handling = |id: GunId| Handling {
+    let handling = |id: GunId, _| Handling {
         raise: if id.inventory_key == 21 { 0.7 } else { 0.4 },
         ..HANDLING
     };

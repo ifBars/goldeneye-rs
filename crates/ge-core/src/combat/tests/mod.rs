@@ -22,12 +22,14 @@ fn spec() -> WeaponSpec {
         magazine: 2,
         reserve: 3,
         pellets: Pellets::ONE,
+        flight: None,
         shot_interval: 0.1,
         handling: Handling {
             load: 0.3,
             reload: 0.5,
             lower: 0.1,
             raise: 0.1,
+            shells: None,
         },
         range: 50.,
         mode: FireMode::Semi,
@@ -308,4 +310,63 @@ fn damage_falls_off_between_its_two_distances() {
         assert!((falloff.at(distance) - damage).abs() < 1e-6, "{distance}");
     }
     assert_eq!(Falloff::flat(0.3).at(5.), 0.3);
+}
+
+/// Five rounds, loaded one at a time, with one left.
+fn shotgun(reserve: u32) -> Weapon {
+    let mut weapon = Weapon::new(WeaponSpec {
+        magazine: 5,
+        reserve: 10,
+        handling: Handling {
+            shells: Some(Shells {
+                start: 0.4,
+                load: 0.4,
+                next: 0.6,
+                finish: 1.2,
+            }),
+            ..spec().handling
+        },
+        ..spec()
+    })
+    .unwrap();
+    weapon.set_ammo(Ammo {
+        magazine: 1,
+        reserve,
+    });
+    assert!(weapon.step(RELOAD, DT).reload_started);
+    weapon
+}
+
+#[test]
+fn shells_go_in_one_at_a_time() {
+    let mut weapon = shotgun(10);
+    idle(&mut weapon, 0.7);
+    assert_eq!(weapon.ammo().magazine, 1);
+    idle(&mut weapon, 0.15);
+    assert_eq!(weapon.ammo().magazine, 2);
+    idle(&mut weapon, 0.6);
+    assert_eq!(weapon.ammo().magazine, 3);
+    // Four shells and the finish: 0.4 + 4 x 0.6 + 1.2 seconds in all.
+    assert_eq!(idle(&mut weapon, 2.4), 0);
+    assert_eq!(idle(&mut weapon, 0.3), 1);
+    assert_eq!((weapon.ammo().magazine, weapon.ammo().reserve), (5, 6));
+    let mut last = shotgun(1);
+    assert_eq!(idle(&mut last, 0.4 + 0.6 + 1.3), 1);
+    assert_eq!((last.ammo().magazine, last.ammo().reserve), (2, 0));
+}
+
+#[test]
+fn the_trigger_stops_loading_shells_after_the_first() {
+    let mut weapon = shotgun(10);
+    idle(&mut weapon, 0.5);
+    assert!(!weapon.step(PULL, DT).fired);
+    idle(&mut weapon, 0.4);
+    assert_eq!(weapon.ammo().magazine, 2, "too early to stop");
+    // In the second shell, before it is in.
+    idle(&mut weapon, 0.2);
+    assert!(!weapon.step(PULL, DT).fired);
+    assert_eq!(idle(&mut weapon, 1.1), 0);
+    assert_eq!(idle(&mut weapon, 0.2), 1);
+    assert_eq!((weapon.ammo().magazine, weapon.ammo().reserve), (2, 9));
+    assert!(weapon.step(PULL, DT).fired);
 }

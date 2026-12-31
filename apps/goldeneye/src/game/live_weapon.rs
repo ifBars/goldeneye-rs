@@ -5,8 +5,8 @@
 use anyhow::Result;
 use ge_core::{
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Shot,
-        ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec, resolve_shot,
+        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Rocket,
+        Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec, resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
@@ -244,6 +244,13 @@ impl LiveWeapon {
     pub fn land_melee(&mut self) {
         self.melee.land();
         self.evidence.melee_hits += 1;
+    }
+
+    /// Turns a bullet from [`Self::step`] into a flying round, if the gun fires
+    /// those.
+    pub fn launched(&self, shot: &Shot) -> Option<Rocket> {
+        let (_, spec) = self.spray?;
+        Some(Rocket::new(shot, spec.flight?))
     }
 
     /// The grenade that left the hand in the latest [`Self::step`].

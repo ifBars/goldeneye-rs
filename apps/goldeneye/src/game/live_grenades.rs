@@ -1,11 +1,10 @@
 //! Grenades in the live mission: thrown ones, their blasts and the damage.
 use anyhow::Result;
 use ge_core::{
-    combat::{Contact, Frag, blast_damage},
+    combat::{Body, Contact, FRAG_FULL, Frag, ROCKET_FULL, Rocket, RocketStep, blast_damage},
     versus::Damage,
 };
 
-use super::split::MAX_PLAYERS;
 use ge_render::figure::Block;
 
 /// How long a blast stays on screen. Authored.
@@ -78,6 +77,7 @@ const PIECES: [[f32; 3]; 14] = {
 #[derive(Default)]
 pub(super) struct LiveGrenades {
     flying: Vec<Frag>,
+    rockets: Vec<Rocket>,
     /// Where, and seconds since.
     blasts: Vec<([f32; 3], f32)>,
     query_failed: bool,
@@ -88,9 +88,15 @@ impl LiveGrenades {
         self.flying.push(frag);
     }
 
+    pub fn launch(&mut self, rocket: Rocket) {
+        self.rockets.push(rocket);
+    }
+
     pub fn drawn(&self) -> AllDrawn {
-        let flying = self.flying.iter().map(|frag| Drawn {
-            position: frag.position,
+        let frags = self.flying.iter().map(|frag| frag.position);
+        let rockets = self.rockets.iter().map(|rocket| rocket.position);
+        let flying = frags.chain(rockets).map(|position| Drawn {
+            position,
             blast: None,
         });
         let blasts = self.blasts.iter().map(|(position, age)| Drawn {
@@ -101,12 +107,12 @@ impl LiveGrenades {
         std::array::from_fn(|_| all.next())
     }
 
-    /// Advances one frame and returns the damage of the blasts in it. `feet`
+    /// Advances one frame and returns the damage done in it. `bodies`
     /// has each player who can be hurt.
     pub fn step(
         &mut self,
         dt: f32,
-        feet: [Option<[f32; 3]>; MAX_PLAYERS],
+        bodies: &[(usize, Body)],
         trace: impl Fn([f32; 3], [f32; 3], f32) -> Result<Option<Contact>>,
     ) -> Vec<Damage> {
         let failed = std::cell::Cell::new(false);
@@ -125,6 +131,20 @@ impl LiveGrenades {
         self.blasts.retain(|(_, age)| *age < BLAST_SECONDS);
         let mut damage = Vec::new();
         let blasts = &mut self.blasts;
+        let mut blast = |owner, position, full| {
+            blasts.push((position, 0.));
+            bodies
+                .iter()
+                .filter_map(|(victim, body)| {
+                    let amount = hurt(position, full, body.feet, &trace);
+                    (amount > 0.).then_some(Damage {
+                        attacker: Some(owner),
+                        victim: *victim,
+                        amount,
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
         self.flying.retain_mut(|frag| {
             // The query above never fails.
             let burst = frag
@@ -133,17 +153,25 @@ impl LiveGrenades {
                 })
                 .unwrap_or(true);
             if burst {
-                blasts.push((frag.position, 0.));
-                damage.extend(feet.iter().enumerate().filter_map(|(victim, feet)| {
-                    let amount = hurt(frag.position, (*feet)?, &trace);
-                    (amount > 0.).then_some(Damage {
-                        attacker: Some(frag.owner),
-                        victim,
-                        amount,
-                    })
-                }));
+                damage.extend(blast(frag.owner, frag.position, FRAG_FULL));
             }
             !burst
+        });
+        self.rockets.retain_mut(|rocket| {
+            let step = rocket
+                .step(dt, bodies, |origin, direction, length| {
+                    Ok(trace(origin, direction, length))
+                })
+                .unwrap_or(RocketStep::Gone);
+            if let RocketStep::Burst(direct) = step {
+                damage.extend(direct.map(|hit| Damage {
+                    attacker: Some(hit.shooter),
+                    victim: hit.target,
+                    amount: hit.damage,
+                }));
+                damage.extend(blast(rocket.owner, rocket.position, ROCKET_FULL));
+            }
+            step == RocketStep::Flying
         });
         self.query_failed |= failed.get();
         damage
@@ -153,11 +181,12 @@ impl LiveGrenades {
 /// Damage of a blast to a player standing at `feet`.
 fn hurt(
     blast: [f32; 3],
+    full: f32,
     feet: [f32; 3],
     trace: &impl Fn([f32; 3], [f32; 3], f32) -> Option<Contact>,
 ) -> f32 {
     let away: [f32; 3] = std::array::from_fn(|i| feet[i] - blast[i]);
-    let amount = blast_damage(length(away));
+    let amount = blast_damage(length(away), full);
     let below = -away[1];
     if amount <= 0.
         || (away[0].hypot(away[2]) < NO_COVER_ASIDE && (0. ..=NO_COVER_BELOW).contains(&below))
