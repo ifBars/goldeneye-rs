@@ -116,14 +116,17 @@ fn a_silencer_takes_the_guns_other_row() {
         perks: [None; 3],
     };
     let find = |key: u32| {
-        Ok((key == SILENCED[0].1).then(|| CombatRow {
-            magazine: 9,
+        Ok(Some(CombatRow {
+            magazine: if key == SILENCED[0].1 { 9 } else { 6 },
             ..row()
         }))
     };
-    let guns = arsenal(silenced(SILENCED[0].0), find, |_, _| HANDLING).unwrap();
-    assert_eq!(guns.held().unwrap().spec().magazine, 9);
-    assert!(arsenal(silenced(5), find, |_, _| HANDLING).is_err());
+    let magazine = |key| {
+        let guns = arsenal(silenced(key), find, |_, _| HANDLING).unwrap();
+        guns.held().unwrap().spec().magazine
+    };
+    assert_eq!(magazine(SILENCED[0].0), 9);
+    assert_eq!(magazine(5), 6, "no silenced row known");
 }
 
 #[test]

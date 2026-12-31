@@ -257,11 +257,14 @@ fn arsenal(
             let read = |row_key: u32| {
                 find(row_key)?.with_context(|| format!("the guns sheet has no row {row_key:#010x}"))
             };
-            let row = read(if gun.attachment_flags & SILENCER != 0 {
-                other(&SILENCED, "silenced")?
-            } else {
-                gun.row_key
-            })?;
+            let silenced = (gun.attachment_flags & SILENCER != 0)
+                .then(|| other(&SILENCED, "silenced"))
+                .transpose()
+                .unwrap_or_else(|error| {
+                    eprintln!("{error:#} we know of, so it keeps its own numbers");
+                    None
+                });
+            let row = read(silenced.unwrap_or(gun.row_key))?;
             let id = GunId {
                 inventory_key: row.inventory_key,
                 attachments: gun.attachment_flags,
