@@ -45,3 +45,58 @@ fn a_left_right_split_gives_equal_columns_and_a_taller_view() {
     assert_eq!(right, [0.501, 0., 0.499, 1.]);
     assert!((72. ..73.).contains(&split_fov(55., LeftRight)));
 }
+
+#[test]
+fn a_view_on_its_own_screen_gets_its_angle_back() {
+    for degrees in [30., 55., 90.] {
+        for layout in [TopBottom, LeftRight] {
+            let half = split_fov(degrees, layout);
+            assert!((whole_fov(half, layout) - degrees).abs() < 1e-3);
+        }
+    }
+}
+
+/// The mouse player's pointer covers all of their half and none of the other.
+#[test]
+fn a_held_pointer_spans_its_own_half() {
+    use crate::gameplay_input::{
+        aim::AimStyle,
+        bindings::Bindings,
+        devices::{ChannelFrame, ChannelInput},
+        keyboard::{HeldPointer, KeyboardMouse},
+        local_players::LocalPlayers,
+    };
+    let size = [1280, 720];
+    for player in 0..2 {
+        let mut mouse = KeyboardMouse::new(Bindings::default().keyboard);
+        mouse.focus(true);
+        mouse.hold_pointer(Some(HeldPointer {
+            area: views(size, 2, TopBottom)[player],
+            window: size,
+            speed: 1.,
+        }));
+        // Player one owns the keyboard, so its slot stands in for both halves.
+        let mut players = LocalPlayers::new(2, 0, AimStyle::Original, 1.);
+        let mut areas = areas(size, 2, TopBottom);
+        areas.swap(0, player);
+        for (counts, wanted) in [
+            ([0., 0.], [0., 0.]),
+            ([-5000., -5000.], [-1., -1.]),
+            ([9000., 9000.], [1., 1.]),
+        ] {
+            mouse.mouse_moved(counts);
+            let inputs = players.inputs(
+                &ChannelFrame::default(),
+                mouse.sample(),
+                mouse.motion(),
+                areas,
+            );
+            let ChannelInput::Remote(remote) = inputs[0].unwrap().input.sample else {
+                panic!("the keyboard stands in for a Wii Remote");
+            };
+            for (at, wanted) in remote.pointer.iter().zip(wanted) {
+                assert!((at - wanted).abs() < 0.01);
+            }
+        }
+    }
+}

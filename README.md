@@ -35,9 +35,9 @@ of the N64 game.
 > **Early prototype, not a playable game yet.** The current build runs the
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
 > where you can walk and look around with keyboard and mouse. A split
-> screen lets two players shoot each other on a multiplayer map. There are no
-> visible weapons or characters. Objectives and on-screen hints are connected,
-> but no objective starts in the real level yet.
+> screen lets two players shoot each other on a multiplayer map. Each sees
+> the other as a character with a pistol. There are no enemies. Objectives and
+> on-screen hints are connected, but no objective starts in the real level yet.
 
 ## Status
 
@@ -60,10 +60,11 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
 | Triggers, objectives and HUD | 🟨 **Partial**: triggers, scripts, objectives and hint text run in the mission, but no objective starts in the real Tutorial yet |
+| In-game sound | 🟨 **Partial**: footsteps, gunfire, hits and [match sounds](docs/in-game-sound.md) play; not yet heard with the real game; no mission music |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
-| Multiplayer | 🟨 **Partial**: two players can fight a match on a [split screen](docs/split-screen.md) with stand-in weapon handling and box figures; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
+| Multiplayer | 🟨 **Partial**: two players can fight a match on a [split screen](docs/split-screen.md) with stand-in weapon handling; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
 ### Road to the first playable Tutorial
 
@@ -123,6 +124,7 @@ cargo build --release --locked -p goldeneye
 | --- | --- |
 | `--skip-startup` | Opens the main menu directly |
 | `--mute` | Disables audio |
+| `--phones` | Lets phones on your Wi-Fi join as [touch controllers](docs/phone-controllers.md) |
 | `--help` | Lists every command |
 
 Settings are saved under `%LOCALAPPDATA%\GoldenEyeRewrite`, separate from Wii
@@ -167,6 +169,7 @@ validation tools.
 | `crates/ge-core` | Pure runtime rules: animation, collision, navigation, missions, triggers, movement, camera, input, frame timing, HUD, frontend |
 | `crates/ge-render` | GPU rendering, upload, presentation and readback |
 | `crates/ge-net`, `crates/ge-net-transport` | Networking session core and QUIC transport (not yet wired into the game) |
+| `crates/ge-phone` | Serves the touch controller page to phones on the local network |
 | `apps/goldeneye` | Native lifecycle, workers, settings, menus and game bindings |
 | `xtask` | Validation, receipts, dashboard and packaging |
 

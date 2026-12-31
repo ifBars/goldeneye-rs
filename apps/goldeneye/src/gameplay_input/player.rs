@@ -114,10 +114,13 @@ impl Default for ActiveDevice {
     }
 }
 
-/// Fresh presses on every gamepad channel. A full stick push counts.
+/// Fresh presses on every gamepad channel. A full stick push counts, and so
+/// does a drag on a touch controller.
 pub struct PadPresses {
     channels: [HostChannel; 8],
     instances: [Option<u32>; 8],
+    /// Each touch controller's last drag total.
+    drags: [Option<[f64; 2]>; 8],
 }
 
 impl Default for PadPresses {
@@ -125,6 +128,7 @@ impl Default for PadPresses {
         Self {
             channels: std::array::from_fn(|_| HostChannel::new(DEFAULT_AXIS_REMAP)),
             instances: [None; 8],
+            drags: [None; 8],
         }
     }
 }
@@ -140,9 +144,13 @@ impl PadPresses {
                 // A replacement must not inherit the old device's held state.
                 *channel = HostChannel::new(DEFAULT_AXIS_REMAP);
                 self.instances[index] = pads.instances[index];
+                self.drags[index] = None;
             }
             channel.frame_device(sample.is_some(), sample, FRAME_CONTEXT);
-            pressed[index] = channel.state().pressed[0] != Buttons::NONE;
+            let drag = pads.motion[index];
+            let last = std::mem::replace(&mut self.drags[index], drag);
+            pressed[index] =
+                channel.state().pressed[0] != Buttons::NONE || last.is_some() && last != drag;
         }
         pressed
     }

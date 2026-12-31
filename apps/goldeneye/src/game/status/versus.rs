@@ -50,10 +50,16 @@ struct Layout {
     radar_radius: f32,
     /// Top and height of the ammunition numbers.
     ammo: [f32; 2],
+    /// The slash between the numbers, as a fraction of the width. `None` is the
+    /// original's place, which depends on the picture's shape.
+    slash: Option<f32>,
+    prompt: [f32; 2],
+    clock_left: f32,
     clock_top: f32,
     clock_height: f32,
     /// Top of the lowest message and the distance between two.
     messages: [f32; 2],
+    messages_left: f32,
     board_row: f32,
 }
 
@@ -61,18 +67,55 @@ const HALF: Layout = Layout {
     radar: [0.903, 0.689],
     radar_radius: 0.175,
     ammo: [0.795, 0.12],
+    slash: None,
+    prompt: [0.65, 0.535],
+    clock_left: 0.05,
     clock_top: 0.05,
     clock_height: 0.09,
     messages: [0.6, 0.08],
+    messages_left: 0.05,
     board_row: 16. / 240.,
 };
 const WHOLE: Layout = Layout {
     radar: [0.86, 0.765],
     radar_radius: 0.125,
     ammo: [0.84, 0.06],
+    slash: None,
+    prompt: [0.65, 0.535],
+    clock_left: 0.05,
     clock_top: 0.07,
     clock_height: 0.05,
     messages: [0.64, 0.04],
+    messages_left: 0.05,
+    board_row: 16. / 480.,
+};
+/// Authored, for a phone on its side: everything sits between the page's
+/// Settings button, its stick and its other buttons.
+const PHONE: Layout = Layout {
+    radar: [0.27, 0.135],
+    radar_radius: 0.115,
+    ammo: [0.11, 0.07],
+    slash: Some(0.42),
+    prompt: [0.35, 0.21],
+    clock_left: 0.36,
+    clock_top: 0.03,
+    clock_height: 0.06,
+    messages: [0.42, 0.055],
+    messages_left: 0.27,
+    board_row: 16. / 300.,
+};
+/// Authored, for an upright phone: a band under the page's top buttons.
+const PHONE_UPRIGHT: Layout = Layout {
+    radar: [0.22, 0.2],
+    radar_radius: 0.07,
+    ammo: [0.175, 0.045],
+    slash: Some(0.6),
+    prompt: [0.5, 0.235],
+    clock_left: 0.5,
+    clock_top: 0.125,
+    clock_height: 0.035,
+    messages: [0.36, 0.03],
+    messages_left: 0.42,
     board_row: 16. / 480.,
 };
 
@@ -100,10 +143,11 @@ pub fn layers(out: &mut Vec<Layer>, status: &PlayerStatus, scene: &Scene, text: 
     let mut sheet = Sheet {
         out,
         scene,
-        layout: if scene.split && scene.width() > SHORT_VIEW {
-            &HALF
-        } else {
-            &WHOLE
+        layout: match (scene.phone, scene.split) {
+            (true, _) if scene.width() < 1. => &PHONE_UPRIGHT,
+            (true, _) => &PHONE,
+            (false, true) if scene.width() > SHORT_VIEW => &HALF,
+            _ => &WHOLE,
         },
         width: scene.width(),
         text,
@@ -304,7 +348,8 @@ impl<T: Text> Sheet<'_, T> {
         // The slash is at 0.15 of a 4:3 picture and 0.128 of a wide one.
         let halves = std::ptr::eq(self.layout, &HALF);
         let picture = self.width * if halves { 0.5 } else { 1. };
-        let slash = self.width * if picture > 1.5 { 0.128 } else { 0.15 };
+        let original = if picture > 1.5 { 0.128 } else { 0.15 };
+        let slash = self.width * self.layout.slash.unwrap_or(original);
         let white = with(WHITE, 1.);
         let side = height * 0.25;
         let clip = ammo.magazine.to_string();
@@ -342,7 +387,8 @@ impl<T: Text> Sheet<'_, T> {
             _ => return,
         };
         let height = self.layout.messages[1] * 0.9;
-        let position = [self.width * 0.65, 0.535];
+        let [left, top] = self.layout.prompt;
+        let position = [self.width * left, top];
         self.line(
             Face::Prompt,
             prompt,
@@ -364,7 +410,7 @@ impl<T: Text> Sheet<'_, T> {
         let size = if remaining <= CLOCK_LAST { 1.5 } else { 1. };
         let whole = whole as u32;
         let clock = format!("{}:{:02}", whole / 60, whole % 60);
-        let position = [self.width * 0.05, self.layout.clock_top];
+        let position = [self.width * self.layout.clock_left, self.layout.clock_top];
         let height = self.layout.clock_height * size;
         self.line(
             Face::Text,
@@ -386,6 +432,8 @@ impl<T: Text> Sheet<'_, T> {
 
     fn messages(&mut self, status: &PlayerStatus) {
         let [bottom, pitch] = self.layout.messages;
+        let left = self.layout.messages_left;
+        let most = self.width * (0.95 - left);
         let lines: Vec<_> = status.display.kills().collect();
         for (back, (Kill { killer, victim }, opacity)) in lines.into_iter().rev().enumerate() {
             let victim = self.name(victim);
@@ -394,16 +442,9 @@ impl<T: Text> Sheet<'_, T> {
                 Some(killer) => format!("{} eliminated {victim}", self.name(killer)),
                 None => format!("{victim} died"),
             };
-            let position = [self.width * 0.05, bottom - back as f32 * pitch];
+            let position = [self.width * left, bottom - back as f32 * pitch];
             let color = with(WHITE, opacity);
-            self.line(
-                Face::Text,
-                &line,
-                0.,
-                position,
-                [pitch * 0.85, self.width * 0.9],
-                color,
-            );
+            self.line(Face::Text, &line, 0., position, [pitch * 0.85, most], color);
         }
     }
 
@@ -480,16 +521,20 @@ impl<T: Text> Sheet<'_, T> {
     /// The way out of the final scoreboard. The words are ours.
     fn proceed(&mut self, status: &PlayerStatus, choice: EndingChoice) {
         let line = match (choice, status.confirm) {
+            // A phone's page has its own button for this.
+            (EndingChoice::Open, _) if self.scene.phone => return,
             (EndingChoice::Open, Some(button)) => format!("{button}  Continue"),
             (EndingChoice::Made, _) => "Waiting for the other player".to_owned(),
             _ => return,
         };
         let height = self.layout.messages[1];
+        // The page's button covers the bottom quarter of a phone.
+        let top = if self.scene.phone { 0.66 } else { 0.85 };
         self.line(
             Face::Prompt,
             &line,
             0.5,
-            [self.width * 0.5, 0.85],
+            [self.width * 0.5, top],
             [height, self.width * 0.9],
             with(WHITE, 1.),
         );

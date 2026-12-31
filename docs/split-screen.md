@@ -51,10 +51,12 @@ the reason is printed. See `docs/versus-match.md` for the rules.
 - Keyboard and mouse start with player one. The first gamepad that presses a
   button becomes player two.
 - A second gamepad takes player one over from the keyboard.
+- A phone that has joined takes a player without a press (`docs/phone-controllers.md`).
 - A gamepad that drops out leaves its player standing still until it returns.
 
-Both players start with centred aim, because one mouse cursor cannot point
-inside half of a window. F6 and F7 change player one's and player two's style
+Both players start with the chosen aiming style. The window holds the mouse, and
+the original style's pointer stays inside its player's half. F6 and F7 change
+player one's and player two's style
 (`docs/aiming.md`).
 
 ## Players
@@ -101,8 +103,34 @@ does: 49 degrees top to bottom becomes 33.8. The scale itself is confirmed there
 that it magnifies the picture is inferred. Halves side by side see more height and
 less width instead, by an authored factor. The frame receipt carries one
 `PlayerView` per player: camera, aim point, pose, shot marks and what its half
-shows ([match display](match-display.md)). The other player is drawn as a plain box figure
-(`ge-render/src/figure.rs`) until characters can be drawn.
+shows ([match display](match-display.md)).
+
+## Characters
+
+Each half shows the other player as Davis, one of the multiplayer characters, holding a pistol, posed on the CPU
+from decoded clips (`character/player.rs`). The legs step in one of eight
+directions, running, walking or crouched, at the speed the player really moves.
+The upper body keeps the pistol stance. In a fall the legs play the clips for
+leaving the ground, falling and landing. A dead player falls where they last
+stood. If the model cannot load, a plain box figure (`ge-render/src/figure.rs`)
+stands in.
+
+A living player with a weapon also sees their own arms and pistol
+(`character/arms.rs`), in split screen and alone.
+
+The clips, their speeds and the bones each one moves come from the disc's
+animation tables. The rest is a stand-in:
+
+- The original chooses and mixes clips through its script and layer system, which
+  does not drive drawn characters yet. The speeds that switch between running and
+  walking, and the fades, are authored.
+- Aiming up or down does not move the other player's arms.
+- A player's own arms play one idle clip, fixed to the view. A shot pushes them
+  back, aiming slides the top of the gun onto the line of sight, and a reload or
+  switch dips them out of sight. These movements are authored; the original plays
+  a clip for each. The arms draw over walls.
+- Lighting is missing: characters show their own vertex colors only.
+- There is no muzzle flash, and every weapon looks like the pistol.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second
 player itself needs the disc image to run.

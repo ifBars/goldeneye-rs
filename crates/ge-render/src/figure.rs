@@ -8,6 +8,8 @@ use anyhow::{Context, Result};
 pub enum Shape {
     Player,
     Gun,
+    /// One metre each way, from the middle of its bottom. `size` scales it.
+    Board,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,6 +21,8 @@ pub struct Figure {
     pub yaw: f32,
     /// Height over the standing one, for a crouching player.
     pub height: f32,
+    /// Width and thickness over the shape's own.
+    pub size: [f32; 2],
     pub color: [f32; 3],
 }
 
@@ -43,6 +47,7 @@ const GUN_PARTS: [Part; 2] = [
     ([-0.04, 0.03, -0.18], [0.04, 0.13, 0.22], 1.0),
     ([-0.17, 0.03, -0.18], [-0.04, 0.10, -0.06], 0.7),
 ];
+const BOARD_PARTS: [Part; 1] = [([-0.5, 0.0, -0.5], [0.5, 1.0, 0.5], 1.0)];
 const FACES: usize = 6;
 const VERTICES_PER_FIGURE: usize = PARTS.len() * FACES * 6;
 const STRIDE: usize = 28;
@@ -54,6 +59,7 @@ fn vertices(figure: &Figure) -> Vec<([f32; 3], [f32; 4])> {
     let parts: &[Part] = match figure.shape {
         Shape::Player => &PARTS,
         Shape::Gun => &GUN_PARTS,
+        Shape::Board => &BOARD_PARTS,
     };
     for &(low, high, brightness) in parts {
         for axis in 0..3 {
@@ -68,6 +74,8 @@ fn vertices(figure: &Figure) -> Vec<([f32; 3], [f32; 4])> {
                     p[axis] = side[axis];
                     p[u] = [low, high][s][u];
                     p[v] = [low, high][t][v];
+                    p[0] *= figure.size[0];
+                    p[2] *= figure.size[1];
                     let position = [
                         figure.feet[0] + p[0] * cos + p[2] * sin,
                         figure.feet[1] + p[1] * figure.height,
@@ -88,6 +96,8 @@ struct Slot {
 
 /// Guns drawn in one view besides the players.
 pub const MAX_GUNS: usize = 16;
+/// Target boards drawn in one view.
+pub const MAX_BOARDS: usize = 16;
 
 /// Draws one figure per other view and the guns on the ground over scenes already encoded into
 /// the same targets.
@@ -98,7 +108,7 @@ pub struct Figures {
 }
 
 impl Figures {
-    const CAPACITY: usize = MAX_VIEWS + MAX_GUNS;
+    const CAPACITY: usize = MAX_VIEWS + MAX_GUNS + MAX_BOARDS;
 
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

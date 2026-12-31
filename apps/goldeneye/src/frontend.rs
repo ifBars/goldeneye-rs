@@ -68,7 +68,8 @@ pub struct PlayOptions {
     pub dev_movement_stick: Vec<f32>,
     /// Developer-only authored keyboard and mouse events for the ordinary
     /// input path, counted from the first gameplay view:
-    /// FRAME:down:KEY, FRAME:up:KEY or FRAME:cursor:X,Y (window fractions).
+    /// FRAME:down:KEY, FRAME:up:KEY, FRAME:cursor:X,Y (window fractions) or
+    /// FRAME:mouse:X,Y (raw counts, y down, as from a held mouse).
     #[arg(
         long,
         value_name = "EVENT",
@@ -79,6 +80,10 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Makes the first player of `--dev-versus-duel` a gamepad that aims down
+    /// the sights and sidesteps, with aim assist `on` or `off`.
+    #[arg(long, value_name = "ASSIST", requires = "dev_versus_duel", conflicts_with = "dev_duel_collect", value_parser = ["on", "off"])]
+    pub dev_duel_pad: Option<String>,
     /// Sends the first player of `--dev-versus-duel` to every gun the second
     /// one drops. Both carry one gun, and the second one's changes each time,
     /// so drops give ammunition and ask for swaps in turn.
@@ -119,6 +124,14 @@ pub struct PlayOptions {
         default_missing_value = "p99"
     )]
     pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
+    /// Let phones on the home network join as touch controllers. The game then
+    /// accepts connections on this computer's local address; the main menu
+    /// shows how to join.
+    #[arg(long)]
+    pub phones: bool,
+    /// The local address phones connect to, if the detected one is wrong.
+    #[arg(long, value_name = "ADDRESS", requires = "phones")]
+    pub phone_address: Option<std::net::Ipv4Addr>,
     #[command(flatten)]
     pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
@@ -450,6 +463,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
+    playback.expect_guns(
+        weapon
+            .iter()
+            .chain([&versus_guns])
+            .flat_map(|guns| guns.guns())
+            .map(|gun| gun.id().inventory_key),
+    );
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_guns);
@@ -467,7 +487,16 @@ pub fn run(options: PlayOptions) -> Result<()> {
             .into_iter()
             .map(|loadout| (loadout.key, loadout.guns)),
     );
-    game.set_duel_probe(options.dev_versus_duel);
+    game.set_duel_probe(
+        options
+            .dev_versus_duel
+            .then_some(match options.dev_duel_pad.as_deref() {
+                Some(assist) => crate::game::duel::DuelProbe::Pad {
+                    assist: assist == "on",
+                },
+                None => crate::game::duel::DuelProbe::Pointer,
+            }),
+    );
     game.set_duel_collect(options.dev_duel_collect);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
@@ -485,6 +514,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
             mouse_sensitivity: options.mouse_sensitivity,
+            phones: options.phones.then_some(options.phone_address),
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,

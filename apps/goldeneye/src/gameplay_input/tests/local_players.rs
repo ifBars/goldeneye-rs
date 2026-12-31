@@ -199,6 +199,50 @@ fn the_mouse_aims_for_one_wii_remote_at_most() {
     assert_eq!(valid, [1, 0]);
 }
 
+fn dragged(total: f64, pressed: bool) -> ChannelFrame {
+    let mut frame = pump(&[(3, 0x8000_0000, pressed)]);
+    frame.motion[3] = Some([total, 0.]);
+    frame
+}
+
+#[test]
+fn a_dragged_touch_controller_turns_its_own_player() {
+    let mut local = LocalPlayers::new(2, 0, AimStyle::Original, 1.);
+    let start = dragged(4., true);
+    local.update(&start, Activity::None);
+    let mut aims = |frame: &ChannelFrame| {
+        local
+            .inputs(frame, mouse([0.; 2]), [0.; 2], LEFT_RIGHT)
+            .map(|input| input.unwrap().aim)
+    };
+    let [keyboard, phone] = aims(&start);
+    assert!(!keyboard.drag && phone.drag);
+    assert_eq!(phone.motion, [0.; 2], "the first total is a baseline");
+    assert_eq!(
+        phone.style,
+        AimStyle::Centred,
+        "original cannot follow a drag"
+    );
+    assert_eq!(aims(&dragged(4.5, false))[1].motion, [0.5, 0.]);
+    let [keyboard, phone] = aims(&dragged(4.25, false));
+    assert_eq!(phone.motion, [0.25, 0.]);
+    assert_eq!(keyboard.motion, [0.; 2]);
+    assert_eq!(local.style(1), AimStyle::Original, "their choice stays");
+}
+
+#[test]
+fn a_replaced_touch_controller_does_not_jump_the_view() {
+    let mut local = players(1);
+    let start = dragged(4., true);
+    local.update(&start, Activity::None);
+    local.inputs(&start, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
+    let mut other = dragged(90., true);
+    other.instances[3] = Some(0x8000_0001);
+    local.update(&other, Activity::None);
+    let [input, _] = local.inputs(&other, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
+    assert_eq!(input.unwrap().aim.motion, [0.; 2]);
+}
+
 #[test]
 fn mouse_speed_belongs_to_one_player() {
     let mut local = players(2);
@@ -220,4 +264,42 @@ fn one_player_reports_the_device_in_use() {
     assert_eq!([local.source(0), local.source(1)], [KEYS, None]);
     local.update(&pump(&[(1, 1, true)]), Activity::None);
     assert_eq!(local.source(0), PAD1);
+}
+
+#[test]
+fn a_joined_phone_plays_without_a_press() {
+    let mut local = players(1);
+    let phone = dragged(0., false);
+    local.update(&phone, Activity::None);
+    assert_eq!(local.source(0), KEYS, "one player keeps their device");
+    assert_eq!(local.phone_views(&phone), [(0x8000_0000, 0)]);
+    let turned = dragged(0.5, false);
+    local.update(&turned, Activity::None);
+    assert_eq!(local.source(0), Some(Source::Pad(3)), "until it is dragged");
+
+    local.set_count(2);
+    local.update(&phone, Activity::None);
+    assert_eq!(
+        [local.source(0), local.source(1)],
+        [KEYS, Some(Source::Pad(3))]
+    );
+    assert_eq!(local.phone_views(&phone), [(0x8000_0000, 1)]);
+}
+
+#[test]
+fn a_second_phone_replaces_only_an_unused_keyboard() {
+    let mut two = dragged(0., false);
+    plug(&mut two, 2, 0x8000_0001, false, Family::ClassicLayout);
+    two.motion[2] = Some([0.; 2]);
+    for (keyboard, first) in [
+        (Activity::None, Some(Source::Pad(3))),
+        (Activity::Press, KEYS),
+    ] {
+        let mut local = players(2);
+        local.update(&two, keyboard);
+        assert_eq!(
+            [local.source(0), local.source(1)],
+            [first, Some(Source::Pad(2))]
+        );
+    }
 }

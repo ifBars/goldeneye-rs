@@ -8,6 +8,7 @@ use ge_core::{
 use serde::Serialize;
 
 use super::{
+    live_triggers::Hands,
     live_weapon::LiveWeapon,
     split::{MAX_PLAYERS, PlayerPose},
 };
@@ -30,6 +31,8 @@ pub(crate) enum Note {
 pub(crate) struct Evidence {
     pub dropped: u64,
     pub lying: usize,
+    /// Placed guns granted without a button.
+    pub added: [u64; MAX_PLAYERS],
     pub ammunition: [u64; MAX_PLAYERS],
     pub swaps: [u64; MAX_PLAYERS],
 }
@@ -39,6 +42,10 @@ struct Hand {
     /// Buttons down in the last frame that ran, as in [`LiveWeapon`].
     previous: Option<Buttons>,
     note: Option<(Note, f32)>,
+    /// Use went down in the last frame that ran.
+    pressed: bool,
+    /// What the level's triggers gave since then.
+    placed: Taken,
 }
 
 #[derive(Default)]
@@ -63,6 +70,21 @@ impl Pickups {
         self.hands = Default::default();
     }
 
+    /// What a player brings to the guns placed in the level, which the triggers
+    /// offer before [`Self::step`] runs. Report the outcome to [`Self::placed`].
+    pub fn hands<'a>(&'a mut self, slot: usize, weapon: &'a mut LiveWeapon) -> Hands<'a> {
+        Hands {
+            guns: weapon.guns_mut(),
+            ground: &mut self.ground,
+            use_pressed: self.hands[slot].pressed,
+            taken: Taken::Nothing,
+        }
+    }
+
+    pub fn placed(&mut self, slot: usize, taken: Taken) {
+        self.hands[slot].placed = taken;
+    }
+
     /// One frame for a player. `pose` is `None` for a player who cannot act.
     pub fn step(
         &mut self,
@@ -75,6 +97,8 @@ impl Pickups {
         let hand = &mut self.hands[slot];
         let use_pressed = use_pressed(held, hand.previous);
         hand.previous = held.map(|(_, buttons)| buttons);
+        hand.pressed = use_pressed;
+        let placed = std::mem::take(&mut hand.placed);
         hand.note = hand
             .note
             .map(|(note, left)| (note, left - dt))
@@ -82,15 +106,18 @@ impl Pickups {
         let Some(pose) = pose else {
             return Taken::Nothing;
         };
-        let taken = self.ground.reach(
-            weapon.guns_mut(),
-            Reach {
+        let taken = if placed == Taken::Nothing {
+            let reach = Reach {
                 position: pose.position,
                 use_pressed,
-            },
-        );
+            };
+            self.ground.reach(weapon.guns_mut(), reach)
+        } else {
+            placed
+        };
         match taken {
-            Taken::Nothing | Taken::Added(_) => {}
+            Taken::Nothing => {}
+            Taken::Added(_) => self.evidence.added[slot] += 1,
             Taken::Prompt(_) => {
                 let device = held.map_or(ControlDevice::Remote, |(device, _)| device);
                 hand.note = Some((Note::Swap(use_label(device)), f32::INFINITY));
@@ -111,10 +138,12 @@ impl Pickups {
         self.hands[slot].note.map(|(note, _)| note)
     }
 
-    /// Where guns lie, for drawing.
-    pub fn shown(&self) -> [Option<[f32; 3]>; MAX_SHOWN] {
-        let mut guns = self.ground.dropped().iter();
-        std::array::from_fn(|_| guns.next().map(|gun| gun.position))
+    /// Where guns lie, for drawing: the dropped ones, then as many of the
+    /// level's own `placed` as fit.
+    pub fn shown(&self, placed: &[[f32; 3]]) -> [Option<[f32; 3]>; MAX_SHOWN] {
+        let dropped = self.ground.dropped().iter().map(|gun| gun.position);
+        let mut guns = dropped.chain(placed.iter().copied());
+        std::array::from_fn(|_| guns.next())
     }
 
     pub fn evidence(&self) -> Evidence {

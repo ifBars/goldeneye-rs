@@ -17,4 +17,5 @@ pub mod rotation;
 pub mod scratch;
 pub mod script_child;
 pub mod skeleton;
+pub mod skinning;
 pub mod transform;

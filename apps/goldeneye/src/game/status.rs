@@ -79,6 +79,9 @@ pub struct Scene<'a> {
     pub size: [u32; 2],
     /// The view is half of a split screen.
     pub split: bool,
+    /// The view fills a phone, whose touch controls cover its lower corners
+    /// and both ends of its top edge.
+    pub phone: bool,
     /// Where the player aims, as fractions of the view.
     pub aim: Option<[f32; 2]>,
     /// Where shots landed, as fractions of the view.
@@ -132,7 +135,7 @@ fn solo(status: &PlayerStatus, scene: &Scene, text: &impl Text) -> Vec<Layer> {
         );
     }
     if status.versus.is_none() {
-        readouts(&mut out, status, extent, text);
+        readouts(&mut out, status, extent, scene.phone, text);
     }
     if let Some(note) = status.pickup {
         let line = match note {
@@ -147,11 +150,26 @@ fn solo(status: &PlayerStatus, scene: &Scene, text: &impl Text) -> Vec<Layer> {
     out
 }
 
-/// Health and armor bars at the lower left, ammunition at the lower right.
-fn readouts(out: &mut Vec<Layer>, status: &PlayerStatus, extent: [f32; 2], text: &impl Text) {
-    let baseline = extent[1] - BOTTOM;
+/// Health and armor bars at the lower left, ammunition at the lower right. A
+/// phone shows them side by side at the top centre.
+fn readouts(
+    out: &mut Vec<Layer>,
+    status: &PlayerStatus,
+    extent: [f32; 2],
+    phone: bool,
+    text: &impl Text,
+) {
+    let ([left, mut y], ammo_at, align) = if phone {
+        let centre = extent[0] * 0.5;
+        // Upright, the page's buttons take the whole top edge.
+        let top = if extent[1] > extent[0] { 120. } else { 20. };
+        ([centre - 10. - BAR[0], top + 17.], [centre + 10., top], 0.)
+    } else {
+        let baseline = extent[1] - BOTTOM;
+        let ammo = [extent[0] - MARGIN, baseline - 24.];
+        ([MARGIN, baseline - BAR[1]], ammo, 1.)
+    };
     let bars = [(status.health, RED), (status.armor, BLUE)];
-    let mut y = baseline - BAR[1];
     for (fraction, color) in bars {
         let Some(fraction) = fraction.filter(|value| value.is_finite()) else {
             continue;
@@ -159,19 +177,18 @@ fn readouts(out: &mut Vec<Layer>, status: &PlayerStatus, extent: [f32; 2], text:
         sprite(
             out,
             0,
-            [MARGIN - 1., y - 1., BAR[0] + 2., BAR[1] + 2.],
+            [left - 1., y - 1., BAR[0] + 2., BAR[1] + 2.],
             SHADOW,
         );
         let filled = BAR[0] * fraction.clamp(0., 1.);
         if filled > 0. {
-            sprite(out, 0, [MARGIN, y, filled, BAR[1]], color);
+            sprite(out, 0, [left, y, filled, BAR[1]], color);
         }
         y -= BAR[1] + 5.;
     }
     if let Some(ammo) = status.ammo {
         let line = format!("{} / {}", ammo.magazine, ammo.reserve);
-        let position = [extent[0] - MARGIN, baseline - 24.];
-        shadowed(out, text, &line, 1., position, 24., WHITE);
+        shadowed(out, text, &line, align, ammo_at, 24., WHITE);
     }
 }
 

@@ -70,7 +70,8 @@ frame's deaths and spawns. A killed player's gun falls at their feet, drawn as a
 small box in both views, and stays until it is taken or the match ends. The
 prompt, the notes and the box are authored. Use is E, a pad's bottom face button
 or the GameCube's A. Both players spawn with the same two guns, so a
-swap is offered only to a player who has already swapped one away. Guns placed in levels are not connected.
+swap is offered only to a player who has already swapped one away. In the Tutorial the
+same code offers the guns that `Range27` triggers hold to the first player.
 
 ## In the mission
 
@@ -118,4 +119,4 @@ once.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
 - Pickups in the world, dropped guns and grenades.
-- A weapon model and muzzle flash.
+- A model for each gun (every gun looks like the [pistol](split-screen.md#characters)) and muzzle flash.

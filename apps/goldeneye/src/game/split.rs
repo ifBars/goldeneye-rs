@@ -27,11 +27,16 @@ pub(crate) struct PlayerView {
     pub pose: Option<PlayerPose>,
     /// 0 standing, 1 fully crouched.
     pub crouch: f32,
+    /// The player left the ground in a fall.
+    pub falling: bool,
+    pub grip: crate::character::Grip,
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
     /// Guns on the ground, the same for every player.
     pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
+    /// Target boards that wait for a shot.
+    pub boards: [Option<ge_core::combat::Board>; ge_render::figure::MAX_BOARDS],
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two
@@ -74,14 +79,25 @@ const STACKED_SCALE: f32 = 1.5;
 /// Authored: a half-width view gains as much height as it loses width.
 const BESIDE_SCALE: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
+/// How much a half is magnified, as a ratio of tangents. Both functions below
+/// read it, so a phone undoes exactly the split in use.
+fn split_scale(layout: SplitLayout) -> f32 {
+    match layout {
+        SplitLayout::TopBottom => STACKED_SCALE,
+        SplitLayout::LeftRight => BESIDE_SCALE,
+    }
+}
+
 /// The vertical field of view of a half. A stacked one is shorter than a full
 /// screen's and about a third wider.
 pub(crate) fn split_fov(degrees: f32, layout: SplitLayout) -> f32 {
-    let scale = match layout {
-        SplitLayout::TopBottom => STACKED_SCALE,
-        SplitLayout::LeftRight => BESIDE_SCALE,
-    };
-    let half = (degrees.to_radians() * 0.5).tan() / scale;
+    let half = (degrees.to_radians() * 0.5).tan() / split_scale(layout);
+    (half.atan() * 2.).to_degrees()
+}
+
+/// Undoes [`split_fov`] for a player's view on a screen of its own.
+pub(crate) fn whole_fov(degrees: f32, layout: SplitLayout) -> f32 {
+    let half = (degrees.to_radians() * 0.5).tan() * split_scale(layout);
     (half.atan() * 2.).to_degrees()
 }
 

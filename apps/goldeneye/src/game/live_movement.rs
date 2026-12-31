@@ -33,10 +33,11 @@ use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
 use super::{
-    host_aim::{self, Drive, HostAim},
+    host_aim::{self, HostAim},
     live_input::{Actor, LiveInput, dual_analog},
     presentation::AimPoint,
     split::PlayerPose,
+    stick_aim::{self, Stick, StickAim},
 };
 use crate::{
     game::player::MovementOwners,
@@ -95,6 +96,10 @@ pub(crate) struct Evidence {
     pub pointer_frames: u64,
     /// Frames whose pointer rate turned the item.
     pub turn_frames: u64,
+    /// Dual-analog frames an enemy slowed the turn, and pulled the view.
+    pub assist_slow_frames: u64,
+    pub assist_pull_frames: u64,
+    pub assist_checks: stick_aim::AssistChecks,
     pub last_cursor: [f32; 2],
     pub last_look: [f32; 2],
     /// Item Euler y before the first commit and after the latest one.
@@ -252,6 +257,7 @@ struct Look {
 pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
+    stick_aim: StickAim,
     aim_point: Option<AimPoint>,
     /// The latest aim settings, kept while the player has no device.
     last_aim: AimInput,
@@ -279,6 +285,7 @@ impl LiveMovement {
         Ok(Self {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
+            stick_aim: StickAim::default(),
             aim_point: None,
             last_aim: AimInput::default(),
             frozen: false,
@@ -400,6 +407,17 @@ impl LiveMovement {
         self.fall.take_damage()
     }
 
+    /// What this frame's movement sounded like. Takes the landing.
+    pub fn feet(&mut self) -> super::sounds::Feet {
+        super::sounds::Feet {
+            at: self.evidence.after,
+            // A slope can lose the ground contact of a walking player.
+            grounded: !self.fall.falling(),
+            crouched: self.crouch.crouched(),
+            landing: self.fall.take_landing(),
+        }
+    }
+
     pub fn step(
         &mut self,
         context: &crate::mission::MissionContext,
@@ -450,13 +468,17 @@ impl LiveMovement {
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
         let centred = aim.style == AimStyle::Centred;
+        let mouse_look = centred && (!dual || aim.drag);
         let aim_mode = if dual || centred { 0 } else { aim.mode };
         if centred && let ChannelInput::Remote(remote) = &mut input.sample {
             // Mouse motion replaces the pointer, which rests at the centre.
             remote.pointer = [0.; 2];
             remote.pointer_valid = 1;
         }
-        let settings = player_turn_settings(&facts, aim_mode, dual)?;
+        let mut settings = player_turn_settings(&facts, aim_mode, dual)?;
+        if dual {
+            settings = stick_aim::with_speeds(settings, &aim);
+        }
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
                 || format!("player word {offset:#x} is unknown"),
@@ -474,6 +496,7 @@ impl LiveMovement {
             Actor {
                 aiming: facts.aiming,
                 look_lock: facts.look_lock,
+                invert_y: aim.stick.invert,
                 turn_ramp: facts.turn_ramp,
             },
             settings,
@@ -511,7 +534,9 @@ impl LiveMovement {
         let intake = movement_intake(command.raw_move, command.movement)?;
 
         // 8010c880: velocity, then the turn and pitch rates.
-        let rates = turn_rate(settings, facts.look_lock, aim_mode).map(|rate| rate * zoom);
+        // A stick has its own aimed speeds instead of the zoom.
+        let rates = turn_rate(settings, facts.look_lock, aim_mode)
+            .map(|rate| if dual { rate } else { rate * zoom });
         let mut ctx = locomotion::Context {
             dt,
             speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming),
@@ -527,26 +552,40 @@ impl LiveMovement {
         let velocity = locomotion::velocity(self.locomotion.approached_magnitude, &intake, ctx)?;
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
-        if centred {
-            let drive = if dual {
-                Drive::Stick { look: turn, rates }
-            } else {
-                Drive::Mouse(motion)
-            };
+        if mouse_look {
             if !facts.turn_blocked
                 && !facts.look_lock
-                && let Some((yaw_velocity, next)) = host_aim::turn(aim, drive, pitch, dt)
+                && let Some((yaw_velocity, next)) = host_aim::turn(motion, pitch, dt)
             {
                 ctx.yaw_velocity = yaw_velocity;
                 pitch = next;
             }
         } else if !facts.turn_blocked {
-            ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
+            let mut pitch_rate = rates[1];
+            if dual {
+                let item = &owners.item;
+                let [x, y, z, _] = item.position_bits().map(f32::from_bits);
+                let [move_x, move_y] = command.movement;
+                let stick = Stick {
+                    look: turn,
+                    rates,
+                    push: move_x.hypot(move_y).min(1.),
+                    position: [x, y, z],
+                    yaw: f32::from_bits(item.rotation_bits()[1]),
+                };
+                let turned = self.stick_aim.turn(&stick, &aim, dt);
+                ctx.yaw_velocity = turned.yaw_velocity;
+                pitch_rate = turned.pitch_rate;
+                self.evidence.assist_slow_frames += u64::from(turned.slowed);
+                self.evidence.assist_pull_frames += u64::from(turned.pulled);
+            } else {
+                ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
+            }
             if !frame.auto_centred {
                 pitch = step_pitch(PitchStep {
                     pitch,
                     look_y: turn[1],
-                    rate_y: rates[1],
+                    rate_y: pitch_rate,
                     gain: LOOK_GAIN,
                     actor_scale: dt,
                     gated: false,
@@ -577,7 +616,7 @@ impl LiveMovement {
         let yaw_velocity = ctx.yaw_velocity;
         let gait_yaw = |velocity: f32| {
             let top = LOOK_GAIN * rates[0];
-            if centred {
+            if mouse_look {
                 velocity.clamp(-top, top)
             } else {
                 velocity

@@ -77,6 +77,10 @@ fn fixture(sound: u32) -> (Vec<u8>, CueSpec, sound_info::Entry, SourceOrigin) {
     (bytes, spec, row, origin)
 }
 
+pub(crate) fn authored_bank(sound: u32) -> Vec<u8> {
+    fixture(sound).0
+}
+
 pub(crate) fn authored_cue(sound: u32) -> Cue {
     let (bytes, spec, row, origin) = fixture(sound);
     Cue::decode(spec, row, origin, |at, n| {

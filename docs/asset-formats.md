@@ -168,30 +168,101 @@ Raw flags, angles and scale remain available. This path submits 213,085 triangle
 in 1,996 draws from 135,003 unique buffer triangles, 177,811 corners and 91 textures.
 These counts include the static zones and supported placements, not a complete level.
 
-## Skin mesh parts (binding data unresolved)
+## Skinned meshes (observed Wii v263)
 
 Skin body `+0x6c` addresses 0x14-byte part records, counted by the words at
-`+0x68`, `+0x70` and `+0x78`. Each record holds a relative pointer and a count of
-binding pointers, an opaque word, the root entity reference of the part's mesh
-at `+0xc`, and another opaque word. Each binding pointer addresses a count and
-two relative data pointers. The outline matches the
-[Eurochef metadata descriptions](https://github.com/eurotools/eurochef/blob/main/eurochef-edb/src/anim.rs),
-which also leave the two data blocks unnamed.
+`+0x68`, `+0x70` and `+0x78`. Each record holds a relative pointer to and a count
+of binding pointers, an opaque word, the root entity reference of the part's mesh
+at `+0xc`, and another opaque word. There is one binding for each 0x601 mesh under
+that entity, in split order.
 
-How a vertex selects its bones and weights is therefore unknown, and so is the
-space its positions are stored in. First-person arms, the weapon and characters
-cannot be posed without it. `goldeneye skin-parts <disc> <resource> <skin>`
-prints the counts, block spans and byte ranges needed to work it out, without
-exporting the data. The reader has only synthetic tests; it has not run on the
-supported image. `GpuScene::update_vertices` replaces a model's vertices each
-frame and is ready for the posed result, but nothing in the game uses it yet.
+A binding covers the mesh's position pool, not its strip corners:
+
+| Offset | Type | Meaning |
+| --- | --- | --- |
+| 0 | u32 | Byte offset from the binding to its weights |
+| 4 | 6-byte runs | u16 position count, then four u8 bone indices; 0xff is unused |
+| weights | u16 pairs | One pair per position, in run order; 0x2000 is one |
+
+Zero padding aligns the weights to four bytes. Runs apply to consecutive position
+indices, so a corner finds its bones through its own position index. No mesh on
+the image uses the third or fourth bone slot, and the reader rejects them because
+a weight pair could not describe them.
+
+Positions are in the bind pose. Adding the `+0x44` translations from the root down
+to a bone gives that bone's bind joint. A posed position is the weighted sum, over
+its bones, of `bone transform * (position - bind joint)`.
+`Skin::bind_joints` and `Edb::skinned_mesh` supply the inputs, and
+`ge_core::animation::skinning` computes the result for `GpuScene::update_vertices`.
+
+**Checked on the supported image:** `scan-skins` decodes 555 of 556 directory
+skins across 903 resources: 1,155 meshes, 549,451 positions (284,281 of them
+blended) and 1,026,549 corners. In every mesh the run counts add up to exactly the
+mesh's own position count, every bone index is inside the skeleton and every
+weight pair adds up to one, within two of 0x2000. The remaining skin, in
+`as_bx_arc_100.edb`, names an entity in a resource that has none and is reported
+as an error. Positions blended evenly between a bone and its parent lie a median
+0.08 units from the joint they share, against 0.63 from a typical joint. A player
+character and first-person arms posed from their own clips were rendered and
+looked whole, with bent limbs and closed joints. No comparison with the original
+game has been made.
+
+**Inferred:** the hierarchy stores no bind rotation, and identity is the reading
+that puts the joints inside the mesh. The original skinning code was not examined,
+so its arithmetic and precision are not matched. The opaque words are raw: `+8`
+names a bone index in every record of the second group and is -2 in the first,
+and `+0x10` looks like a slot number for interchangeable parts. Which parts
+the game shows together is not decoded, nor is moving the packed normals.
+
+Third-person clips declare auxiliary channels. Their frame payload holds records
+for the bones only, so bone poses decode; the auxiliary data does not.
+
+```powershell
+goldeneye skin-parts <disc> <resource> <skin>
+goldeneye scan-skins <disc>
+goldeneye render-skin <disc> <resource> <output.png> --skin <skin> `
+  --animation-resource <resource> --animation <animation> --frame <n>
+```
+
+The first two print counts only. `render-skin` writes an unlit local PNG.
+
+## Zone records, fog and map skies
+
+Each map zone's word +4 is a relative pointer to a common record:
+
+- +0x00 fog start, +0x04 fog end, +0x10 fog switch, +0x2c fog color (RGB).
+- +0x20 flags. Bit 0 makes the zone's sky follow the camera's X and Z, at the
+  height in +0x3c.
+- +0x38 signed index into the map's sky list. A negative index means no sky.
+
+The zone setup (`803165d0`) and fog call (`802bfeb0`) use a GX exponential curve
+with the end distance doubled: the fog amount is `1 - 2^(-8 d)`, where `d` is
+`(depth - start) / (2 end - start)` held between 0 and 1. A display byte selects
+a linear curve instead when it is one; its constructor clears it and no other
+writer was found. Additive and subtractive surfaces and meshes with flag 0x10
+get no fog. Multiplied layers fade to white, which leaves the target unchanged.
+Of the ten split-screen maps and the Tutorial, only Railyard switches fog on.
+
+Map words +0x40/+0x44 hold a count and a relative pointer to sky references. A
+reference is a root entity (0x82...) or an animation script (0x84...) whose
+entity commands place the parts. The original shows the skies of zones in view
+(`8032d820`). The reader adds every selected sky at its first-frame pose. No
+checked sky has more than one key on a track. Industrial, Outpost, Jungle and
+the Tutorial use this list; Railyard, Statue Park and Docks place theirs as
+ordinary objects.
+
+## Moving textures
+
+A texture body's scroll pair is signed. The update (`802ab340`) adds
+`scroll / 30000` of the texture's size every sixtieth of a second and wraps at
+one. Bodies with several images show them in order at the stored rate per second.
 
 ## Native inspection rendering
 
 `ge-render` uploads decoded corner attributes, triangle indices and padded TPL
 RGBA images through wgpu, following the surface draw state below. Sampler wrap
-modes are read from TPL. Exact filters and mips, fog, environment maps, texture
-scrolling and dynamic lights remain pending.
+modes are read from TPL. Exact filters and mips, environment maps and dynamic
+lights remain pending.
 
 ### Surface draw state
 

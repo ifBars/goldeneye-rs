@@ -81,6 +81,7 @@ impl Second {
             aim: self.movement.aim_point(),
             pose: self.pose(),
             crouch: self.movement.crouch().amount(),
+            falling: self.movement.falling(),
             ..PlayerView::default()
         }
     }

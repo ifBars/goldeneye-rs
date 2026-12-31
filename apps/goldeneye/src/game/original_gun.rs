@@ -64,18 +64,18 @@ impl StartingGuns {
                     .context("the default loadout is absent")?
             }
         };
-        Sheets::load(assets)?.arsenal(loadout)
+        Rack::load(assets)?.arsenal(loadout)
     }
 }
 
-/// Where the guns' numbers come from.
-struct Sheets {
+/// Every gun's numbers.
+pub(crate) struct Rack {
     guns: Edb,
     arms: Result<Arms>,
 }
 
-impl Sheets {
-    fn load(assets: &mut GameAssets) -> Result<Self> {
+impl Rack {
+    pub fn load(assets: &mut GameAssets) -> Result<Self> {
         Ok(Self {
             guns: resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?,
             arms: arms(assets),
@@ -83,24 +83,41 @@ impl Sheets {
     }
 
     fn arsenal(&self, loadout: Loadout) -> Result<Arsenal> {
-        let handling = |id: GunId| {
-            self.arms
-                .as_ref()
-                .map_err(|error| anyhow!("{error:#}"))
-                .and_then(|arms| arms.handling(id))
-                .unwrap_or_else(|error| {
-                    eprintln!(
-                        "Gun {:#010x} reloads and switches at made-up speeds: {error:#}",
-                        id.inventory_key
-                    );
-                    HANDLING
-                })
+        arsenal(loadout, |row_key| self.row(row_key), |id| self.handling(id))
+    }
+
+    /// The inventory key and numbers of the gun with this row key (`4b......`)
+    /// or inventory key.
+    pub fn gun(&self, key: u32, attachments: u32) -> Result<(u32, WeaponSpec)> {
+        let row = if key >> 24 == 0x4b {
+            self.row(key)?
+        } else {
+            weapon_metadata::find_combat(&self.guns, key, ROW_LIMIT)?
         };
-        arsenal(
-            loadout,
-            |row_key| weapon_metadata::find_combat_row(&self.guns, row_key, ROW_LIMIT),
-            handling,
-        )
+        let row = row.context("the guns sheet has no such row")?;
+        let id = GunId {
+            inventory_key: row.inventory_key,
+            attachments,
+        };
+        Ok((row.inventory_key, spec(&row, self.handling(id))?))
+    }
+
+    fn row(&self, row_key: u32) -> Result<Option<CombatRow>> {
+        weapon_metadata::find_combat_row(&self.guns, row_key, ROW_LIMIT)
+    }
+
+    fn handling(&self, id: GunId) -> Handling {
+        self.arms
+            .as_ref()
+            .map_err(|error| anyhow!("{error:#}"))
+            .and_then(|arms| arms.handling(id))
+            .unwrap_or_else(|error| {
+                eprintln!(
+                    "Gun {:#010x} reloads and switches at made-up speeds: {error:#}",
+                    id.inventory_key
+                );
+                HANDLING
+            })
     }
 }
 
@@ -152,7 +169,7 @@ pub struct Choice {
 pub fn choices(assets: &mut GameAssets) -> Result<Vec<Choice>> {
     let table = resource::load(assets, LOADOUT_RESOURCE, RESOURCE_LIMIT)?;
     let text = assets.load_edb("o_text.edb")?;
-    let sheets = Sheets::load(assets)?;
+    let rack = Rack::load(assets)?;
     let choice = |key| -> Result<Option<Choice>> {
         let loadout =
             weapon_metadata::find_loadout(&table, key, ROW_LIMIT)?.context("the row is absent")?;
@@ -162,7 +179,7 @@ pub fn choices(assets: &mut GameAssets) -> Result<Vec<Choice>> {
         let choice = Choice {
             key,
             name: String::from_utf16(&name)?,
-            guns: sheets.arsenal(loadout)?,
+            guns: rack.arsenal(loadout)?,
         };
         // Checked last, so that a run reports every row it cannot read.
         Ok(offered(&loadout).then_some(choice))
