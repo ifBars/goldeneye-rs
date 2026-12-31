@@ -79,6 +79,8 @@ pub(crate) struct Evidence {
     pub shots: u32,
     pub hits: u32,
     pub player_deaths: u32,
+    /// Orders of the scripts that nothing here carries out.
+    pub orders_ignored: u32,
     /// Lines that could not be tested against the level; they count as blocked.
     pub level_query_failures: u64,
     /// The longest one frame of all enemies took.
@@ -177,6 +179,11 @@ impl Enemies {
                             .rouse(one.enemy.position(), f32::INFINITY, target.slot);
                     }
                 }
+                // Only levels after the Tutorial send these. See docs/enemies.md.
+                CharacterOrder::Mode(..)
+                | CharacterOrder::Bank(..)
+                | CharacterOrder::Path { .. }
+                | CharacterOrder::Use(..) => self.evidence.orders_ignored += 1,
             }
         }
         Ok(())
