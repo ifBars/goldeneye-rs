@@ -6,10 +6,10 @@ reconstructed.
 
 ## Starting it
 
-Main Menu, Multiplayer, Split Screen. Escape or Start returns to the menu.
+Main Menu, Multiplayer, Split Screen, then a map. Escape or Start returns to the menu.
 
-The match plays on Facility. `--versus-level HASH` picks another multiplayer
-level. The session starts through the Tutorial, whose loader is the only one
+The maps are Facility, Railyard, Statue Park and Archives. `--versus-level HASH`
+plays any other multiplayer level in place of the chosen one. The session starts through the Tutorial, whose loader is the only one
 reconstructed, and the match map replaces the Tutorial's before anyone moves. If
 the map cannot load, both players stay in the Tutorial without match rules and
 the reason is printed. See `docs/versus-match.md` for the rules.

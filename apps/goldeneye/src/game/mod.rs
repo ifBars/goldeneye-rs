@@ -57,6 +57,8 @@ pub struct Controller {
     players: usize,
     /// The multiplayer level a split screen loads.
     versus_level: u32,
+    /// The command line chose the level, so the menu does not.
+    versus_level_fixed: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -79,7 +81,8 @@ impl Controller {
             render_world: None,
             views: Default::default(),
             players: 1,
-            versus_level: versus::DEFAULT_LEVEL,
+            versus_level: ge_core::versus::VersusMap::Facility.level(),
+            versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -92,6 +95,14 @@ impl Controller {
 
     pub fn set_versus_level(&mut self, level: u32) {
         self.versus_level = level;
+        self.versus_level_fixed = true;
+    }
+
+    /// The menu's map, unless [`Self::set_versus_level`] already decided.
+    pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
+        if !self.versus_level_fixed {
+            self.versus_level = map.level();
+        }
     }
 
     /// `players` is one, or two for a split screen.

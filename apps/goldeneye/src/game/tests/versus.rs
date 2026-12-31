@@ -1,19 +1,18 @@
 use super::*;
 use crate::mission::fixtures;
 
+const LEVEL: u32 = 0x01a2_00a5;
+
 fn versus() -> Versus {
-    let map = MissionContext::maps_from_resource(fixtures::startpoint_resource(
-        DEFAULT_LEVEL,
-        0x0500_00a5,
-        &[],
-    ));
+    let map =
+        MissionContext::maps_from_resource(fixtures::startpoint_resource(LEVEL, 0x0500_00a5, &[]));
     let spawns = [0., 50.]
         .map(|x| Pose {
             position: [x, 2., 0.],
             yaw: 0.,
         })
         .to_vec();
-    Versus::new(map, DEFAULT_LEVEL, spawns, 1).unwrap()
+    Versus::new(map, LEVEL, spawns, 1).unwrap()
 }
 
 fn standing(heights: [f32; 2]) -> [PlayerPose; 2] {
@@ -77,10 +76,7 @@ fn a_finished_match_shows_its_result_and_then_starts_again() {
 
 #[test]
 fn a_level_without_spawn_points_is_refused() {
-    let map = MissionContext::maps_from_resource(fixtures::startpoint_resource(
-        DEFAULT_LEVEL,
-        0x0500_00a5,
-        &[],
-    ));
-    assert!(Versus::new(map, DEFAULT_LEVEL, Vec::new(), 1).is_err());
+    let map =
+        MissionContext::maps_from_resource(fixtures::startpoint_resource(LEVEL, 0x0500_00a5, &[]));
+    assert!(Versus::new(map, LEVEL, Vec::new(), 1).is_err());
 }

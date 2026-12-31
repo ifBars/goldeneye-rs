@@ -11,8 +11,6 @@ use ge_assets::resource::GameAssets;
 use ge_core::versus::{Damage, Event, Match, Pose, Rules, VersusStatus};
 use serde::Serialize;
 
-/// The free-for-all level of the split-screen Facility.
-pub(crate) const DEFAULT_LEVEL: u32 = 0x01a2_000d;
 /// A player this far below the lowest spawn has left the map. Authored.
 const FALL_DEPTH: f32 = 30.;
 /// How long the result stays up before the next match. Authored.

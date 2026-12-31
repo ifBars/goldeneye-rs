@@ -2,14 +2,16 @@
 //! end of the match.
 //!
 //! This is a native mode, not a reconstruction of the original's match flow.
-//! The respawn delay, score and time limits, scoring and the free-for-all spawn
-//! choice follow the original's default mode, from static reading. Spawn
-//! protection, health regeneration and calling a tie a draw are authored.
+//! The respawn delay, score and time limits, scoring, health recovery and
+//! the free-for-all spawn choice follow the original's default mode, from static
+//! reading. Spawn protection and calling a tie a draw are authored.
 //! The match never moves a player or reads a device: the caller applies the
 //! returned events and supplies poses, elapsed time and damage.
+mod map;
 mod spawn;
 
 use anyhow::{Result, ensure};
+pub use map::VersusMap;
 pub use spawn::Pose;
 
 /// Match settings. `None` turns the matching rule off.
@@ -34,8 +36,8 @@ pub struct Regeneration {
 }
 
 impl Rules {
-    /// Two-player defaults: the original's limits and respawn delay, with
-    /// authored protection and regeneration.
+    /// Two-player defaults: the original's values, with an authored spawn
+    /// protection.
     pub const DEFAULT: Self = Self {
         players: 2,
         target_score: 10,
@@ -43,8 +45,8 @@ impl Rules {
         respawn_seconds: 4.5,
         spawn_protection_seconds: 1.5,
         regeneration: Some(Regeneration {
-            delay_seconds: 5.,
-            per_second: 0.25,
+            delay_seconds: 4.,
+            per_second: 0.18,
         }),
     };
 
