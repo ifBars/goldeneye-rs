@@ -10,6 +10,7 @@
 //!
 //! `game::live_hud` owns one of these on the mission worker. The window
 //! uploads the same font atlases, so only draw layers cross the threads.
+mod match_kit;
 mod text;
 
 use anyhow::{Context, Result};
@@ -25,6 +26,7 @@ use ge_core::hud::{
 use ge_render::frontend::{Layer, Quad};
 use std::collections::BTreeMap;
 
+pub use match_kit::{Art, Face, MatchKit, Words};
 pub use text::place_text;
 
 /// The native HUD viewport is drawn onto the 640x480 reference canvas.

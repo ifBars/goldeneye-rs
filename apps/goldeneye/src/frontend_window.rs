@@ -1,5 +1,8 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::game::split::{self, PlayerView};
+use crate::game::{
+    split::{self, PlayerView},
+    status::Scene,
+};
 use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
 use crate::menu::{
     session::Session,
@@ -250,6 +253,8 @@ struct GameplayPresentation<'a> {
     /// One entry per player on screen. The first one's camera decides whether
     /// the mission is drawn at all.
     views: Vec<PlayerView>,
+    /// One name per player on screen.
+    names: Vec<String>,
     /// The first player's hint text.
     hud: &'a [Layer],
 }
@@ -305,7 +310,12 @@ impl GameplayGpu {
 }
 
 /// One player's reticle, shot marks and readouts for a view of `size` pixels.
-fn status_layers(assets: &Assets, view: &PlayerView, size: [u32; 2]) -> Result<Vec<Layer>> {
+fn status_layers(
+    assets: &Assets,
+    view: &PlayerView,
+    names: &[String],
+    size: [u32; 2],
+) -> Result<Vec<Layer>> {
     let Some(camera) = &view.camera else {
         return Ok(Vec::new());
     };
@@ -318,14 +328,22 @@ fn status_layers(assets: &Assets, view: &PlayerView, size: [u32; 2]) -> Result<V
     for point in view.impacts.points() {
         impacts.extend(camera.project(point, aspect)?);
     }
+    let kit = &assets.match_kit;
+    let look: [f32; 3] = std::array::from_fn(|i| camera.view.target[i] - camera.view.eye[i]);
+    let scene = Scene {
+        size,
+        split: names.len() > 1,
+        aim,
+        impacts: &impacts,
+        heading: look[0].atan2(look[2]),
+        names,
+        words: &kit.words,
+    };
     Ok(crate::game::status::layers(
         &view.status,
-        aim,
-        &impacts,
-        size,
-        |out: &mut Vec<Layer>, text: &str, align, x, y, height, color| {
-            let x = x - align * assets.text_width(text, height);
-            assets.text(out, text, x, y, height, color);
+        &scene,
+        |out: &mut Vec<Layer>, face, line: &str, align, at, height, most, color| {
+            kit.text(out, face, line, align, at, height, most, color);
         },
     ))
 }
@@ -493,7 +511,8 @@ impl Native {
                 crate::game::presentation::CameraSource::Live => {
                     let rects = split::views(size, gameplay.views.len());
                     for (view, &rect) in gameplay.views.iter().zip(&rects) {
-                        let layers = status_layers(assets, view, [rect[2], rect[3]])?;
+                        let layers =
+                            status_layers(assets, view, &gameplay.names, [rect[2], rect[3]])?;
                         view_layers.push((rect, Fit::Fill, layers));
                     }
                     view_layers.push((rects[0], Fit::Letterbox, gameplay.hud.to_vec()));
@@ -869,6 +888,16 @@ impl App<'_> {
                 ..Default::default()
             }];
         }
+        let names = (0..views.len())
+            .map(|slot| {
+                self.menu
+                    .profiles
+                    .name(slot)
+                    .map(|name| String::from_utf16_lossy(name.units()))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| format!("Player {}", slot + 1))
+            })
+            .collect();
         if let Some(image) = image {
             state.gpu.update_image(&state.queue, 1, &image)?;
         }
@@ -899,6 +928,7 @@ impl App<'_> {
                 GameplayPresentation {
                     snapshot: self.game.snapshot(),
                     views,
+                    names,
                     hud: self.game.hud_layers(),
                 },
             )?;

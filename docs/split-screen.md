@@ -61,7 +61,7 @@ count hits, deaths, spawns and scores.
 `game/split.rs` divides the window into a top and a bottom half with a two-pixel
 gap. The vertical field of view narrows and the horizontal one widens by the same
 factor. The frame receipt carries one `PlayerView` per player: camera, aim point,
-pose, shot marks and the health, ammunition and score its half shows. The other player is drawn as a plain box figure
+pose, shot marks and what its half shows ([match display](match-display.md)). The other player is drawn as a plain box figure
 (`ge-render/src/figure.rs`) until characters can be drawn.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second
