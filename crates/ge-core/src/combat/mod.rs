@@ -25,7 +25,10 @@ pub use pellets::{Pellets, Spray};
 pub use perks::{Cause, Perks};
 pub use pickup::{DROPPED_REACH, Dropped, Ground, Reach, Taken, random_fill, take_placed};
 pub use rocket::{Flight, Rocket, RocketStep};
-pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
+pub use shot::{
+    Board, Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, nearest_board,
+    resolve_shot,
+};
 pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{
     Ammo, Controls, Falloff, FireMode, Handling, STAND_IN_PISTOL, STAND_IN_STEADINESS, Shells,

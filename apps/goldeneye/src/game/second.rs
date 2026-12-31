@@ -27,7 +27,7 @@ pub(super) struct Second {
 impl Second {
     pub fn build(context: &MissionContext) -> Result<Self> {
         Ok(Self {
-            movement: LiveMovement::build(context)?,
+            movement: LiveMovement::build(context)?.yielding(),
             guest: None,
             camera: None,
         })
@@ -78,6 +78,7 @@ impl Second {
             aim: self.movement.aim_point(),
             pose: self.pose(),
             crouch: self.movement.crouch().amount(),
+            falling: self.movement.falling(),
             ..PlayerView::default()
         }
     }

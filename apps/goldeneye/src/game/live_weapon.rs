@@ -5,9 +5,9 @@
 use anyhow::Result;
 use ge_core::{
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Perks,
-        Rocket, Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec,
-        resolve_shot,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Frag, Grenades, Gun, Handling, Melee,
+        Perks, Rocket, Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec,
+        nearest_board, resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
@@ -18,7 +18,7 @@ use super::{
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext};
+use crate::{character::Grip, gameplay_input::aim::Raised, mission::MissionContext};
 
 /// Changes the fire mode in the fresh profile's preset for every device.
 const MODE_BUTTON: Buttons = Buttons::DPAD_UP;
@@ -203,6 +203,16 @@ impl LiveWeapon {
 
     pub fn perks(&self) -> Perks {
         self.guns.perks()
+    }
+
+    /// How the gun in hand looks this frame.
+    pub fn grip(&self) -> Grip {
+        Grip {
+            raised: self.sights.amount(),
+            shots: self.evidence.shots,
+            lowered: self.guns.lowered(),
+            reload: self.guns.reload(),
+        }
     }
 
     pub fn armed(&self) -> bool {
@@ -396,10 +406,32 @@ impl LiveWeapon {
         context: &MissionContext,
         shot: &Shot,
         bodies: &[(usize, Body)],
-    ) -> ShotEnd {
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
         let level = level_line::trace(context, shot.origin, shot.direction, shot.range)
             .map(|contact| contact.map(|contact| contact.distance));
-        self.land(shot, level, bodies)
+        self.land_among(shot, level, bodies, boards)
+    }
+
+    /// Also returns the board the shot ended on, if it met one. A board stops
+    /// a shot as the level does.
+    fn land_among(
+        &mut self,
+        shot: &Shot,
+        level: Result<Option<f32>>,
+        bodies: &[(usize, Body)],
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
+        // Without the level, a board behind a wall must not count.
+        let nearest = match &level {
+            Ok(limit) => nearest_board(shot, *limit, boards.iter().copied()),
+            Err(_) => None,
+        };
+        let Some((board, distance)) = nearest else {
+            return (self.land(shot, level, bodies), None);
+        };
+        let end = self.land(shot, Ok(Some(distance)), bodies);
+        (end, matches!(end, ShotEnd::World { .. }).then_some(board))
     }
 
     fn land(

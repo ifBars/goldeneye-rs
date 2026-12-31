@@ -249,3 +249,58 @@ fn a_gun_with_one_mode_ignores_the_button() {
     let gun = Gun::full(id, STAND_IN_PISTOL).unwrap();
     assert!(!Arsenal::new(vec![gun]).unwrap().next_mode());
 }
+
+#[test]
+fn guns_can_be_taken_away_all_but_some() {
+    let ids = |guns: &Arsenal| -> Vec<u32> {
+        guns.guns()
+            .iter()
+            .map(|gun| gun.id().inventory_key)
+            .collect()
+    };
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
+    guns.keep_only(&[1, 2, 3]);
+    assert!(guns.ready() && guns.guns().len() == 3);
+    // The one in hand stays in hand.
+    guns.switch_next();
+    wait(&mut guns);
+    guns.keep_only(&[2]);
+    assert_eq!(ids(&guns), [2]);
+    assert!(guns.ready());
+    // The one in hand goes, in the middle of a switch to another that goes too.
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
+    guns.switch_next();
+    guns.keep_only(&[3]);
+    assert!(guns.switching());
+    wait(&mut guns);
+    assert_eq!(guns.held().unwrap().id().inventory_key, 3);
+    guns.keep_only(&[]);
+    assert!(guns.held().is_none() && !guns.switching());
+}
+
+#[test]
+fn a_switch_and_a_reload_report_how_far_they_are() {
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0)]).unwrap();
+    assert_eq!((guns.lowered(), guns.reload()), (0., None));
+    assert!(guns.step(PULL, 0.).fired);
+    let reload = Controls {
+        reload_pressed: true,
+        ..Controls::default()
+    };
+    guns.step(reload, 0.5);
+    let whole = STAND_IN_PISTOL.handling.reload;
+    let [done, of] = guns.reload().unwrap();
+    assert!((0. ..=0.5).contains(&done) && of == whole);
+    guns.step(Controls::default(), 0.25);
+    assert_eq!(guns.reload().unwrap()[0], done + 0.25);
+    // A switch ends the reload, then takes one gun down and the other up.
+    guns.switch_next();
+    assert_eq!(guns.reload(), None);
+    let half = STAND_IN_PISTOL.handling.lower / 2.;
+    guns.step(Controls::default(), half);
+    assert!((guns.lowered() - 0.5).abs() < 1e-5);
+    guns.step(Controls::default(), half);
+    assert_eq!((holding(&guns), guns.lowered()), (2, 1.));
+    guns.step(Controls::default(), STAND_IN_PISTOL.handling.raise);
+    assert_eq!(guns.lowered(), 0.);
+}

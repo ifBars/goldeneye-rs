@@ -372,3 +372,32 @@ fn the_trigger_stops_loading_shells_after_the_first() {
     assert_eq!((weapon.ammo().magazine, weapon.ammo().reserve), (2, 9));
     assert!(weapon.step(PULL, DT).fired);
 }
+
+#[test]
+fn a_shot_meets_the_nearest_board_in_front_of_the_level() {
+    let shot = Shot {
+        shooter: 0,
+        origin: [0., 1., 0.],
+        direction: [1., 0., 0.],
+        range: 50.,
+        damage: Falloff::flat(1.),
+    };
+    let board = |x: f32, z: f32| Board {
+        low: [x, 0., z - 0.3],
+        high: [x + 0.1, 2., z + 0.3],
+    };
+    let boards = [board(8., 0.), board(5., 0.), board(3., 1.), board(-4., 0.)];
+    assert_eq!(nearest_board(&shot, None, boards), Some((1, 5.)));
+    assert_eq!(nearest_board(&shot, Some(5.), boards), None);
+    assert_eq!(nearest_board(&shot, None, [board(60., 0.)]), None);
+    let over = Shot {
+        origin: [0., 2.5, 0.],
+        ..shot
+    };
+    assert_eq!(nearest_board(&over, None, boards), None);
+    let inside = Shot {
+        origin: [5.05, 1., 0.],
+        ..shot
+    };
+    assert_eq!(nearest_board(&inside, None, boards), Some((1, 0.)));
+}

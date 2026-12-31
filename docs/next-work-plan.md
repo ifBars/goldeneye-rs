@@ -22,9 +22,10 @@ Resume here, roughly in this order:
    session evidence for stalls, then supply the
    [inputs still missing](trigger-adapter.md#in-the-live-level) for the level
    change.
-3. Draw the first-person arms and weapon, characters and the HUD. Hint and
-   notice text draws when a trigger requests it. Arms, weapon and characters
-   wait on the skin [vertex binding](asset-formats.md#skin-mesh-parts-binding-data-unresolved).
+3. Draw the Tutorial's characters, then make the first-person arms fire, reload
+   and aim. Split screen already draws the other player from
+   [skinned meshes](asset-formats.md#skinned-meshes-observed-wii-v263). Hint and
+   notice text draws when a trigger requests it.
 4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground
    probes and falling (`8010dbe0`), the walking animation action (`80132e00`)
    and the third-person pose (`80132340`).
@@ -188,8 +189,9 @@ block play:
    Supply their live owners: the `8010c290` speed factors, action history at
    `player+0x710`, animator slot heads and the player tick.
 3. The trigger runtime, handlers and scripts are connected, including `Range27`,
-   the Actor12 tail and the checkpoint message. Pickup spawn and take
-   (`800c7d20`, `800c8270`) and the other host operations are still needed.
+   the Actor12 tail and the checkpoint message. Placed guns are
+   given (`800c8270`) but drawn as boxes (`800c7d20`). The other host operations
+   are still needed.
 4. Action identities (fire, aim, crouch, reload, use, switch, melee, pause), the
    yaw-rate helper and the Wii Remote pointer filter (`801c9a90`).
 5. Gameplay HUD: reticle, ammo and health from the HUD constructor (`8018b8d0`).

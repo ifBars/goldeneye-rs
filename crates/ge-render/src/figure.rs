@@ -8,6 +8,8 @@ use anyhow::{Context, Result};
 pub enum Shape {
     Player,
     Gun,
+    /// One metre each way, from the middle of its bottom. `size` scales it.
+    Board,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,6 +21,8 @@ pub struct Figure {
     pub yaw: f32,
     /// Height over the standing one, for a crouching player.
     pub height: f32,
+    /// Width and thickness over the shape's own.
+    pub size: [f32; 2],
     pub color: [f32; 3],
 }
 
@@ -52,6 +56,7 @@ const GUN_PARTS: [Part; 2] = [
     ([-0.04, 0.03, -0.18], [0.04, 0.13, 0.22], 1.0),
     ([-0.17, 0.03, -0.18], [-0.04, 0.10, -0.06], 0.7),
 ];
+const BOARD_PARTS: [Part; 1] = [([-0.5, 0.0, -0.5], [0.5, 1.0, 0.5], 1.0)];
 const FACES: usize = 6;
 const VERTICES_PER_BOX: usize = FACES * 6;
 const VERTICES_PER_FIGURE: usize = PARTS.len() * VERTICES_PER_BOX;
@@ -64,14 +69,15 @@ fn vertices(figure: &Figure) -> Vec<([f32; 3], [f32; 4])> {
     let parts: &[Part] = match figure.shape {
         Shape::Player => &PARTS,
         Shape::Gun => &GUN_PARTS,
+        Shape::Board => &BOARD_PARTS,
     };
     for &(low, high, brightness) in parts {
         let color = figure.color.map(|c| c * brightness);
         out.extend(cuboid(low, high, color).map(|(p, color)| {
             let position = [
-                figure.feet[0] + p[0] * cos + p[2] * sin,
+                figure.feet[0] + p[0] * figure.size[0] * cos + p[2] * figure.size[1] * sin,
                 figure.feet[1] + p[1] * figure.height,
-                figure.feet[2] - p[0] * sin + p[2] * cos,
+                figure.feet[2] - p[0] * figure.size[0] * sin + p[2] * figure.size[1] * cos,
             ];
             (position, color)
         }));
@@ -120,6 +126,8 @@ struct Slot {
 
 /// Guns drawn in one view besides the players.
 pub const MAX_GUNS: usize = 16;
+/// Target boards drawn in one view.
+pub const MAX_BOARDS: usize = 16;
 
 /// Draws one figure per other view, the guns on the ground and some blocks over scenes already encoded into
 /// the same targets.
@@ -130,7 +138,7 @@ pub struct Figures {
 }
 
 impl Figures {
-    const CAPACITY: usize = MAX_VIEWS + MAX_GUNS;
+    const CAPACITY: usize = MAX_VIEWS + MAX_GUNS + MAX_BOARDS;
     /// More blocks than this are not drawn.
     pub const BLOCKS: usize = 128;
 

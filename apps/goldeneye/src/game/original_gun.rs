@@ -95,25 +95,64 @@ impl StartingGuns {
                     .context("the default loadout is absent")?
             }
         };
-        let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
-        let arms = arms(assets);
-        let handling = |id: GunId, loading: Loading| {
-            arms.as_ref()
-                .map_err(|error| anyhow!("{error:#}"))
-                .and_then(|arms| arms.handling(id, loading))
-                .unwrap_or_else(|error| {
-                    eprintln!(
-                        "Gun {:#010x} reloads and switches at made-up speeds: {error:#}",
-                        id.inventory_key
-                    );
-                    HANDLING
-                })
-        };
+        let rack = Rack::load(assets)?;
         arsenal(
             loadout,
-            |row_key| weapon_metadata::find_combat_row(&guns, row_key, ROW_LIMIT),
-            handling,
+            |row_key| rack.row(row_key),
+            |id, loading| rack.handling(id, loading),
         )
+    }
+}
+
+/// Every gun's numbers.
+pub(crate) struct Rack {
+    guns: Edb,
+    arms: Result<Arms>,
+}
+
+impl Rack {
+    pub fn load(assets: &mut GameAssets) -> Result<Self> {
+        Ok(Self {
+            guns: resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?,
+            arms: arms(assets),
+        })
+    }
+
+    /// The inventory key and numbers of the gun with this row key (`4b......`)
+    /// or inventory key.
+    pub fn gun(&self, key: u32, attachments: u32) -> Result<(u32, WeaponSpec)> {
+        let row = if key >> 24 == 0x4b {
+            self.row(key)?
+        } else {
+            weapon_metadata::find_combat(&self.guns, key, ROW_LIMIT)?
+        };
+        let row = row.context("the guns sheet has no such row")?;
+        let id = GunId {
+            inventory_key: row.inventory_key,
+            attachments,
+        };
+        Ok((
+            row.inventory_key,
+            spec(&row, self.handling(id, Loading::of(&row)))?,
+        ))
+    }
+
+    fn row(&self, row_key: u32) -> Result<Option<CombatRow>> {
+        weapon_metadata::find_combat_row(&self.guns, row_key, ROW_LIMIT)
+    }
+
+    fn handling(&self, id: GunId, loading: Loading) -> Handling {
+        self.arms
+            .as_ref()
+            .map_err(|error| anyhow!("{error:#}"))
+            .and_then(|arms| arms.handling(id, loading))
+            .unwrap_or_else(|error| {
+                eprintln!(
+                    "Gun {:#010x} reloads and switches at made-up speeds: {error:#}",
+                    id.inventory_key
+                );
+                HANDLING
+            })
     }
 }
 

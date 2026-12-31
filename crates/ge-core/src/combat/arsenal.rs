@@ -203,6 +203,32 @@ impl Arsenal {
         !self.switching() && self.held().is_some_and(|gun| !gun.active().reloading())
     }
 
+    /// How far out of sight a switch has the gun in hand, from 0 to 1.
+    pub fn lowered(&self) -> f32 {
+        let Some(handling) = self.held().map(|gun| gun.spec().handling) else {
+            return 0.;
+        };
+        let share = |left: f32, whole: f32| {
+            if whole > 0. {
+                (left / whole).clamp(0., 1.)
+            } else {
+                0.
+            }
+        };
+        match self.switch {
+            Switch::Idle => 0.,
+            Switch::Away => 1.,
+            Switch::Lowering { left, .. } => 1. - share(left, handling.lower),
+            Switch::Raising { left } => share(left, handling.raise),
+        }
+    }
+
+    /// Seconds into a running reload, and its whole length. A gun that loads
+    /// one round at a time gives those of the part it is in.
+    pub fn reload(&self) -> Option<[f32; 2]> {
+        self.held()?.active().reload_seconds()
+    }
+
     pub fn switching(&self) -> bool {
         self.switch != Switch::Idle
     }
@@ -352,6 +378,28 @@ impl Arsenal {
         };
         self.switch = self.raise(0.);
         dropped
+    }
+
+    /// Takes away every gun whose inventory key is not one of `keys`. If that
+    /// includes the one in hand, the first gun left comes up.
+    pub fn keep_only(&mut self, keys: &[u32]) {
+        let kept = |gun: &Gun| keys.contains(&gun.id.inventory_key);
+        let held = self.held().filter(|gun| kept(gun)).map(Gun::id);
+        let count = self.guns.len();
+        self.guns.retain(kept);
+        if self.guns.len() == count {
+            return;
+        }
+        // A switch may be lowering towards a gun that is gone.
+        let lowering = matches!(self.switch, Switch::Lowering { .. });
+        self.held = held
+            .and_then(|id| self.guns.iter().position(|gun| gun.id == id))
+            .unwrap_or_default();
+        if self.guns.is_empty() {
+            self.switch = Switch::Idle;
+        } else if held.is_none() || lowering {
+            self.switch = self.raise(0.);
+        }
     }
 
     /// Empties the arsenal, perks included, for a death and returns the gun in hand, the only one

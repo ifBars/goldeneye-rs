@@ -145,19 +145,6 @@ impl StaticCollisionWorld {
         Ok(Self { maps, edges })
     }
 
-    fn select(
-        maps: &[crate::mission::world::TriggerMap<'_>],
-        at: [f32; 3],
-    ) -> Result<Option<usize>> {
-        ge_core::collision::world::select_loaded_world(maps.len(), at, |index| {
-            let bits = maps[index].data.descriptor.declared_bounds_bits;
-            Ok(ge_core::collision::world::StoredBounds {
-                minimum: bits[0].map(f32::from_bits),
-                maximum: bits[1].map(f32::from_bits),
-            })
-        })
-    }
-
     fn validate(&self, context: &crate::mission::MissionContext) -> Result<()> {
         let current = context.trigger_maps()?;
         ensure!(
@@ -185,15 +172,26 @@ impl StaticCollisionWorld {
         let origin: [f32; 3] = request.origin[..3]
             .try_into()
             .expect("three contact origin lanes");
-        let Some(index) = Self::select(&maps, origin)? else {
-            return Ok(crate::mesh_query::LivePhysicsContacts::empty());
+        let selected =
+            ge_core::collision::world::select_loaded_world(maps.len(), origin, |index| {
+                let bits = maps[index].data.descriptor.declared_bounds_bits;
+                Ok(ge_core::collision::world::StoredBounds {
+                    minimum: bits[0].map(f32::from_bits),
+                    maximum: bits[1].map(f32::from_bits),
+                })
+            })?;
+        let mut contacts = match selected.map(|index| &maps[index]) {
+            Some(map) => crate::world_query::live_static_contacts(
+                map.source,
+                map.data.descriptor.stored_hash,
+                request,
+            )?,
+            None => crate::mesh_query::LivePhysicsContacts::empty(),
         };
-        let map = &maps[index];
-        crate::world_query::live_static_contacts(
-            map.source,
-            map.data.descriptor.stored_hash,
-            request,
-        )
+        context
+            .props()
+            .add_contacts(context, request, &mut contacts)?;
+        Ok(contacts)
     }
 }
 
@@ -301,6 +299,10 @@ pub(super) struct LiveMovement {
     use_pressed: bool,
     presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
+    /// Where the other local player's feet are, while they are alive.
+    neighbour: Option<[f32; 3]>,
+    /// Whether this player is the one to step off a spot both stand on.
+    yields: bool,
     evidence: Evidence,
     pending: BTreeSet<&'static str>,
 }
@@ -332,12 +334,32 @@ impl LiveMovement {
                 ..Evidence::default()
             },
             pending: BTreeSet::new(),
+            neighbour: None,
+            yields: false,
             collision,
         })
     }
 
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
+    }
+
+    /// The other player to keep apart from in the next steps.
+    pub fn set_neighbour(&mut self, feet: Option<[f32; 3]>) {
+        self.neighbour = feet;
+    }
+
+    /// Makes this the player who steps off a spot both stand on.
+    pub fn yielding(mut self) -> Self {
+        self.yields = true;
+        self
+    }
+
+    /// Whether the latest step stood on a floor.
+    pub fn grounded(&self) -> bool {
+        self.body
+            .as_ref()
+            .is_some_and(|body| body.contact & CONTACT_GROUND != 0)
     }
 
     /// Where the player aims in the view this frame commits.
@@ -788,6 +810,18 @@ impl LiveMovement {
             },
             || Ok(shape.extent()),
         )?;
+        if let Some(other) = self.neighbour {
+            let feet = |at: Vec4| [at[0], at[1], at[2]];
+            let [x, _, z] = super::bodies::keep_apart(
+                feet(before4),
+                feet(pose.position),
+                other,
+                &shape,
+                dt,
+                self.yields,
+            );
+            (pose.position[0], pose.position[2]) = (x, z);
+        }
         let order = item
             .rotation_mode_93()
             .context("player item contact Euler order is unknown")?;

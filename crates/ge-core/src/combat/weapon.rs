@@ -335,6 +335,12 @@ impl Weapon {
         self.spec.mode = mode;
     }
 
+    /// Seconds into the running part of a reload, and its length.
+    pub fn reload_seconds(&self) -> Option<[f32; 2]> {
+        self.reload
+            .map(|reload| [reload.elapsed, self.part_times(reload.part).1])
+    }
+
     pub fn reloading(&self) -> bool {
         self.reload.is_some()
     }
@@ -394,16 +400,20 @@ impl Weapon {
         events
     }
 
-    /// The reload after one frame, or `None` once the gun can fire.
-    fn step_reload(&mut self, mut reload: Reload, stop: bool, dt: f32) -> Option<Reload> {
+    /// The seconds until the part's rounds are in, and until it ends.
+    fn part_times(&self, part: Part) -> (f32, f32) {
         let handling = self.spec.handling;
-        // The seconds until the part's rounds are in, and until it ends.
-        let (load, end) = match (reload.part, handling.shells) {
+        match (part, handling.shells) {
             (Part::ShellStart, Some(times)) => (f32::INFINITY, times.start),
             (Part::Shell { .. }, Some(times)) => (times.load, times.next),
             (Part::ShellFinish, Some(times)) => (f32::INFINITY, times.finish),
             _ => (handling.load, handling.reload),
-        };
+        }
+    }
+
+    /// The reload after one frame, or `None` once the gun can fire.
+    fn step_reload(&mut self, mut reload: Reload, stop: bool, dt: f32) -> Option<Reload> {
+        let (load, end) = self.part_times(reload.part);
         reload.elapsed += dt;
         let over = reload.elapsed + ROUNDING >= end;
         let shell = matches!(reload.part, Part::Shell { .. });

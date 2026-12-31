@@ -10,7 +10,7 @@ use ge_core::{
 const FILTER_SLOT: u32 = 1;
 
 /// Where a line from `origin` along the unit `direction` first meets the maps
-/// of `context`. Characters, moving objects and glass are not tested.
+/// of `context` or a solid object placed in them. Characters, moving objects and glass are not tested.
 pub(super) fn trace(
     context: &MissionContext,
     origin: [f32; 3],
@@ -25,10 +25,6 @@ pub(super) fn trace(
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
         origin,
         delta: direction.map(|value| value * length),
@@ -40,9 +36,17 @@ pub(super) fn trace(
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let contact =
-        crate::world_line::map_contact(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(contact.map(|(parameter, normal)| Contact {
+    let level = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_contact(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let nearest = [level, context.props().contact(context, &line)?]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(nearest.map(|(parameter, normal)| Contact {
         distance: parameter * length,
         normal,
     }))
