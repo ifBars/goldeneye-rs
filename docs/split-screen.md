@@ -24,8 +24,11 @@ defaults. The choices and defaults follow the original's menu for two players,
 from static reading, except that its map list starts on Archives. Golden Gun
 and the modifiers are not offered yet.
 
-A Characters row appears once the host offers a list, which it does not do until
-matches can draw them. `actor_definitions::playable` reads the original's 52
+A Players row opens a page where each player picks a loadout and a character. Each
+row shows only when it has something to choose. `original_gun::choices` reads the
+original's 15 split-screen loadouts and offers those whose guns
+`original_gun::plays_right` names; a run prints any of the 15 it cannot read.
+Characters are not offered until matches can draw them. `actor_definitions::playable` reads the original's 52
 characters from the disc. Two players cannot pick the same one.
 
 Conflict on Archives loads the original's own two-player version of that map.

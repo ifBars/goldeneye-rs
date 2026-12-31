@@ -1,5 +1,5 @@
 use super::*;
-use crate::versus::{Character, MatchSetup, Mode, VersusMap};
+use crate::versus::{Listed, MatchSetup, Mode, VersusMap};
 
 fn setup_page() -> State {
     let mut state = State::new(false);
@@ -71,7 +71,7 @@ fn rows_show_the_choices_and_the_mode_swaps_score_for_lives() {
 fn each_player_picks_from_the_characters_the_host_offers() {
     let mut state = setup_page();
     assert_eq!(state.items().len(), 7);
-    let character = |key, name: &str| Character {
+    let character = |key, name: &str| Listed {
         key,
         name: name.to_owned(),
     };
@@ -83,7 +83,7 @@ fn each_player_picks_from_the_characters_the_host_offers() {
     ];
     state.set_characters(list);
     assert_eq!(state.items().len(), 8);
-    open(&mut state, 7, Screen::SplitScreenCharacters);
+    open(&mut state, 7, Screen::SplitScreenPlayers);
     let shown = |state: &State| -> Vec<_> {
         let items = state.items().into_iter();
         items.filter_map(|item| item.choice).collect()
@@ -99,4 +99,27 @@ fn each_player_picks_from_the_characters_the_host_offers() {
     // A pick the list lost falls back to the default.
     state.set_characters(vec![character(first, "First")]);
     assert_eq!(state.match_setup().characters, [first, second]);
+}
+
+#[test]
+fn a_choice_of_loadouts_needs_two_and_players_can_share_one() {
+    let mut state = setup_page();
+    let default = MatchSetup::default().loadouts[0];
+    let loadout = |key, name: &str| Listed {
+        key,
+        name: name.to_owned(),
+    };
+    state.set_loadouts(vec![loadout(default, "First")]);
+    assert_eq!(state.items().len(), 7);
+    state.set_loadouts(vec![loadout(default, "First"), loadout(7, "Second")]);
+    open(&mut state, 7, Screen::SplitScreenPlayers);
+    let labels: Vec<_> = state.items().iter().map(|item| item.label).collect();
+    assert_eq!(labels, ["Player 1 Loadout", "Player 2 Loadout"]);
+    assert_eq!(state.input(Input::Right), Effect::Adjust);
+    assert_eq!(state.items()[0].choice.as_deref(), Some("Second"));
+    assert_eq!(state.input(Input::Down), Effect::Navigate);
+    assert_eq!(state.input(Input::Left), Effect::Adjust);
+    assert_eq!(state.match_setup().loadouts, [7, 7]);
+    state.set_loadouts(Vec::new());
+    assert_eq!(state.match_setup().loadouts, [default; 2]);
 }

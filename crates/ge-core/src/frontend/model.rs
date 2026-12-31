@@ -23,10 +23,12 @@ pub enum Action {
     StartMatch,
     /// Host row: one choice of the split-screen setup.
     MatchChoice(Choice),
-    /// Host row: opens the character page.
-    MatchCharacters,
+    /// Host row: opens the page of choices each player makes.
+    MatchPlayers,
     /// Host row: one player's character.
     PlayerCharacter(usize),
+    /// Host row: one player's guns.
+    PlayerLoadout(usize),
     Options,
     Extras,
     ControlSettings,
@@ -58,9 +60,11 @@ impl Action {
             Self::Multiplayer => "Multiplayer",
             Self::SplitScreen => "Split Screen",
             Self::StartMatch => "Start Match",
-            Self::MatchCharacters => "Characters",
-            Self::PlayerCharacter(0) => "Player 1",
-            Self::PlayerCharacter(_) => "Player 2",
+            Self::MatchPlayers => "Players",
+            Self::PlayerCharacter(0) => "Player 1 Character",
+            Self::PlayerCharacter(_) => "Player 2 Character",
+            Self::PlayerLoadout(0) => "Player 1 Loadout",
+            Self::PlayerLoadout(_) => "Player 2 Loadout",
             Self::MatchChoice(choice) => match choice {
                 Choice::Map => "Map",
                 Choice::Mode => "Game Mode",
@@ -101,7 +105,8 @@ impl Action {
             Self::Multiplayer => "Play with others online or split screen.",
             Self::SplitScreen => "Two players on this PC.",
             Self::StartMatch => "Play with these settings.",
-            Self::MatchCharacters => "Choose who each player is.",
+            Self::MatchPlayers => "Choose what each player starts with.",
+            Self::PlayerLoadout(_) => "Choose the guns this player starts with.",
             Self::PlayerCharacter(_) => {
                 "Choose a character. The two players cannot be the same one."
             }
@@ -212,7 +217,7 @@ pub enum Screen {
     NewGameDifficulty,
     Multiplayer,
     SplitScreenSetup,
-    SplitScreenCharacters,
+    SplitScreenPlayers,
     Options,
     ControlSettings,
     ScreenSettings,
@@ -233,7 +238,7 @@ impl Screen {
             Self::NewGameDifficulty => "Select Difficulty",
             Self::Multiplayer => "Multiplayer",
             Self::SplitScreenSetup => "Split Screen",
-            Self::SplitScreenCharacters => "Characters",
+            Self::SplitScreenPlayers => "Players",
             Self::Options => "Options",
             Self::ControlSettings => "Control Settings",
             Self::ScreenSettings => "Screen Settings",
