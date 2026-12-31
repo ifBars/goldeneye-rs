@@ -4,6 +4,7 @@ mod mission;
 mod notice_packages;
 mod parity;
 mod report;
+mod setup;
 mod startup;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -104,7 +105,9 @@ fn main() -> Result<()> {
         }
         Some("package") => package(),
         Some("notices") => notices(),
+        Some("doctor") => setup::run(args.collect()),
         None | Some("help") | Some("--help") => {
+            println!("cargo xtask doctor [--json]");
             println!(
                 "cargo xtask <check|coverage|smoke <disc>|resources <disc>|navigation <disc>|paths <disc>|render <disc>|viewer <disc>|menu <disc>|startup <disc>|mission <disc>|gaps <disc>|parity <cases.json> <reference.json> <candidate.json>|report|package|notices>"
             );

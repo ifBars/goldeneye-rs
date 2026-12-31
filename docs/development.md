@@ -6,6 +6,17 @@ Run `cargo xtask report` to create the offline dashboard at `progress/index.html
 The generated `progress/latest.json` contains the same state for tools. These
 files are local output and are not committed.
 
+Run `cargo xtask doctor` (or the VS Code Workspace doctor task) after setting
+`CARGO_BUILD_JOBS` to a positive integer up to 75% of available CPUs
+(round down, minimum one). The check reads this explicit environment limit,
+not Cargo config files or command-line overrides. Use `cargo xtask doctor --json`
+for a single stdout object with `passed` and `checks`. Required tool or job
+failures exit nonzero. Coverage and dashboard tools are optional. On Windows
+use a Developer shell so cl is visible. These probes check command availability
+and versions only. They install nothing and write no receipts. Cargo itself
+needs the pinned toolchain and dependencies to build xtask first. With a
+warm cache use `cargo --offline xtask doctor` for offline startup.
+
 | Work | Command | Evidence |
 | --- | --- | --- |
 | Normal change | `cargo xtask check` | Format, Clippy, authored tests, native release build |
