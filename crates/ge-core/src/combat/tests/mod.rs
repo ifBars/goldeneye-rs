@@ -18,13 +18,13 @@ const RELOAD: Controls = Controls {
 
 fn spec() -> WeaponSpec {
     WeaponSpec {
-        damage: 0.5,
+        damage: Falloff::flat(0.5),
         magazine: 2,
         reserve: 3,
         shot_interval: 0.1,
         reload_time: 0.5,
         range: 50.,
-        automatic: false,
+        mode: FireMode::Semi,
     }
 }
 
@@ -51,13 +51,33 @@ fn a_semi_automatic_weapon_fires_once_per_pull() {
 #[test]
 fn an_automatic_weapon_keeps_its_interval() {
     let mut weapon = Weapon::new(WeaponSpec {
-        automatic: true,
+        mode: FireMode::Automatic,
         magazine: 100,
         ..spec()
     })
     .unwrap();
     let shots = (0..60).filter(|_| weapon.step(HOLD, DT).fired).count();
     assert!((8..=10).contains(&shots), "{shots}");
+}
+
+#[test]
+fn a_burst_finishes_by_itself_and_stops_with_the_magazine() {
+    let fired = |magazine| {
+        let mut weapon = Weapon::new(WeaponSpec {
+            mode: FireMode::Burst(3),
+            magazine,
+            ..spec()
+        })
+        .unwrap();
+        assert!(weapon.step(PULL, DT).fired);
+        let rest = (0..60)
+            .map(|_| weapon.step(Controls::default(), DT))
+            .inspect(|events| assert!(!events.reload_started && !events.dry))
+            .filter(|events| events.fired)
+            .count();
+        1 + rest
+    };
+    assert_eq!((fired(10), fired(2)), (3, 2));
 }
 
 #[test]
@@ -122,6 +142,10 @@ fn unusable_numbers_are_rejected() {
             ..spec()
         },
         WeaponSpec {
+            mode: FireMode::Burst(0),
+            ..spec()
+        },
+        WeaponSpec {
             reload_time: -1.,
             ..spec()
         },
@@ -144,11 +168,11 @@ fn shot(origin: [f32; 3], direction: [f32; 3]) -> Shot {
         origin,
         direction: direction.map(|v| v / length),
         range: 50.,
-        damage: 0.25,
+        damage: Falloff::flat(0.25),
     }
 }
 
-const EYE: [f32; 3] = [0., 1.5, 0.];
+const EYE: [f32; 3] = [0., 1.2, 0.];
 
 #[test]
 fn a_shot_hits_the_other_player_and_never_the_shooter() {
@@ -212,4 +236,33 @@ fn the_nearest_player_in_range_is_hit() {
         ShotEnd::Player(Hit { target: 1, .. })
     ));
     assert_eq!(resolve_shot(&forward, None, &bodies[2..]), ShotEnd::Miss);
+}
+
+#[test]
+fn the_head_takes_more_and_the_legs_less() {
+    let bodies = [(1, body([0., 0., 10.]))];
+    let at = |height| {
+        let level = shot([0., height, 0.], [0., 0., 1.]);
+        let ShotEnd::Player(hit) = resolve_shot(&level, None, &bodies) else {
+            panic!("missed at {height}");
+        };
+        (hit.damage, hit.head)
+    };
+    assert_eq!(at(1.6), (0.25 * HEAD_DAMAGE, true));
+    assert_eq!(at(1.), (0.25, false));
+    assert_eq!(at(0.5), (0.25 * LIMB_DAMAGE, false));
+}
+
+#[test]
+fn damage_falls_off_between_its_two_distances() {
+    let falloff = Falloff {
+        near: 0.4,
+        near_distance: 10.,
+        far_distance: 30.,
+        far: 0.2,
+    };
+    for (distance, damage) in [(0., 0.4), (10., 0.4), (20., 0.3), (30., 0.2), (99., 0.2)] {
+        assert!((falloff.at(distance) - damage).abs() < 1e-6, "{distance}");
+    }
+    assert_eq!(Falloff::flat(0.3).at(5.), 0.3);
 }

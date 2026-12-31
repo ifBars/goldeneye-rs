@@ -1,0 +1,147 @@
+//! The firing numbers of one weapon row.
+//!
+//! The runtime concatenates the sheet's groups into one row, and every group
+//! after zero drops its leading key word: group one (single player) starts at
+//! runtime `+0x44`, group two (multiplayer) at `+0xc4` and group four at
+//! `+0x174`. The groups' sizes add up to exactly the runtime row; the loader's
+//! own copy has not been traced.
+use super::*;
+use anyhow::bail;
+
+const NORMAL_BYTES: usize = 0x84;
+
+/// Damage by distance. Full health is 100.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Damage {
+    pub near: f32,
+    pub near_distance: f32,
+    pub far_distance: f32,
+    pub far: f32,
+}
+
+/// Field names give runtime row offsets, single player before multiplayer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CombatRow {
+    pub inventory_key: u32,
+    /// `+0x0d`: rounds in a full magazine.
+    pub magazine: u8,
+    /// `+0x0e`: full magazines carried as reserve.
+    pub reserve_magazines: u8,
+    /// `+0x10`.
+    pub rounds_per_second: f32,
+    /// `+0x14`, in units per second.
+    pub projectile_speed: f32,
+    /// `+0x40`, in seconds.
+    pub projectile_life: f32,
+    /// `+0x28..=+0x34`: the firing modes the weapon offers, as raw words. It
+    /// starts in the first.
+    pub modes_raw: [u32; 4],
+    /// `+0x44..=+0x50`.
+    pub single_player: Damage,
+    /// `+0xc4..=+0xd0`.
+    pub multiplayer: Damage,
+    /// `+0x188` and `+0x18c`: the ammunition items' inventory keys.
+    pub reserve_key: u32,
+    pub magazine_key: u32,
+}
+
+/// A firing mode a weapon row can offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Semi,
+    Automatic,
+    Burst(u8),
+    Launcher,
+}
+
+impl CombatRow {
+    /// The mode the weapon starts in; `None` if it has none.
+    pub fn first_mode(&self) -> Result<Option<Mode>> {
+        Ok(Some(match self.modes_raw[0] {
+            u32::MAX => return Ok(None),
+            0x4b10_0001 => Mode::Semi,
+            0x4b10_0002 => Mode::Automatic,
+            0x4b10_0003 => Mode::Burst(3),
+            0x4b10_0004 => Mode::Burst(5),
+            0x4b10_0005 => Mode::Launcher,
+            raw => bail!("unknown weapon firing mode {raw:#010x}"),
+        }))
+    }
+}
+
+/// The first registered row for an inventory key.
+pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
+    let Some(inventory) = find_inventory(edb, key, maximum_rows)? else {
+        return Ok(None);
+    };
+    let sheet = edb
+        .spreadsheet(SHEET)?
+        .context("weapon combat sheet absent")?;
+    let budget = spreadsheet::Budget {
+        group_fields: 3,
+        rows: maximum_rows,
+        row_bytes: NORMAL_BYTES,
+    };
+    let index = inventory.source_index;
+    let primary = sheet
+        .group(0, 0x44, budget)?
+        .context("weapon combat primary group absent")?;
+    let words = primary.words::<17>(index)?;
+    let damage = |group: usize| -> Result<Damage> {
+        let rows = sheet
+            .group(group, NORMAL_BYTES, budget)?
+            .with_context(|| format!("weapon combat group {group} absent"))?;
+        ensure!(
+            rows.row_count == primary.row_count,
+            "weapon combat group row counts differ"
+        );
+        let row = rows.words::<33>(index)?;
+        ensure!(
+            row[0] == inventory.primary_key,
+            "weapon combat group {group} row belongs to another weapon"
+        );
+        let [near, near_distance, far_distance, far] =
+            [1, 2, 3, 4].map(|at| f32::from_bits(row[at]));
+        Ok(Damage {
+            near,
+            near_distance,
+            far_distance,
+            far,
+        })
+    };
+    let row = CombatRow {
+        inventory_key: inventory.inventory_key,
+        magazine: primary.row(index)?[0x0d],
+        reserve_magazines: primary.row(index)?[0x0e],
+        rounds_per_second: f32::from_bits(words[0x10 / 4]),
+        projectile_speed: f32::from_bits(words[0x14 / 4]),
+        projectile_life: f32::from_bits(words[0x40 / 4]),
+        modes_raw: std::array::from_fn(|at| words[0x28 / 4 + at]),
+        single_player: damage(1)?,
+        multiplayer: damage(2)?,
+        reserve_key: inventory.ammunition_raw[0],
+        magazine_key: inventory.ammunition_raw[1],
+    };
+    let sets = [row.single_player, row.multiplayer];
+    ensure!(
+        [
+            row.rounds_per_second,
+            row.projectile_speed,
+            row.projectile_life
+        ]
+        .into_iter()
+        .chain(sets.into_iter().flat_map(|set| [
+            set.near,
+            set.near_distance,
+            set.far_distance,
+            set.far
+        ]))
+        .all(|value| value.is_finite() && value >= 0.),
+        "weapon combat row holds unusable numbers"
+    );
+    Ok(Some(row))
+}
+
+#[cfg(test)]
+#[path = "tests/combat.rs"]
+mod tests;

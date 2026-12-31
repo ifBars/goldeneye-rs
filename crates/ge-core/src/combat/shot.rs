@@ -1,4 +1,5 @@
 //! One straight shot against the level and the players' bodies.
+use super::Falloff;
 use serde::Serialize;
 
 /// A living player as an upright capsule standing on `feet`.
@@ -24,15 +25,25 @@ pub struct Shot {
     /// Unit length.
     pub direction: [f32; 3],
     pub range: f32,
-    pub damage: f32,
+    pub damage: Falloff,
 }
+
+/// The original's damage multipliers for a hit on a player's head, torso and
+/// other parts.
+pub const HEAD_DAMAGE: f32 = 2.1;
+pub const LIMB_DAMAGE: f32 = 0.9;
+/// Authored share of the body's height, from the top, that is the head, and
+/// from the feet, that is the legs. The original tests separate hit regions.
+const HEAD_SHARE: f32 = 0.15;
+const LEG_SHARE: f32 = 0.45;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Hit {
     pub shooter: usize,
     pub target: usize,
-    /// Fraction of full health.
+    /// Fraction of full health, with distance and body part applied.
     pub damage: f32,
+    pub head: bool,
     pub point: [f32; 3],
     pub distance: f32,
 }
@@ -57,18 +68,35 @@ pub fn resolve_shot(shot: &Shot, world: Option<f32>, bodies: &[(usize, Body)]) -
         .iter()
         .filter(|(index, _)| *index != shot.shooter)
         .filter_map(|(index, body)| {
-            Some((*index, capsule_entry(shot.origin, shot.direction, body)?))
+            Some((
+                *index,
+                body,
+                capsule_entry(shot.origin, shot.direction, body)?,
+            ))
         })
-        .filter(|(_, distance)| *distance < limit)
-        .min_by(|a, b| a.1.total_cmp(&b.1));
+        .filter(|(.., distance)| *distance < limit)
+        .min_by(|a, b| a.2.total_cmp(&b.2));
     match (nearest, world) {
-        (Some((target, distance)), _) => ShotEnd::Player(Hit {
-            shooter: shot.shooter,
-            target,
-            damage: shot.damage,
-            point: at(distance),
-            distance,
-        }),
+        (Some((target, body, distance)), _) => {
+            let point = at(distance);
+            let height = (point[1] - body.feet[1]) / body.height;
+            let head = height >= 1. - HEAD_SHARE;
+            let part = if head {
+                HEAD_DAMAGE
+            } else if height < LEG_SHARE {
+                LIMB_DAMAGE
+            } else {
+                1.
+            };
+            ShotEnd::Player(Hit {
+                shooter: shot.shooter,
+                target,
+                damage: shot.damage.at(distance) * part,
+                head,
+                point,
+                distance,
+            })
+        }
         (None, Some(distance)) if distance <= shot.range => ShotEnd::World {
             point: at(distance),
             distance,

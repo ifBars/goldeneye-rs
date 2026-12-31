@@ -94,11 +94,18 @@ pub struct PlayOptions {
     /// Mouse speed for the centred and free styles.
     #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: f64,
-    /// Start missions with a stand-in pistol. Its numbers are made up, not the
-    /// original's. Left mouse or the right trigger fires; R or the left face
-    /// button reloads.
-    #[arg(long)]
-    pub stand_in_weapon: bool,
+    /// Start missions with a gun, the P99 unless another is named. Its numbers
+    /// come from the disc, except the reload time. Left mouse or the right
+    /// trigger fires; R or the left face button reloads.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "GUN",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "p99"
+    )]
+    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -397,6 +404,10 @@ pub fn run(options: PlayOptions) -> Result<()> {
             None
         }
     };
+    let weapon = options
+        .stand_in_weapon
+        .map(|gun| gun.load(&mut source))
+        .transpose()?;
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -407,11 +418,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     )?;
     playback.set_settings(*session.state.settings())?;
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
-    game.arm(
-        options
-            .stand_in_weapon
-            .then_some(ge_core::combat::STAND_IN_PISTOL),
-    );
+    game.arm(weapon);
     let result = super::frontend_window::run(
         &assets,
         &options.window,

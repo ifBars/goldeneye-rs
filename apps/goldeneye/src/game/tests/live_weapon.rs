@@ -119,3 +119,37 @@ fn impacts_are_counted_marked_and_fade() {
     weapon.step(0, REST, centred(), 1.).unwrap();
     assert_eq!(weapon.impacts().points().count(), 0);
 }
+
+#[test]
+fn every_layout_switches_guns_once_per_press() {
+    for (device, button) in [
+        (ControlDevice::Remote, Buttons::ONE_X),
+        (ControlDevice::Classic, Buttons::ONE_X),
+        (ControlDevice::GameCube, Buttons::TWO_Y),
+    ] {
+        let gun = |inventory_key, magazine| {
+            let id = GunId {
+                inventory_key,
+                attachments: 0,
+            };
+            let spec = WeaponSpec {
+                magazine,
+                ..STAND_IN_PISTOL
+            };
+            Gun::full(id, spec).unwrap()
+        };
+        let mut weapon = LiveWeapon::default();
+        weapon.equip(Arsenal::new(vec![gun(1, 5), gun(2, 9)]).unwrap());
+        let mut magazine = |buttons| {
+            weapon
+                .step(0, Some((device, buttons)), centred(), DT)
+                .unwrap();
+            weapon.ammo().unwrap().magazine
+        };
+        assert_eq!(magazine(Buttons::NONE), 5);
+        assert_eq!(magazine(button), 9, "{device:?}");
+        assert_eq!(magazine(button), 9, "held");
+        magazine(Buttons::NONE);
+        assert_eq!(magazine(button), 5);
+    }
+}
