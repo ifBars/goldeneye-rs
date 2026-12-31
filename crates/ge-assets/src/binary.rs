@@ -32,3 +32,7 @@ impl<'a> Bytes<'a> {
         Ok(target as usize)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/binary_bounds.rs"]
+mod tests;

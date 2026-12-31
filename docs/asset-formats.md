@@ -316,3 +316,20 @@ inferred original spawn/cutscene camera.
 - [Swyter's Filelist description](https://github.com/Swyter/sphinxtools/blob/master/sphinx_filelistbin.bt), earlier versions
 - [Eurochef metadata descriptions](https://github.com/eurotools/eurochef/tree/main/eurochef-edb/src), independently studied layout references
 - [Dolphin GX format reference](https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/TextureDecoder_Generic.cpp), hardware color/tile behavior; no source copied
+
+## Reader limits and regression inputs
+
+Run `cargo test --locked -p ge-assets --lib binary::tests` and then
+`cargo test --locked -p ge-assets --lib disc::tests`. The tables in
+`src/tests/{binary_bounds,disc}.rs` are authored in source. Replay requires
+no corpus, external tool or disc. Extend these deterministic cases before
+adding a separate fuzz runner. They exercise parser behavior only.
+
+The wrapper checks component names and nested directory ends after metadata
+loading. It rejects executable reads, limits each requested read to 64 MiB,
+checks the offset and clips to remaining file bytes. This is no aggregate or
+open-time memory guarantee. In nod 1.4.4, see `src/disc/gcn.rs` where
+`read_box_slice` receives the header-derived FST size and `src/disc/mod.rs`
+where Wii size units are scaled by four. That allocation happens upstream
+before our traversal. Neither these fixtures nor the read cap establishes a
+safe metadata budget for arbitrary images.
