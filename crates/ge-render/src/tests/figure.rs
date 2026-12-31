@@ -5,19 +5,21 @@ fn figure() -> Figure {
     Figure {
         feet: [0.; 3],
         yaw: 0.,
+        height: 1.,
         color: [1., 0.5, 0.],
     }
 }
 
+fn bounds(figure: &Figure, axis: usize) -> [f32; 2] {
+    vertices(figure)
+        .iter()
+        .fold([f32::MAX, f32::MIN], |[low, high], (p, _)| {
+            [low.min(p[axis]), high.max(p[axis])]
+        })
+}
+
 #[test]
 fn a_figure_stands_on_its_feet_and_points_its_gun_where_it_faces() {
-    let bounds = |figure: &Figure, axis: usize| {
-        vertices(figure)
-            .iter()
-            .fold([f32::MAX, f32::MIN], |[low, high], (p, _)| {
-                [low.min(p[axis]), high.max(p[axis])]
-            })
-    };
     let ahead = figure();
     assert_eq!(vertices(&ahead).len(), VERTICES_PER_FIGURE);
     assert_eq!(bounds(&ahead, 1), [0., 1.75]);
@@ -110,4 +112,14 @@ fn each_view_draws_its_own_figures_inside_its_own_half() {
         assert_eq!(drawn(64..128), 0);
         assert!(validation.pop().await.is_none());
     });
+}
+
+#[test]
+fn a_crouched_figure_is_shorter_and_keeps_its_width() {
+    let low = Figure {
+        height: 0.6,
+        ..figure()
+    };
+    assert!((bounds(&low, 1)[1] - 1.75 * 0.6).abs() < 1e-5);
+    assert_eq!(bounds(&low, 0), bounds(&figure(), 0));
 }

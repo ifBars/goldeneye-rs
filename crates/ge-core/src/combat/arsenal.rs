@@ -6,8 +6,6 @@ use serde::Serialize;
 /// Guns a player can carry, as in the original. Gadgets and grenades do not
 /// count and are not kept here.
 pub const MAX_GUNS: usize = 3;
-/// Authored: the original's switch lasts as long as the arm animation.
-const SWITCH_SECONDS: f32 = 0.5;
 
 /// Which gun this is: two copies are the same only with equal attachments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -63,12 +61,22 @@ pub enum Pickup {
     NoRoom(Gun),
 }
 
+/// The two halves of a switch, with the seconds left.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+enum Switch {
+    #[default]
+    Idle,
+    /// The gun in hand goes away, and `next` follows.
+    Lowering { left: f32, next: usize },
+    /// The gun in hand comes up.
+    Raising { left: f32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Arsenal {
     guns: Vec<Gun>,
     held: usize,
-    /// Seconds until the gun in hand is ready after a switch.
-    switching: f32,
+    switch: Switch,
 }
 
 impl Arsenal {
@@ -95,17 +103,66 @@ impl Arsenal {
         self.guns.get(self.held)
     }
 
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
+    }
+
+    /// How far out of sight a switch has the gun in hand, from 0 to 1.
+    pub fn lowered(&self) -> f32 {
+        let Some(handling) = self.held().map(|gun| gun.spec().handling) else {
+            return 0.;
+        };
+        let share = |left: f32, whole: f32| {
+            if whole > 0. {
+                (left / whole).clamp(0., 1.)
+            } else {
+                0.
+            }
+        };
+        match self.switch {
+            Switch::Idle => 0.,
+            Switch::Lowering { left, .. } => 1. - share(left, handling.lower),
+            Switch::Raising { left } => share(left, handling.raise),
+        }
+    }
+
+    /// Seconds into a running reload, and its whole length.
+    pub fn reload(&self) -> Option<[f32; 2]> {
+        let gun = self.held()?;
+        Some([gun.weapon.reload_seconds()?, gun.spec().handling.reload])
+    }
+
     pub fn switching(&self) -> bool {
-        self.switching > 0.
+        self.switch != Switch::Idle
     }
 
     /// Advances the gun in hand by one frame. Nothing fires or reloads during a
     /// switch.
     pub fn step(&mut self, controls: Controls, dt: f32) -> StepEvents {
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
-        if self.switching() {
-            self.switching = (self.switching - dt).max(0.);
-            return StepEvents::default();
+        match self.switch {
+            Switch::Idle => {}
+            Switch::Lowering { left, next } => {
+                let left = left - dt;
+                self.switch = if left > 0. {
+                    Switch::Lowering { left, next }
+                } else {
+                    self.held = next;
+                    // The part of the frame past the end counts toward the rest.
+                    self.raise(left)
+                };
+                return StepEvents::default();
+            }
+            Switch::Raising { left } => {
+                let left = left - dt;
+                self.switch = if left > 0. {
+                    Switch::Raising { left }
+                } else {
+                    Switch::Idle
+                };
+                return StepEvents::default();
+            }
         }
         self.guns
             .get_mut(self.held)
@@ -113,15 +170,35 @@ impl Arsenal {
             .unwrap_or_default()
     }
 
-    /// Takes the next gun in hand. Returns whether there was another one.
+    /// Puts the gun in hand away for the next one. While it is still going
+    /// away, another call only changes which gun comes up. Returns whether
+    /// there is another gun.
     pub fn switch_next(&mut self) -> bool {
-        if self.guns.len() < 2 {
+        let count = self.guns.len();
+        if count < 2 {
             return false;
         }
-        self.guns[self.held].weapon.stow();
-        self.held = (self.held + 1) % self.guns.len();
-        self.switching = SWITCH_SECONDS;
+        self.switch = if let Switch::Lowering { left, next } = self.switch {
+            Switch::Lowering {
+                left,
+                next: (next + 1) % count,
+            }
+        } else {
+            let weapon = &mut self.guns[self.held].weapon;
+            weapon.stow();
+            Switch::Lowering {
+                left: weapon.spec().handling.lower,
+                next: (self.held + 1) % count,
+            }
+        };
         true
+    }
+
+    /// The gun now in hand comes up, `late` seconds (negative) into it.
+    fn raise(&self, late: f32) -> Switch {
+        Switch::Raising {
+            left: late + self.held().map_or(0., |gun| gun.spec().handling.raise),
+        }
     }
 
     /// Offers a gun the player walked over. Ammunition for a carried gun and a
@@ -160,8 +237,7 @@ impl Arsenal {
     /// Takes `gun` in hand in place of the current one, which is returned with
     /// its ammunition to be dropped.
     pub fn swap(&mut self, gun: Gun) -> Option<Gun> {
-        self.switching = SWITCH_SECONDS;
-        match self.guns.get_mut(self.held) {
+        let dropped = match self.guns.get_mut(self.held) {
             Some(held) => {
                 let mut dropped = std::mem::replace(held, gun);
                 dropped.weapon.stow();
@@ -171,17 +247,17 @@ impl Arsenal {
                 self.guns.push(gun);
                 None
             }
-        }
+        };
+        self.switch = self.raise(0.);
+        dropped
     }
 
-    /// Everything the player carried, the gun in hand first, for a death.
-    pub fn drop_all(&mut self) -> Vec<Gun> {
-        let mut guns = std::mem::take(&mut self.guns);
-        guns.rotate_left(self.held);
-        *self = Self::default();
-        for gun in &mut guns {
-            gun.weapon.stow();
-        }
-        guns
+    /// Empties the arsenal for a death and returns the gun in hand, the only one
+    /// that is dropped.
+    pub fn die(&mut self) -> Option<Gun> {
+        let Self { mut guns, held, .. } = std::mem::take(self);
+        let mut dropped = (held < guns.len()).then(|| guns.swap_remove(held))?;
+        dropped.weapon.stow();
+        Some(dropped)
     }
 }

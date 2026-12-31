@@ -10,6 +10,8 @@ pub struct Figure {
     pub feet: [f32; 3],
     /// Radians; zero faces +Z and a quarter turn faces +X.
     pub yaw: f32,
+    /// Height over the standing one, for a crouching player.
+    pub height: f32,
     pub color: [f32; 3],
 }
 
@@ -51,7 +53,7 @@ fn vertices(figure: &Figure) -> Vec<([f32; 3], [f32; 4])> {
                     p[v] = [low, high][t][v];
                     let position = [
                         figure.feet[0] + p[0] * cos + p[2] * sin,
-                        figure.feet[1] + p[1],
+                        figure.feet[1] + p[1] * figure.height,
                         figure.feet[2] - p[0] * sin + p[2] * cos,
                     ];
                     out.push((position, [r, g, b, 1.]));

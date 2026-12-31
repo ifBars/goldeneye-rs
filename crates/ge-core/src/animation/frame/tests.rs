@@ -440,10 +440,6 @@ fn unsupported_layouts_frame_indices_and_out_of_range_translation_masks_are_expl
             ..layout()
         },
         Layout {
-            auxiliary_count: 1,
-            ..layout()
-        },
-        Layout {
             translation_mask: [2, 0, 0, 0],
             ..layout()
         },
@@ -453,4 +449,17 @@ fn unsupported_layouts_frame_indices_and_out_of_range_translation_masks_are_expl
     assert!(decode(&bytes, layout(), 4, [1, 0, 0, 0], budget()).is_err());
     let frame = decode(&bytes, layout(), 0, [1, u32::MAX, 0, 0], budget()).unwrap();
     assert_eq!(frame.valid_mask, [1, 0, 0, 0]);
+}
+
+#[test]
+fn auxiliary_channels_do_not_change_the_bone_records() {
+    let bytes = payload(rotation_streams(constant(0.5)));
+    let auxiliary = Layout {
+        auxiliary_count: 16,
+        ..layout()
+    };
+    assert_eq!(
+        decode(&bytes, auxiliary, 0, [1, 0, 0, 0], budget()).unwrap(),
+        decode(&bytes, layout(), 0, [1, 0, 0, 0], budget()).unwrap()
+    );
 }

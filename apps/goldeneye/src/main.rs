@@ -3,6 +3,7 @@ mod actor_goal_request;
 mod actor_target_request;
 mod bounds_audit;
 mod candidates;
+mod character;
 mod collision_audit;
 mod frame_audit;
 mod frontend;
@@ -37,6 +38,7 @@ mod placement_audit;
 mod portal_audit;
 mod profiles;
 mod request;
+mod skin_view;
 mod spatial_audit;
 mod startup_resources;
 mod static_collect;
@@ -324,7 +326,7 @@ enum Command {
         #[arg(long, num_args = 3, allow_hyphen_values = true)]
         target: Option<Vec<f32>>,
     },
-    /// Report a skin's mesh parts and the outline of its undecoded vertex-binding data.
+    /// Report a skin's mesh parts and the bones their vertices follow, as counts.
     SkinParts {
         disc: PathBuf,
         /// Resource virtual name or hash, for example a character EDB.
@@ -335,6 +337,14 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Decode the vertex-to-bone binding of every skin in the main index.
+    ScanSkins {
+        disc: PathBuf,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Render a skin to a local PNG, in its bind pose or one animation frame.
+    RenderSkin(skin_view::RenderArgs),
     /// Decode 0x607 navigation mesh data; original traversal behavior remains unverified.
     EntityGraph {
         disc: PathBuf,
@@ -911,43 +921,12 @@ fn main() -> Result<()> {
             output,
         } => {
             let edb = GameAssets::open(&disc, "Filelist.bin")?.load_edb(&resource)?;
-            let selected = edb
-                .skin(
-                    skin,
-                    ge_assets::skin::Budget {
-                        skins: 4096,
-                        bones: 4096,
-                    },
-                )?
-                .context("skin reference is absent")?;
-            let parts = edb.skin_parts(&selected, Default::default())?;
-            let meshes = parts
-                .iter()
-                .map(|part| match edb.entity_geometry_at(part.entity_index) {
-                    Ok(geometry) => serde_json::json!({
-                        "positions": geometry.vertices.iter()
-                            .map(|v| u32::from(v.position_index) + 1).max(),
-                        "corners": geometry.vertices.len(),
-                        "bounds": geometry.bounds,
-                    }),
-                    Err(error) => serde_json::json!({"error": format!("{error:#}")}),
-                })
-                .collect::<Vec<_>>();
-            let result = serde_json::json!({
-                "resource_hash": edb.header.hash,
-                "skin_hash": selected.descriptor().hash,
-                "bones": selected.bone_count(),
-                "parts": parts,
-                "meshes": meshes,
-                "scope": "Part records, mesh sizes and the outline of the vertex-binding data. Block spans run to the next known address and byte ranges are statistics; no vertex-to-bone binding is decoded.",
-            });
-            let json = serde_json::to_vec_pretty(&result)?;
-            if let Some(path) = output {
-                write_new(&path, &json)?;
-            } else {
-                println!("{}", String::from_utf8(json)?);
-            }
+            write_report(output, &skin_view::report(&edb, skin)?)?;
         }
+        Command::ScanSkins { disc, output } => {
+            write_report(output, &skin_view::audit(&disc)?)?;
+        }
+        Command::RenderSkin(args) => write_report(None, &skin_view::render(args)?)?,
         Command::EntityGraph {
             disc,
             resource,
@@ -1468,6 +1447,15 @@ impl MapNavigationAudit {
             }
         }
         self.shared_meshes += meshes.len();
+    }
+}
+
+/// Write a JSON report to a new file, or to standard output.
+fn write_report(output: Option<PathBuf>, result: &serde_json::Value) -> Result<()> {
+    let json = serde_json::to_vec_pretty(result)?;
+    match output {
+        Some(path) => write_new(&path, &json),
+        None => Ok(io::stdout().lock().write_all(&json)?),
     }
 }
 

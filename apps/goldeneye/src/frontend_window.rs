@@ -1,6 +1,7 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
+use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
 use crate::game::{
-    split::{self, PlayerView},
+    split::{self, PlayerPose, PlayerView},
     status::Place,
 };
 use crate::gameplay_input::{
@@ -22,7 +23,7 @@ use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
-    GpuScene, ViewTarget,
+    Clear, GpuScene, ViewTarget,
     figure::{Figure, Figures},
 };
 use serde::Serialize;
@@ -260,7 +261,11 @@ struct Native {
 
 struct GameplayGpu {
     scenes: Vec<GpuScene>,
+    /// Drawn for a player without a character model.
     figures: Figures,
+    characters: Option<DrawnPlayers>,
+    arms: Option<DrawnArms>,
+    last_encode: Instant,
 }
 
 struct GameplayPresentation<'a> {
@@ -289,15 +294,35 @@ impl GameplayGpu {
         views: &[PlayerView],
     ) -> Result<()> {
         let rects = split::views(size, views.len());
-        let mut clear = true;
+        // A stall must not skip through a clip.
+        let seconds = self.last_encode.elapsed().as_secs_f32().min(0.1);
+        self.last_encode = Instant::now();
+        if let Some(characters) = &mut self.characters {
+            for (player, view) in views.iter().enumerate() {
+                let stance = if view.falling {
+                    Stance::Falling
+                } else if view.crouch > 0.5 {
+                    Stance::Crouched
+                } else {
+                    Stance::Standing
+                };
+                let pose = view.pose.map(|pose| {
+                    let PlayerPose { position, yaw } = pose;
+                    (Placement { position, yaw }, stance)
+                });
+                characters.update(queue, player, pose, seconds)?;
+            }
+        }
+        let mut clear = Clear::ColorAndDepth;
         for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
             // The second player can appear a frame after the first.
             let Some(camera) = view.camera else {
                 continue;
             };
             let target = ViewTarget { index, rect };
-            self.encode_view(queue, encoder, [color, depth], target, camera, clear, views)?;
-            clear = false;
+            let parts = [color, depth];
+            self.encode_view(queue, encoder, parts, target, camera, clear, views, seconds)?;
+            clear = Clear::Nothing;
         }
         Ok(())
     }
@@ -314,30 +339,47 @@ impl GameplayGpu {
         [color, depth]: [&wgpu::TextureView; 2],
         target: ViewTarget,
         camera: crate::game::presentation::CameraSnapshot,
-        clear: bool,
+        mut clear: Clear,
         views: &[PlayerView],
+        seconds: f32,
     ) -> Result<()> {
         let ViewTarget { index, rect } = target;
         let matrix = camera.view_projection(rect[2] as f32 / rect[3] as f32)?;
-        for (part, scene) in self.scenes.iter().enumerate() {
+        for scene in &self.scenes {
             scene.update_view(queue, index, matrix)?;
-            scene.encode_view(encoder, color, depth, clear && part == 0, target);
+            scene.encode_view(encoder, color, depth, clear, target);
+            clear = Clear::Nothing;
         }
-        let others = views
-            .iter()
-            .enumerate()
-            .filter(|&(other, _)| other != index)
-            .filter_map(|(other, view)| {
-                let pose = view.pose?;
-                Some(Figure {
+        let mut others = Vec::new();
+        for (other, view) in views.iter().enumerate().filter(|&(i, _)| i != index) {
+            if let Some(characters) = &self.characters {
+                characters.encode(queue, encoder, [color, depth], other, matrix, target)?;
+            } else if let Some(pose) = view.pose {
+                others.push(Figure {
                     feet: pose.position,
                     yaw: pose.yaw,
+                    height: ge_core::combat::Body::player(pose.position, view.crouch).height
+                        / ge_core::combat::STAND_IN_BODY.height,
                     color: PLAYER_COLORS[other],
-                })
-            })
-            .collect::<Vec<_>>();
+                });
+            }
+        }
         self.figures.update(queue, index, matrix, &others)?;
         self.figures.encode(encoder, color, depth, target);
+        // A living player with a weapon sees their own hands.
+        let view = &views[index];
+        let armed = view.status.ammo.is_some() && view.pose.is_some();
+        if let Some(arms) = self.arms.as_mut().filter(|_| armed) {
+            let through = (&camera.view, matrix);
+            arms.encode(
+                queue,
+                encoder,
+                [color, depth],
+                through,
+                target,
+                (view.grip, seconds),
+            )?;
+        }
         Ok(())
     }
 }
@@ -461,9 +503,36 @@ impl Native {
         }
         ensure!(!scenes.is_empty(), "gameplay render payload is empty");
         let count = scenes.len();
+        let characters = world
+            .character
+            .map(|model| {
+                DrawnPlayers::upload(
+                    &self.device,
+                    &self.queue,
+                    model,
+                    self.config.format,
+                    split::MAX_PLAYERS,
+                )
+            })
+            .transpose()?;
+        let arms = world
+            .arms
+            .map(|arms| {
+                DrawnArms::upload(
+                    &self.device,
+                    &self.queue,
+                    arms,
+                    self.config.format,
+                    split::MAX_PLAYERS,
+                )
+            })
+            .transpose()?;
         self.gameplay = Some(GameplayGpu {
             scenes,
             figures: Figures::new(&self.device, self.config.format),
+            characters,
+            arms,
+            last_encode: Instant::now(),
         });
         self.gameplay_scene_uploads += u32::try_from(count)?;
         Ok(count)
@@ -669,8 +738,10 @@ impl Native {
                     [color, depth],
                     target,
                     camera,
-                    true,
+                    Clear::ColorAndDepth,
                     views,
+                    // The window's own frame has already moved the arms on.
+                    0.,
                 )?;
                 let whole = PlayerView {
                     camera: Some(camera),
@@ -969,7 +1040,13 @@ impl App<'_> {
             return Ok(());
         }
         let now = Instant::now();
+        let ran = self.game.frames_ran();
         self.game.poll()?;
+        if !self.game.is_active() {
+            self.keyboard_mouse.forget_unread();
+        } else if self.game.frames_ran() > ran {
+            self.keyboard_mouse.sample_read();
+        }
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
@@ -1000,7 +1077,9 @@ impl App<'_> {
                 player.aim.aspect = width as f32 / height as f32;
             }
         }
-        self.game.request_frame(now, players, self.movement_probe)?;
+        if self.game.request_frame(now, players, self.movement_probe)? {
+            self.keyboard_mouse.sample_sent();
+        }
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted
@@ -1156,8 +1235,9 @@ impl App<'_> {
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
                     } else if self.game.is_active() {
-                        // A held cursor is not pointing at anything.
-                        if !self.mouse_captured
+                        // A click fires once the player sees through their eyes,
+                        // so the Back label works only while loading.
+                        if self.game.camera_snapshot().is_none()
                             && self.last_cursor.is_some_and(|position| {
                                 crate::game::view::hit_back([position.x, position.y], size)
                             })

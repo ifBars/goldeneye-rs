@@ -50,6 +50,27 @@ pub struct AimInput {
     pub drag: bool,
     /// Width over height of the view this player sees.
     pub aspect: f32,
+    /// How the mission has the player's gun raised. The window leaves it alone.
+    pub sights: Raised,
+}
+
+/// A player aiming down the sights.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Raised {
+    /// Walks at the aiming speed.
+    pub aiming: bool,
+    /// Size of the view over its size at the hip. Turning slows with it, so a
+    /// target crosses the screen at the same speed.
+    pub zoom: f32,
+}
+
+impl Default for Raised {
+    fn default() -> Self {
+        Self {
+            aiming: false,
+            zoom: 1.,
+        }
+    }
 }
 
 impl Default for AimInput {
@@ -60,6 +81,7 @@ impl Default for AimInput {
             motion: [0.; 2],
             drag: false,
             aspect: 4. / 3.,
+            sights: Raised::default(),
         }
     }
 }

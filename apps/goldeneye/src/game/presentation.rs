@@ -20,6 +20,10 @@ pub(crate) struct ScenePayload {
 
 pub(crate) struct World {
     pub scenes: Vec<ScenePayload>,
+    /// What other players see of a player; `None` leaves box figures.
+    pub character: Option<Box<crate::character::Model>>,
+    /// The arms and weapon a player sees in their own view.
+    pub arms: Option<Box<crate::character::Arms>>,
     developer_startpoint_pose: Option<ge_core::mission::spawn::Pose>,
 }
 
@@ -45,6 +49,8 @@ impl World {
         );
         Ok(Self {
             scenes,
+            character: None,
+            arms: None,
             developer_startpoint_pose: context.source_spawn_plan().pose(),
         })
     }
@@ -194,6 +200,22 @@ impl CameraSnapshot {
         };
         snapshot.view_projection(1.0)?;
         Ok(snapshot)
+    }
+
+    /// The view from `drop` lower, for a crouching player.
+    pub(crate) fn lowered(mut self, drop: f32) -> Self {
+        self.view.eye[1] -= drop;
+        self.view.target[1] -= drop;
+        self
+    }
+
+    /// The view narrowed to `zoom` of its size, a ratio of tangents.
+    pub(crate) fn zoomed(mut self, zoom: f32) -> Self {
+        if zoom != 1. {
+            let half = (self.view.fov_degrees.to_radians() * 0.5).tan() * zoom;
+            self.view.fov_degrees = (half.atan() * 2.).to_degrees();
+        }
+        self
     }
 
     /// The same view for half of a split screen.

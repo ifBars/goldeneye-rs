@@ -1,0 +1,91 @@
+use super::*;
+
+fn batch(entity_flags: u32, flags: u16, transparency: u16) -> Batch {
+    Batch {
+        model: ge_assets::transform::IDENTITY,
+        placement_index: None,
+        entity_address: 0,
+        entity_flags,
+        sort_priority: 0,
+        index_format_raw: 0x203,
+        binding_index: 0,
+        raw_binding_index: 0,
+        flags,
+        transparency,
+        declared_triangles: 0,
+        unknown_words: [0; 5],
+        first_index: 0,
+        index_count: 0,
+    }
+}
+
+#[test]
+fn hidden_meshes_and_batches_are_not_drawn() {
+    assert_eq!(surface(&batch(0x100, 0xe90, 0)), None);
+    assert_eq!(surface(&batch(0x500, 0x80, 0)), None);
+    assert!(surface(&batch(0x100, 0x80, 0)).is_some());
+}
+
+#[test]
+fn opaque_surfaces_cut_out_low_alpha_and_write_depth() {
+    let plain = Surface {
+        blend: Blend::Alpha,
+        alpha_above: 185,
+        cull_back: true,
+        depth_test: true,
+        depth_write: true,
+    };
+    assert_eq!(surface(&batch(0x100, 0x80, 0)), Some(plain));
+    let soft = Surface {
+        alpha_above: 1,
+        ..plain
+    };
+    assert_eq!(surface(&batch(0x100, 0x88, 0)), Some(soft));
+    let two_sided = Surface {
+        cull_back: false,
+        ..plain
+    };
+    assert_eq!(surface(&batch(0x100, 0x40, 0)), Some(two_sided));
+    assert!(!surface(&batch(0x900, 0x80, 0)).unwrap().depth_write);
+    assert!(!surface(&batch(0x1100, 0x80, 0)).unwrap().depth_test);
+}
+
+#[test]
+fn transparency_selects_the_blend_and_low_byte_does_not() {
+    for (raw, blend) in [
+        (0x0001, Blend::Alpha),
+        (0x0100, Blend::Add),
+        (0x0200, Blend::Subtract),
+        (0x0301, Blend::Multiply),
+    ] {
+        assert_eq!(surface(&batch(0, 0x80, raw)).unwrap().blend, blend);
+    }
+}
+
+#[test]
+fn translucent_meshes_leave_depth_unless_forced() {
+    assert!(!surface(&batch(0x4000_0000, 0x88, 0)).unwrap().depth_write);
+    assert!(surface(&batch(0x4000_0008, 0x88, 0)).unwrap().depth_write);
+    assert!(surface(&batch(0x2000_0000, 0x80, 0)).unwrap().depth_write);
+    assert!(is_sorted(&batch(0x4000_0000, 0, 0)) && is_sorted(&batch(0x2000_0000, 0, 0)));
+    assert!(!is_sorted(&batch(0x4100, 0, 0)));
+}
+
+#[test]
+fn sorted_meshes_draw_far_to_near_between_priorities() {
+    let mesh = |draw: usize, z: f32, priority| SortedMesh {
+        draws: vec![draw, draw + 1],
+        center: [0., 0., z],
+        priority,
+    };
+    let meshes = [
+        mesh(0, 2., 0),
+        mesh(2, 9., 0),
+        mesh(4, 1., -40),
+        mesh(6, 50., 100),
+        mesh(8, 50., 1),
+    ];
+    let mut matrix = ge_assets::transform::IDENTITY;
+    (matrix[11], matrix[15]) = (1., 0.);
+    assert_eq!(draw_order(&meshes, &matrix), [4, 5, 2, 3, 0, 1, 8, 9, 6, 7]);
+}
