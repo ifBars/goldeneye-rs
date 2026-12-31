@@ -18,7 +18,7 @@ const RELOAD: Controls = Controls {
 
 fn spec() -> WeaponSpec {
     WeaponSpec {
-        damage: 0.5,
+        damage: Falloff::flat(0.5),
         magazine: 2,
         reserve: 3,
         shot_interval: 0.1,
@@ -144,11 +144,11 @@ fn shot(origin: [f32; 3], direction: [f32; 3]) -> Shot {
         origin,
         direction: direction.map(|v| v / length),
         range: 50.,
-        damage: 0.25,
+        damage: Falloff::flat(0.25),
     }
 }
 
-const EYE: [f32; 3] = [0., 1.5, 0.];
+const EYE: [f32; 3] = [0., 1.2, 0.];
 
 #[test]
 fn a_shot_hits_the_other_player_and_never_the_shooter() {
@@ -212,4 +212,33 @@ fn the_nearest_player_in_range_is_hit() {
         ShotEnd::Player(Hit { target: 1, .. })
     ));
     assert_eq!(resolve_shot(&forward, None, &bodies[2..]), ShotEnd::Miss);
+}
+
+#[test]
+fn the_head_takes_more_and_the_legs_less() {
+    let bodies = [(1, body([0., 0., 10.]))];
+    let at = |height| {
+        let level = shot([0., height, 0.], [0., 0., 1.]);
+        let ShotEnd::Player(hit) = resolve_shot(&level, None, &bodies) else {
+            panic!("missed at {height}");
+        };
+        (hit.damage, hit.head)
+    };
+    assert_eq!(at(1.6), (0.25 * HEAD_DAMAGE, true));
+    assert_eq!(at(1.), (0.25, false));
+    assert_eq!(at(0.5), (0.25 * LIMB_DAMAGE, false));
+}
+
+#[test]
+fn damage_falls_off_between_its_two_distances() {
+    let falloff = Falloff {
+        near: 0.4,
+        near_distance: 10.,
+        far_distance: 30.,
+        far: 0.2,
+    };
+    for (distance, damage) in [(0., 0.4), (10., 0.4), (20., 0.3), (30., 0.2), (99., 0.2)] {
+        assert!((falloff.at(distance) - damage).abs() < 1e-6, "{distance}");
+    }
+    assert_eq!(Falloff::flat(0.3).at(5.), 0.3);
 }

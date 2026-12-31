@@ -70,6 +70,7 @@ pub(super) struct LiveWeapon {
     /// is down then was pressed for something else.
     previous: Option<Buttons>,
     impacts: Impacts,
+    events: StepEvents,
     evidence: Evidence,
 }
 
@@ -87,6 +88,12 @@ impl LiveWeapon {
 
     pub fn ammo(&self) -> Option<Ammo> {
         self.weapon.as_ref().map(Weapon::ammo)
+    }
+
+    /// What the latest step did, for sounds and animation.
+    #[expect(dead_code, reason = "The mission sound queue will read it.")]
+    pub fn events(&self) -> StepEvents {
+        self.events
     }
 
     pub fn evidence(&self) -> Evidence {
@@ -107,6 +114,7 @@ impl LiveWeapon {
         dt: f32,
     ) -> Result<Option<Shot>> {
         self.impacts.age(dt);
+        self.events = StepEvents::default();
         let controls = controls(held, self.previous);
         self.previous = held.map(|(_, buttons)| buttons);
         let Some(weapon) = &mut self.weapon else {
@@ -123,11 +131,12 @@ impl LiveWeapon {
                 ..controls
             }
         };
+        self.events = weapon.step(controls, dt);
         let StepEvents {
             fired,
             reload_started,
             ..
-        } = weapon.step(controls, dt);
+        } = self.events;
         self.evidence.reloads += u64::from(reload_started);
         self.evidence.ammo = Some(weapon.ammo());
         let (Some((view, aim)), true) = (aimed, fired) else {

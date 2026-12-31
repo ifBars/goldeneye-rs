@@ -3,9 +3,11 @@
 `ge_core::combat` lets players shoot each other before the original weapon code
 is reconstructed. It is a [native extension](native-extensions.md), not evidence
 of parity. The original fire (`8014ce10`) and reload (`8014dae0`) routines have
-not been bound, so the damage, magazine, timing, range and body size are all
-authored. Only the fire and reload buttons follow the original's default presets
-(see [player command](player-command.md)).
+not been bound, so the pistol's numbers, the reload timing and the body size are
+authored. The fire and reload buttons follow the original's default presets (see
+[player command](player-command.md)). The shape of the damage falloff and the
+head (2.1), torso (1.0) and limb (0.9) multipliers follow its fire routine, but
+the heights that divide the body are authored.
 
 ## Rules
 

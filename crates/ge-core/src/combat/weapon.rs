@@ -2,11 +2,42 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-/// Authored weapon numbers. Times are in seconds, distances in world units.
+/// Damage by distance, as fractions of full health: flat up to the near
+/// distance, linear to the far one and flat beyond.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Falloff {
+    pub near: f32,
+    pub near_distance: f32,
+    pub far_distance: f32,
+    pub far: f32,
+}
+
+impl Falloff {
+    pub const fn flat(damage: f32) -> Self {
+        Self {
+            near: damage,
+            near_distance: 0.,
+            far_distance: 0.,
+            far: damage,
+        }
+    }
+
+    pub fn at(&self, distance: f32) -> f32 {
+        if distance <= self.near_distance {
+            self.near
+        } else if distance >= self.far_distance {
+            self.far
+        } else {
+            let along = (distance - self.near_distance) / (self.far_distance - self.near_distance);
+            self.near + (self.far - self.near) * along
+        }
+    }
+}
+
+/// Weapon numbers. Times are in seconds, distances in world units.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct WeaponSpec {
-    /// Fraction of full health one hit removes.
-    pub damage: f32,
+    pub damage: Falloff,
     pub magazine: u32,
     /// Rounds carried besides the full magazine.
     pub reserve: u32,
@@ -20,7 +51,7 @@ pub struct WeaponSpec {
 
 /// A made-up pistol, not the original's numbers.
 pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
-    damage: 0.25,
+    damage: Falloff::flat(0.25),
     magazine: 7,
     reserve: 70,
     shot_interval: 0.2,
@@ -66,7 +97,10 @@ impl Weapon {
     pub fn new(spec: WeaponSpec) -> Result<Self> {
         ensure!(
             [
-                spec.damage,
+                spec.damage.near,
+                spec.damage.near_distance,
+                spec.damage.far_distance,
+                spec.damage.far,
                 spec.shot_interval,
                 spec.reload_time,
                 spec.range
