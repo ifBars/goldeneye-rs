@@ -160,6 +160,8 @@ hardware.
 
 ## Development
 
+Start with the [contributor index](docs/contributors.md) for ownership, tests and evidence.
+
 The workspace contains the native app plus asset inspection, rendering and
 validation tools.
 
