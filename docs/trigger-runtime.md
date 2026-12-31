@@ -1,8 +1,8 @@
 # Trigger runtime core
 
 `ge-core/src/mission/triggers/runtime` reconstructs how constructed triggers
-behave after map registration. It holds pure rules only and is not registered
-as live gameplay. The static evidence is private and local; this page records
+behave after map registration. It holds pure rules only; the app runs them
+[in the live level](trigger-adapter.md#in-the-live-level). The static evidence is private and local; this page records
 the contract. The [trigger adapter](trigger-adapter.md) joins it to the other
 kinds and to trigger scripts.
 

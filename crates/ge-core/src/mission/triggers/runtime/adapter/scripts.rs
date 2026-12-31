@@ -7,7 +7,7 @@ use crate::mission::trigger_scripts::{
     CreateGate, ScriptDiagnostic, ScriptEffect, ScriptHost, ScriptQuery, Vm,
 };
 use crate::mission::triggers::TriggerId;
-use crate::mission::triggers::runtime::{Cx, Event, Halt, Link, Message, Pending};
+use crate::mission::triggers::runtime::{Cx, Event, Halt, HaltPolicy, Link, Message, Pending};
 
 struct ScriptBridge<'b, 'a> {
     cx: &'b mut Cx<'a>,
@@ -62,6 +62,9 @@ impl Cx<'_> {
             &mut dyn ScriptHost,
         ) -> Result<(), crate::mission::trigger_scripts::Pending>,
     ) -> Result<(), Halt> {
+        if self.graph.node(id).script_halted {
+            return Ok(());
+        }
         let Some(mut vm) = self.graph.node_mut(id).script.take() else {
             return Ok(());
         };
@@ -75,17 +78,23 @@ impl Cx<'_> {
         let halt = bridge.halt;
         // A destroyed or replaced instance is not put back.
         let node = self.graph.node_mut(id);
-        if node.animator == instance && node.script.is_none() {
+        let kept = node.animator == instance && node.script.is_none();
+        if kept {
             node.script = Some(vm);
         }
-        match (halt, result) {
+        // The interrupted instruction cannot be resumed in the middle.
+        if kept && self.halt_policy == HaltPolicy::Continue && (halt.is_some() || result.is_err()) {
+            self.graph.node_mut(id).script_halted = true;
+        }
+        let ran = match (halt, result) {
             (Some(halt), _) => Err(halt),
             (None, Err(pending)) => Err(Halt {
                 trigger: id,
                 reason: Pending::Script(pending.missing),
             }),
             (None, Ok(())) => Ok(()),
-        }
+        };
+        self.confine_step(ran)
     }
 }
 

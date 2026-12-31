@@ -247,3 +247,12 @@ fn draws_cover_the_range_and_differ_between_players() {
     }
     assert_ne!(draws(0, 1), draws(1, 1));
 }
+
+#[test]
+fn the_press_that_ends_a_pause_does_not_fire() {
+    let mut weapon = armed();
+    weapon.forget_presses();
+    assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
+    weapon.step(0, REST, centred(), DT).unwrap();
+    assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_some());
+}

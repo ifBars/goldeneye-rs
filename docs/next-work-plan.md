@@ -17,18 +17,22 @@ same path, covered only by synthetic tests. See
 Resume here, roughly in this order:
 
 1. Play New Game by hand and record what feels or looks wrong.
-2. Bind the trigger runtime, handlers and scripts to the live world, then
-   objectives and hints, through to the Tutorial's level change.
+2. Run the Tutorial's triggers, objectives and hints against the real level.
+   They are bound to the live world, but no objective starts there yet. Read the
+   session evidence for stalls, then supply the
+   [inputs still missing](trigger-adapter.md#in-the-live-level) for the level
+   change.
 3. Draw the Tutorial's characters, then make the first-person arms fire, reload
    and aim. Split screen already draws the other player from
    [skinned meshes](asset-formats.md#skinned-meshes-observed-wii-v263). Hint and
-   notice text draws once something requests it.
+   notice text draws when a trigger requests it.
 4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground
    probes and falling (`8010dbe0`), the walking animation action (`80132e00`)
    and the third-person pose (`80132340`).
 
 The table lists `ge-core` rule modules. Movement, camera, input, frame pacing and
-contacts now run in part of the live path, and so does the text HUD; triggers and objectives do not.
+contacts now run in part of the live path, and so do the text HUD, triggers and
+objectives.
 The track sections below predate that wiring:
 
 | System | Module | Doc |
