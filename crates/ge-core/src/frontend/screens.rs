@@ -3,8 +3,7 @@
 use super::{Action, Screen};
 use crate::versus::{Choice, Mode};
 
-/// `mode` is the split-screen mode, which decides one row of its page.
-pub(super) fn actions(screen: Screen, mode: Mode) -> &'static [Action] {
+pub(super) fn actions(screen: Screen) -> &'static [Action] {
     match screen {
         Screen::MainMenu => &[
             Action::NewGame,
@@ -24,26 +23,9 @@ pub(super) fn actions(screen: Screen, mode: Mode) -> &'static [Action] {
         ],
         // Host pages, not source menus.
         Screen::Multiplayer => &[Action::SplitScreen],
-        Screen::SplitScreenSetup => match mode {
-            Mode::Conflict => &[
-                Action::StartMatch,
-                Action::MatchChoice(Choice::Map),
-                Action::MatchChoice(Choice::Mode),
-                Action::MatchChoice(Choice::ScoreLimit),
-                Action::MatchChoice(Choice::TimeLimit),
-                Action::MatchChoice(Choice::Split),
-                Action::MatchChoice(Choice::Radar),
-            ],
-            Mode::YouOnlyLiveTwice => &[
-                Action::StartMatch,
-                Action::MatchChoice(Choice::Map),
-                Action::MatchChoice(Choice::Mode),
-                Action::MatchChoice(Choice::Lives),
-                Action::MatchChoice(Choice::TimeLimit),
-                Action::MatchChoice(Choice::Split),
-                Action::MatchChoice(Choice::Radar),
-            ],
-        },
+        // Its rows depend on the choices; see `split_screen_setup`.
+        Screen::SplitScreenSetup => &[],
+        Screen::SplitScreenCharacters => &[Action::PlayerCharacter(0), Action::PlayerCharacter(1)],
         Screen::Options => &[
             Action::ControlSettings,
             Action::ScreenSettings,
@@ -66,11 +48,32 @@ pub(super) fn actions(screen: Screen, mode: Mode) -> &'static [Action] {
     }
 }
 
+/// The characters row needs a list to choose from.
+pub(super) fn split_screen_setup(mode: Mode, characters: bool) -> Vec<Action> {
+    let limit = match mode {
+        Mode::Conflict => Choice::ScoreLimit,
+        Mode::YouOnlyLiveTwice => Choice::Lives,
+    };
+    let choices = [
+        Choice::Map,
+        Choice::Mode,
+        limit,
+        Choice::TimeLimit,
+        Choice::Split,
+        Choice::Radar,
+    ];
+    std::iter::once(Action::StartMatch)
+        .chain(choices.map(Action::MatchChoice))
+        .chain(characters.then_some(Action::MatchCharacters))
+        .collect()
+}
+
 pub(super) const fn destination(action: Action) -> Screen {
     match action {
         Action::NewGame => Screen::NewGameDifficulty,
         Action::Multiplayer => Screen::Multiplayer,
         Action::SplitScreen => Screen::SplitScreenSetup,
+        Action::MatchCharacters => Screen::SplitScreenCharacters,
         Action::Options => Screen::Options,
         Action::ControlSettings => Screen::ControlSettings,
         Action::ScreenSettings => Screen::ScreenSettings,

@@ -59,6 +59,13 @@ impl SplitLayout {
     }
 }
 
+/// A character on offer, as the host read it from the disc.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Character {
+    pub key: u32,
+    pub name: String,
+}
+
 /// One adjustable row of the setup page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -90,6 +97,10 @@ fn score_limits() -> Vec<u8> {
     (2..=20).chain((25..=100).step_by(5)).collect()
 }
 
+/// Two agents who share one model file. The original starts every player on its
+/// first group instead.
+const DEFAULT_CHARACTERS: [u32; 2] = [0x4d00_01fe, 0x4d00_01fd];
+
 /// Missing fields load as their defaults, so that a file saved by an older
 /// build still opens. Call [`Self::repaired`] on anything read from outside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +113,8 @@ pub struct MatchSetup {
     pub time_limit_minutes: Option<u8>,
     pub split: SplitLayout,
     pub radar: Radar,
+    /// Each player's character, by its key in the disc's table.
+    pub characters: [u32; 2],
 }
 
 impl Default for MatchSetup {
@@ -114,6 +127,7 @@ impl Default for MatchSetup {
             time_limit_minutes: Some(10),
             split: SplitLayout::TopBottom,
             radar: Radar::Always,
+            characters: DEFAULT_CHARACTERS,
         }
     }
 }
@@ -152,6 +166,31 @@ impl MatchSetup {
                 .map(|minutes| f32::from(minutes) * 60.),
             radar: self.radar,
             ..Rules::DEFAULT
+        }
+    }
+
+    /// Moves a player's character one place in the list, which goes round. As in
+    /// the original, two players cannot be the same character.
+    pub fn adjust_character(&mut self, player: usize, list: &[Character], forward: bool) -> bool {
+        let others: Vec<_> = (0..self.characters.len())
+            .filter(|&other| other != player)
+            .map(|other| self.characters[other])
+            .collect();
+        let keys = list.iter().map(|character| character.key);
+        let free: Vec<_> = keys.filter(|key| !others.contains(key)).collect();
+        match self.characters.get_mut(player) {
+            Some(key) if !free.is_empty() => step(&free, key, forward, true),
+            _ => false,
+        }
+    }
+
+    /// Goes back to the default characters unless both picks are in the list
+    /// and differ.
+    pub fn keep_characters_from(&mut self, list: &[Character]) {
+        let listed = |key: &u32| list.iter().any(|character| character.key == *key);
+        let [first, second] = &self.characters;
+        if first == second || !listed(first) || !listed(second) {
+            self.characters = DEFAULT_CHARACTERS;
         }
     }
 

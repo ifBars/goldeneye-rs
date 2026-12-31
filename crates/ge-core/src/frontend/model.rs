@@ -23,6 +23,10 @@ pub enum Action {
     StartMatch,
     /// Host row: one choice of the split-screen setup.
     MatchChoice(Choice),
+    /// Host row: opens the character page.
+    MatchCharacters,
+    /// Host row: one player's character.
+    PlayerCharacter(usize),
     Options,
     Extras,
     ControlSettings,
@@ -54,6 +58,9 @@ impl Action {
             Self::Multiplayer => "Multiplayer",
             Self::SplitScreen => "Split Screen",
             Self::StartMatch => "Start Match",
+            Self::MatchCharacters => "Characters",
+            Self::PlayerCharacter(0) => "Player 1",
+            Self::PlayerCharacter(_) => "Player 2",
             Self::MatchChoice(choice) => match choice {
                 Choice::Map => "Map",
                 Choice::Mode => "Game Mode",
@@ -94,6 +101,10 @@ impl Action {
             Self::Multiplayer => "Play with others online or split screen.",
             Self::SplitScreen => "Two players on this PC.",
             Self::StartMatch => "Play with these settings.",
+            Self::MatchCharacters => "Choose who each player is.",
+            Self::PlayerCharacter(_) => {
+                "Choose a character. The two players cannot be the same one."
+            }
             Self::MatchChoice(choice) => match choice {
                 Choice::Map => "Choose where to play.",
                 Choice::Mode => {
@@ -124,13 +135,6 @@ impl Action {
             Self::DialogVolume => "Adjust the volume of in-game speech.",
             Self::Credits => "View the credit roll.",
             Self::CheatCodes => "Enter cheat codes.",
-        }
-    }
-
-    pub const fn match_choice(self) -> Option<Choice> {
-        match self {
-            Self::MatchChoice(choice) => Some(choice),
-            _ => None,
         }
     }
 
@@ -208,6 +212,7 @@ pub enum Screen {
     NewGameDifficulty,
     Multiplayer,
     SplitScreenSetup,
+    SplitScreenCharacters,
     Options,
     ControlSettings,
     ScreenSettings,
@@ -228,6 +233,7 @@ impl Screen {
             Self::NewGameDifficulty => "Select Difficulty",
             Self::Multiplayer => "Multiplayer",
             Self::SplitScreenSetup => "Split Screen",
+            Self::SplitScreenCharacters => "Characters",
             Self::Options => "Options",
             Self::ControlSettings => "Control Settings",
             Self::ScreenSettings => "Screen Settings",

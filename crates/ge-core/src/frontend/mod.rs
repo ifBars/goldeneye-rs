@@ -5,10 +5,11 @@ mod model;
 mod screens;
 pub mod settings;
 
-use crate::versus::MatchSetup;
+use crate::versus::{Character, MatchSetup};
 pub use model::{Action, Command, Effect, Input, Item, Screen};
 use serde::Serialize;
 pub use settings::{Setting, Settings};
+use std::borrow::Cow;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct State {
@@ -17,6 +18,8 @@ pub struct State {
     has_save: bool,
     settings: Settings,
     match_setup: MatchSetup,
+    #[serde(skip)]
+    characters: Vec<Character>,
     // Navigation records selections at every depth, including unavailable pages.
     parents: Vec<(Screen, usize)>,
     /// Ephemeral host work is neither persisted menu state nor audio metadata.
@@ -41,6 +44,7 @@ impl State {
             has_save,
             settings,
             match_setup: MatchSetup::default(),
+            characters: Vec::new(),
             parents: Vec::new(),
             command: None,
             command_submitted: false,
@@ -68,8 +72,31 @@ impl State {
         self.match_setup = setup;
     }
 
-    fn actions(&self) -> &'static [Action] {
-        screens::actions(self.screen, self.match_setup.mode)
+    /// The characters on offer. Without any, the setup page has no row for
+    /// them.
+    pub fn set_characters(&mut self, characters: Vec<Character>) {
+        self.match_setup.keep_characters_from(&characters);
+        self.characters = characters;
+    }
+
+    fn actions(&self) -> Cow<'static, [Action]> {
+        if self.screen == Screen::SplitScreenSetup {
+            let characters = !self.characters.is_empty();
+            return screens::split_screen_setup(self.match_setup.mode, characters).into();
+        }
+        screens::actions(self.screen).into()
+    }
+
+    fn choice(&self, action: Action) -> Option<String> {
+        match action {
+            Action::MatchChoice(choice) => Some(self.match_setup.value(choice)),
+            Action::PlayerCharacter(player) => {
+                let key = *self.match_setup.characters.get(player)?;
+                let listed = self.characters.iter().find(|one| one.key == key);
+                Some(listed.map_or_else(String::new, |one| one.name.clone()))
+            }
+            _ => None,
+        }
     }
 
     pub fn title(&self) -> &'static str {
@@ -88,7 +115,7 @@ impl State {
         self.command.take()
     }
 
-    /// Pages contain at most seven rows; values are current settings, not cached
+    /// Pages contain at most eight rows; values are current settings, not cached
     /// copies that can diverge from audio/display application in the host.
     pub fn items(&self) -> Vec<Item> {
         self.actions()
@@ -100,9 +127,7 @@ impl State {
                 enabled: !self.command_submitted
                     && (action != Action::ContinueGame || self.has_save),
                 value: action.setting().map(|setting| self.settings.value(setting)),
-                choice: action
-                    .match_choice()
-                    .map(|choice| self.match_setup.value(choice)),
+                choice: self.choice(action),
             })
             .collect()
     }
@@ -185,8 +210,8 @@ impl State {
                 }
             }
             Input::Left | Input::Right => {
-                if let Some(choice) = action.match_choice() {
-                    return self.adjust_match(choice, input == Input::Right, false);
+                if let Some(effect) = self.adjust_match(action, input == Input::Right, false) {
+                    return effect;
                 }
                 let Some(setting) = action.setting() else {
                     return Effect::None;
@@ -213,8 +238,8 @@ impl State {
                     self.command_submitted = true;
                     return Effect::Accept;
                 }
-                if let Some(choice) = action.match_choice() {
-                    return self.adjust_match(choice, true, true);
+                if let Some(effect) = self.adjust_match(action, true, true) {
+                    return effect;
                 }
                 if action == Action::StartMatch {
                     // Two players have no difficulty choice yet; the level
@@ -237,12 +262,21 @@ impl State {
         }
     }
 
-    fn adjust_match(&mut self, choice: crate::versus::Choice, forward: bool, wrap: bool) -> Effect {
-        if self.match_setup.adjust(choice, forward, wrap) {
+    /// `None` when the row is not a match choice.
+    fn adjust_match(&mut self, action: Action, forward: bool, wrap: bool) -> Option<Effect> {
+        let changed = match action {
+            Action::MatchChoice(choice) => self.match_setup.adjust(choice, forward, wrap),
+            Action::PlayerCharacter(player) => {
+                self.match_setup
+                    .adjust_character(player, &self.characters, forward)
+            }
+            _ => return None,
+        };
+        Some(if changed {
             Effect::Adjust
         } else {
             Effect::None
-        }
+        })
     }
 }
 

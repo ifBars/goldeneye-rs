@@ -1,5 +1,5 @@
 use super::*;
-use crate::versus::{MatchSetup, Mode, VersusMap};
+use crate::versus::{Character, MatchSetup, Mode, VersusMap};
 
 fn setup_page() -> State {
     let mut state = State::new(false);
@@ -65,4 +65,38 @@ fn rows_show_the_choices_and_the_mode_swaps_score_for_lives() {
     assert_eq!(rows(&state), expected);
     assert_eq!(state.input(Input::Reset), Effect::Adjust);
     assert_eq!(state.match_setup(), &MatchSetup::default());
+}
+
+#[test]
+fn each_player_picks_from_the_characters_the_host_offers() {
+    let mut state = setup_page();
+    assert_eq!(state.items().len(), 7);
+    let character = |key, name: &str| Character {
+        key,
+        name: name.to_owned(),
+    };
+    let [first, second] = MatchSetup::default().characters;
+    let list = vec![
+        character(5, "Five"),
+        character(second, "Second"),
+        character(first, "First"),
+    ];
+    state.set_characters(list);
+    assert_eq!(state.items().len(), 8);
+    open(&mut state, 7, Screen::SplitScreenCharacters);
+    let shown = |state: &State| -> Vec<_> {
+        let items = state.items().into_iter();
+        items.filter_map(|item| item.choice).collect()
+    };
+    assert_eq!(shown(&state), ["First", "Second"]);
+    assert_eq!(state.input(Input::Right), Effect::Adjust);
+    assert_eq!(state.input(Input::Down), Effect::Navigate);
+    assert_eq!(state.input(Input::Left), Effect::Adjust);
+    // The second player passes over the first one's pick.
+    assert_eq!(shown(&state), ["Five", "First"]);
+    assert_eq!(state.input(Input::Back), Effect::Back);
+    assert_eq!(state.selected_index(), 7);
+    // A pick the list lost falls back to the default.
+    state.set_characters(vec![character(first, "First")]);
+    assert_eq!(state.match_setup().characters, [first, second]);
 }

@@ -366,7 +366,7 @@ fn canvas(position: [f64; 2], size: [u32; 2]) -> Option<[f64; 2]> {
 
 /// The row under the pointer, counted from the top of the page.
 fn row_at([x, y]: [f64; 2]) -> Option<usize> {
-    let inside = (213. ..583.).contains(&x) && (110. ..302.).contains(&y);
+    let inside = (213. ..583.).contains(&x) && (110. ..328.).contains(&y);
     (inside && (y - 110.) % 27.5 < 25.).then(|| ((y - 110.) / 27.5) as usize)
 }
 
@@ -379,7 +379,7 @@ fn page_hit(position: [f64; 2], size: [u32; 2], page: &Menu) -> Option<Hit> {
             (470. ..586.).contains(&point[0]).then_some(Hit::Confirm)
         };
     }
-    let row = row_at(point)? + page.first();
+    let row = row_at(point).filter(|&row| row < VISIBLE_ROWS)? + page.first();
     (row < page.rows().len()).then_some(Hit::Row(row))
 }
 
