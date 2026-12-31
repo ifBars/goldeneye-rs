@@ -1,9 +1,10 @@
 //! Source row order from SJBE52 r0 menu definitions. Visual coordinates,
 //! controller bindings and save-conditioned availability remain separate work.
 use super::{Action, Screen};
-use crate::versus::VersusMap;
+use crate::versus::{Choice, Mode};
 
-pub(super) fn actions(screen: Screen) -> &'static [Action] {
+/// `mode` is the split-screen mode, which decides one row of its page.
+pub(super) fn actions(screen: Screen, mode: Mode) -> &'static [Action] {
     match screen {
         Screen::MainMenu => &[
             Action::NewGame,
@@ -23,12 +24,24 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
         ],
         // Host pages, not source menus.
         Screen::Multiplayer => &[Action::SplitScreen],
-        Screen::SplitScreenMap => &[
-            Action::VersusMap(VersusMap::Facility),
-            Action::VersusMap(VersusMap::Railyard),
-            Action::VersusMap(VersusMap::StatuePark),
-            Action::VersusMap(VersusMap::Archives),
-        ],
+        Screen::SplitScreenSetup => match mode {
+            Mode::Conflict => &[
+                Action::StartMatch,
+                Action::MatchChoice(Choice::Map),
+                Action::MatchChoice(Choice::Mode),
+                Action::MatchChoice(Choice::ScoreLimit),
+                Action::MatchChoice(Choice::TimeLimit),
+                Action::MatchChoice(Choice::Split),
+            ],
+            Mode::YouOnlyLiveTwice => &[
+                Action::StartMatch,
+                Action::MatchChoice(Choice::Map),
+                Action::MatchChoice(Choice::Mode),
+                Action::MatchChoice(Choice::Lives),
+                Action::MatchChoice(Choice::TimeLimit),
+                Action::MatchChoice(Choice::Split),
+            ],
+        },
         Screen::Options => &[
             Action::ControlSettings,
             Action::ScreenSettings,
@@ -55,7 +68,7 @@ pub(super) const fn destination(action: Action) -> Screen {
     match action {
         Action::NewGame => Screen::NewGameDifficulty,
         Action::Multiplayer => Screen::Multiplayer,
-        Action::SplitScreen => Screen::SplitScreenMap,
+        Action::SplitScreen => Screen::SplitScreenSetup,
         Action::Options => Screen::Options,
         Action::ControlSettings => Screen::ControlSettings,
         Action::ScreenSettings => Screen::ScreenSettings,

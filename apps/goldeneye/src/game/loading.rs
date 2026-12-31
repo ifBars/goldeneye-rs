@@ -94,6 +94,7 @@ struct LoadedMission {
     /// The match on its own map. While present, that map replaces the
     /// Tutorial's for movement, zones and drawing.
     versus: Option<super::versus::Versus>,
+    layout: ge_core::versus::SplitLayout,
     frame_input: Option<frame::Request>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
     duel: super::duel::Duel,
@@ -308,7 +309,7 @@ impl Retained for LoadedMission {
         let camera = self.world.camera_snapshot();
         let first = PlayerView {
             camera: if self.second.is_some() {
-                camera.map(presentation::CameraSnapshot::for_split)
+                camera.map(|camera| camera.for_split(self.layout))
             } else {
                 camera
             },
@@ -428,11 +429,14 @@ pub(super) struct Worker {
     pub handle: JoinHandle<()>,
 }
 
-/// Who plays, and the multiplayer level two players use.
+/// Who plays, and what two players use: a multiplayer level, its rules and how
+/// they share the window.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LocalMatch {
     pub players: usize,
     pub level: u32,
+    pub rules: ge_core::versus::Rules,
+    pub layout: ge_core::versus::SplitLayout,
 }
 
 pub(super) fn spawn(
@@ -491,7 +495,8 @@ pub(super) fn spawn(
         // Both parts of a match map must load, or the players share the
         // Tutorial without match rules.
         let versus = (local.players > 1).then(|| {
-            let versus = super::versus::Versus::load(&mut assets, local.level, identity)?;
+            let versus =
+                super::versus::Versus::load(&mut assets, local.level, local.rules, identity)?;
             let scenes = presentation::World::prepare(&versus.map)?;
             Ok::<_, anyhow::Error>((versus, scenes))
         });
@@ -509,7 +514,7 @@ pub(super) fn spawn(
         let stage = stage(&context, versus.as_ref());
         let movement = super::live_movement::LiveMovement::build(stage)?;
         let second = (local.players > 1)
-            .then(|| super::second::Second::build(stage))
+            .then(|| super::second::Second::build(stage, local.layout))
             .transpose()?;
         let hud = LiveHud::load(&mut assets)
             .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
@@ -522,6 +527,7 @@ pub(super) fn spawn(
             movement,
             second,
             versus,
+            layout: local.layout,
             frame_input: None,
             weapons: Default::default(),
             duel: Default::default(),

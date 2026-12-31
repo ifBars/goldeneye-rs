@@ -214,3 +214,76 @@ fn invalid_setup_and_input_are_refused() {
     assert!(game.step(-1., &AWAY).is_err());
     assert!(game.step(0.1, &AWAY[..1]).is_err());
 }
+
+fn lives() -> Rules {
+    Rules {
+        lives: Some(2),
+        ..rules()
+    }
+}
+
+#[test]
+fn the_last_player_with_a_life_left_wins() {
+    let mut game = started(lives());
+    game.apply_hits(&[shot(0, 1, 1.)]).unwrap();
+    let status = game.status(1).unwrap();
+    assert_eq!((status.lives, status.opponent_lives), (Some(1), Some(2)));
+    assert_eq!(status.respawn_seconds, Some(4.5));
+    assert_eq!(game.step(5., &AWAY).unwrap().len(), 1);
+    let events = game.apply_hits(&[shot(0, 1, 1.)]).unwrap();
+    assert_eq!(events[1], Event::Ended { winner: Some(0) });
+    assert_eq!(game.status(1).unwrap().result, Some(MatchResult::Lost));
+    game.restart();
+    assert_eq!(game.step(0., &AWAY).unwrap().len(), 2);
+    assert_eq!(game.status(1).unwrap().lives, Some(2));
+}
+
+#[test]
+fn points_do_not_end_a_match_with_lives_and_a_player_out_stays_out() {
+    let mut game = Match::new(
+        Rules {
+            players: 3,
+            lives: Some(1),
+            target_score: 1,
+            ..rules()
+        },
+        poses(),
+        7,
+    )
+    .unwrap();
+    let away = [at(0.), at(30.), at(50.)];
+    game.step(0., &away).unwrap();
+    assert_eq!(game.apply_hits(&[shot(0, 1, 1.)]).unwrap().len(), 1);
+    assert!(!game.is_over());
+    assert_eq!(game.status(1).unwrap().respawn_seconds, None);
+    assert!(game.step(10., &away).unwrap().is_empty());
+    assert!(!game.alive(1));
+}
+
+#[test]
+fn time_gives_a_match_with_lives_to_the_player_with_more_left() {
+    let mut game = started(lives());
+    // A fall costs the first player a life.
+    game.apply_hits(&[Damage {
+        attacker: None,
+        victim: 0,
+        amount: 1.,
+    }])
+    .unwrap();
+    assert_eq!(
+        game.step(600., &AWAY).unwrap(),
+        [Event::Ended { winner: Some(1) }]
+    );
+}
+
+#[test]
+fn lives_need_a_life_and_an_opponent() {
+    for (players, count) in [(2, 0), (1, 2)] {
+        let rules = Rules {
+            players,
+            lives: Some(count),
+            ..rules()
+        };
+        assert!(Match::new(rules, poses(), 1).is_err());
+    }
+}

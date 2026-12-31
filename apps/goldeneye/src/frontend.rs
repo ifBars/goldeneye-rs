@@ -401,8 +401,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let interactive = !options.window.hidden && options.window.frames.is_none();
+    let saved_setup = crate::menu::match_setup::SavedSetup::open(crate::menu::match_setup::path(
+        options.settings_file.as_deref(),
+        interactive,
+    ));
     let session = crate::menu::session::Session::open(
         options.settings_file,
+        saved_setup,
         options.menu_inputs,
         crate::profiles::Profiles::open(options.profiles, interactive),
     )?;

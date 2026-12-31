@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
+use ge_core::versus::SplitLayout;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     GpuScene, ViewTarget,
@@ -252,6 +253,7 @@ struct GameplayPresentation<'a> {
     views: Vec<PlayerView>,
     /// The first player's hint text.
     hud: &'a [Layer],
+    layout: SplitLayout,
 }
 
 /// Stand-in colors for the first and second player's figures.
@@ -266,9 +268,10 @@ impl GameplayGpu {
         encoder: &mut wgpu::CommandEncoder,
         [color, depth]: [&wgpu::TextureView; 2],
         size: [u32; 2],
-        views: &[PlayerView],
+        gameplay: &GameplayPresentation<'_>,
     ) -> Result<()> {
-        let rects = split::views(size, views.len());
+        let views = &gameplay.views;
+        let rects = split::views(size, views.len(), gameplay.layout);
         let mut clear = true;
         for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
             // The second player can appear a frame after the first.
@@ -489,7 +492,7 @@ impl Native {
                     crate::game::view::developer_render_probe_layers(assets)
                 }
                 crate::game::presentation::CameraSource::Live => {
-                    let rects = split::views(size, gameplay.views.len());
+                    let rects = split::views(size, gameplay.views.len(), gameplay.layout);
                     for (view, &rect) in gameplay.views.iter().zip(&rects) {
                         let layers = status_layers(assets, view, [rect[2], rect[3]])?;
                         view_layers.push((rect, Fit::Fill, layers));
@@ -511,13 +514,7 @@ impl Native {
             self.gameplay
                 .as_mut()
                 .expect("checked gameplay payload")
-                .encode(
-                    &self.queue,
-                    &mut encoder,
-                    [&color, &depth],
-                    size,
-                    &gameplay.views,
-                )?;
+                .encode(&self.queue, &mut encoder, [&color, &depth], size, &gameplay)?;
             for (rect, fit, layers) in &view_layers {
                 if !layers.is_empty() {
                     self.gpu.encode_view_layers(
@@ -667,8 +664,8 @@ impl App<'_> {
         let effect = self.menu.input(input, &mut self.playback)?;
         let start = match self.menu.take_command() {
             Some(Command::NewGame(request)) => Some((request, 1)),
-            Some(Command::SplitScreen(request, map)) => {
-                self.game.choose_versus_map(map);
+            Some(Command::SplitScreen(request, setup)) => {
+                self.game.set_match_setup(setup);
                 Some((request, 2))
             }
             None => None,
@@ -819,12 +816,13 @@ impl App<'_> {
             .native
             .as_ref()
             .map_or(self.size, |state| [state.config.width, state.config.height]);
-        let areas = split::areas(size, self.local_players.count());
+        let areas = split::areas(size, self.local_players.count(), self.game.split_layout());
         let mut players = self.local_players.inputs(&self.pads, sample, motion, areas);
-        for (player, [_, _, width, height]) in players
-            .iter_mut()
-            .zip(split::views(size, self.local_players.count()))
-        {
+        for (player, [_, _, width, height]) in players.iter_mut().zip(split::views(
+            size,
+            self.local_players.count(),
+            self.game.split_layout(),
+        )) {
             if let Some(player) = player {
                 player.aim.aspect = width as f32 / height as f32;
             }
@@ -890,6 +888,7 @@ impl App<'_> {
                     snapshot: self.game.snapshot(),
                     views,
                     hud: self.game.hud_layers(),
+                    layout: self.game.split_layout(),
                 },
             )?;
         if self.playback.stage() == Stage::Title && self.title.complete() {

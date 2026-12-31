@@ -12,7 +12,7 @@ fn versus() -> Versus {
             yaw: 0.,
         })
         .to_vec();
-    Versus::new(map, LEVEL, spawns, 1).unwrap()
+    Versus::new(map, LEVEL, spawns, Rules::DEFAULT, 1).unwrap()
 }
 
 fn standing(heights: [f32; 2]) -> [PlayerPose; 2] {
@@ -78,5 +78,5 @@ fn a_finished_match_shows_its_result_and_then_starts_again() {
 fn a_level_without_spawn_points_is_refused() {
     let map =
         MissionContext::maps_from_resource(fixtures::startpoint_resource(LEVEL, 0x0500_00a5, &[]));
-    assert!(Versus::new(map, LEVEL, Vec::new(), 1).is_err());
+    assert!(Versus::new(map, LEVEL, Vec::new(), Rules::DEFAULT, 1).is_err());
 }

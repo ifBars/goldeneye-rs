@@ -1,31 +1,62 @@
-/// Multiplayer levels offered for split screen: the free-for-all versions of
-/// maps whose geometry, collision and spawn points all load.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+/// The original's split-screen maps, by their names in its menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VersusMap {
-    Facility,
-    Railyard,
-    StatuePark,
     Archives,
+    Memorial,
+    Nightclub,
+    Station,
+    Facility,
+    Industrial,
+    Docks,
+    Outpost,
+    Sewer,
+    Jungle,
 }
 
 impl VersusMap {
+    /// In the original menu's order.
+    pub const ALL: [Self; 10] = [
+        Self::Archives,
+        Self::Memorial,
+        Self::Nightclub,
+        Self::Station,
+        Self::Facility,
+        Self::Industrial,
+        Self::Docks,
+        Self::Outpost,
+        Self::Sewer,
+        Self::Jungle,
+    ];
+
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Facility => "Facility",
-            Self::Railyard => "Railyard",
-            Self::StatuePark => "Statue Park",
             Self::Archives => "Archives",
+            Self::Memorial => "Memorial",
+            Self::Nightclub => "Nightclub",
+            Self::Station => "Station",
+            Self::Facility => "Facility",
+            Self::Industrial => "Industrial",
+            Self::Docks => "Docks",
+            Self::Outpost => "Outpost",
+            Self::Sewer => "Sewer",
+            Self::Jungle => "Jungle",
         }
     }
 
-    /// The level's resource hash.
+    /// The resource hash of the level Conflict and You Only Live Twice share.
     pub const fn level(self) -> u32 {
         match self {
-            Self::Facility => 0x01a2_000d,
-            Self::Railyard => 0x01a2_0008,
-            Self::StatuePark => 0x01a2_0003,
             Self::Archives => 0x01a2_0009,
+            Self::Memorial => 0x01a2_0003,
+            Self::Nightclub => 0x01a2_0001,
+            Self::Station => 0x01a2_0008,
+            Self::Facility => 0x01a2_000d,
+            Self::Industrial => 0x01a2_002a,
+            Self::Docks => 0x01a2_0029,
+            Self::Outpost => 0x01a2_0026,
+            Self::Sewer => 0x01a2_000f,
+            Self::Jungle => 0x01a2_002f,
         }
     }
 }

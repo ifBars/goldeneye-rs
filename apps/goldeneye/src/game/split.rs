@@ -1,6 +1,7 @@
 //! Split-screen layout, a native stand-in: the original's two-player view
 //! rectangles and field of view are not reconstructed.
 use super::presentation::{AimPoint, CameraSnapshot};
+use ge_core::versus::SplitLayout;
 
 pub(crate) const MAX_PLAYERS: usize = crate::gameplay_input::local_players::MAX_LOCAL_PLAYERS;
 /// Pixels left unpainted between the two views.
@@ -30,20 +31,31 @@ pub(crate) struct PlayerView {
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two
-/// players get the top and bottom halves.
-pub(crate) fn views(size: [u32; 2], players: usize) -> Vec<[u32; 4]> {
+/// players get equal halves, the first one's at the top or on the left.
+pub(crate) fn views(size: [u32; 2], players: usize, layout: SplitLayout) -> Vec<[u32; 4]> {
     let [width, height] = size.map(|n| n.max(1));
-    if players < 2 || height < GAP + 2 {
+    let divided = match layout {
+        SplitLayout::TopBottom => height,
+        SplitLayout::LeftRight => width,
+    };
+    if players < 2 || divided < GAP + 2 {
         return vec![[0, 0, width, height]; players.max(1)];
     }
-    let half = (height - GAP) / 2;
-    vec![[0, 0, width, half], [0, height - half, width, half]]
+    let half = (divided - GAP) / 2;
+    match layout {
+        SplitLayout::TopBottom => vec![[0, 0, width, half], [0, height - half, width, half]],
+        SplitLayout::LeftRight => vec![[0, 0, half, height], [width - half, 0, half, height]],
+    }
 }
 
 /// [`views`] as fractions of the window.
-pub(crate) fn areas(size: [u32; 2], players: usize) -> [[f32; 4]; MAX_PLAYERS] {
+pub(crate) fn areas(
+    size: [u32; 2],
+    players: usize,
+    layout: SplitLayout,
+) -> [[f32; 4]; MAX_PLAYERS] {
     let [width, height] = size.map(|n| n.max(1) as f32);
-    let views = views(size, players);
+    let views = views(size, players, layout);
     std::array::from_fn(|index| {
         let [x, y, w, h] = views.get(index).copied().unwrap_or(views[0]);
         let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
@@ -53,9 +65,13 @@ pub(crate) fn areas(size: [u32; 2], players: usize) -> [[f32; 4]; MAX_PLAYERS] {
 
 /// A half-height view that kept the full vertical angle would be stretched
 /// very wide, and one that kept the horizontal angle would be a slit. This
-/// shares the change between both.
-pub(crate) fn split_fov(degrees: f32) -> f32 {
-    let half = (degrees.to_radians() * 0.5).tan() * std::f32::consts::FRAC_1_SQRT_2;
+/// shares the change between both. A half-width view is the reverse case.
+pub(crate) fn split_fov(degrees: f32, layout: SplitLayout) -> f32 {
+    let scale = match layout {
+        SplitLayout::TopBottom => std::f32::consts::FRAC_1_SQRT_2,
+        SplitLayout::LeftRight => std::f32::consts::SQRT_2,
+    };
+    let half = (degrees.to_radians() * 0.5).tan() * scale;
     (half.atan() * 2.).to_degrees()
 }
 

@@ -60,3 +60,21 @@ fn brightness_changes_rgb_without_geometry_or_alpha_mutation() {
     assert_eq!(quad.rect, [1., 2., 3., 4.]);
     assert_eq!(quad.texture, 7);
 }
+
+#[test]
+fn setup_rows_step_at_their_arrows_and_move_on_when_clicked() {
+    use ge_core::frontend::Input;
+    let mut state = State::new(false);
+    state.select_index(4);
+    state.input(Input::Confirm);
+    state.input(Input::Confirm);
+    let at = |state: &State, x, y| state_hit([x, y], [640, 480], state);
+    assert_eq!(at(&state, 400., 120.), Some(Hit::Row(0)));
+    assert_eq!(at(&state, 400., 147.), Some(Hit::Decrease(1)));
+    assert_eq!(at(&state, 487., 147.), Some(Hit::Row(1)));
+    assert_eq!(at(&state, 575., 147.), Some(Hit::Increase(1)));
+    assert_eq!(at(&state, 300., 410.), Some(Hit::Reset));
+    assert_eq!(at(&state, 575., 410.), Some(Hit::Confirm));
+    state.input(Input::Down);
+    assert_eq!(at(&state, 575., 410.), Some(Hit::Increase(1)));
+}

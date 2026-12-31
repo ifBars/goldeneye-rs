@@ -40,18 +40,24 @@ pub(super) struct Versus {
 }
 
 impl Versus {
-    pub fn load(assets: &mut GameAssets, level: u32, seed: u64) -> Result<Self> {
+    pub fn load(assets: &mut GameAssets, level: u32, rules: Rules, seed: u64) -> Result<Self> {
         let map = MissionContext::load_maps(assets, level)?;
         let spawns = arena::spawn_poses(&map)?;
-        Self::new(map, level, spawns, seed)
+        Self::new(map, level, spawns, rules, seed)
     }
 
-    fn new(map: MissionContext, level: u32, spawns: Vec<Pose>, seed: u64) -> Result<Self> {
+    fn new(
+        map: MissionContext,
+        level: u32,
+        spawns: Vec<Pose>,
+        rules: Rules,
+        seed: u64,
+    ) -> Result<Self> {
         let first_spawn = *spawns
             .first()
             .context("the multiplayer level has no spawn points")?;
         ensure!(
-            Rules::DEFAULT.players == MAX_PLAYERS,
+            rules.players == MAX_PLAYERS,
             "match and split-screen player counts differ"
         );
         let lowest_spawn = spawns
@@ -65,7 +71,7 @@ impl Versus {
                 spawn_points: spawns.len(),
                 ..Evidence::default()
             },
-            game: Match::new(Rules::DEFAULT, spawns, seed)?,
+            game: Match::new(rules, spawns, seed)?,
             first_spawn,
             lowest_spawn,
             entered: false,

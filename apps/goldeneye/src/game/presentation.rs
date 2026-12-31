@@ -197,8 +197,8 @@ impl CameraSnapshot {
     }
 
     /// The same view for half of a split screen.
-    pub(crate) fn for_split(mut self) -> Self {
-        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees);
+    pub(crate) fn for_split(mut self, layout: ge_core::versus::SplitLayout) -> Self {
+        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees, layout);
         self
     }
 

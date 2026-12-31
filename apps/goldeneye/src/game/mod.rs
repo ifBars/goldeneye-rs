@@ -62,8 +62,10 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
-    /// The multiplayer level a split screen loads.
-    versus_level: u32,
+    /// What the split-screen players chose.
+    match_setup: ge_core::versus::MatchSetup,
+    /// The multiplayer level the command line put in place of the chosen map.
+    versus_level: Option<u32>,
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
     /// The gun players start with; a single player goes without by default.
@@ -71,8 +73,6 @@ pub struct Controller {
     /// The gun split-screen players carry when no other is chosen.
     versus_weapon: Option<ge_core::combat::WeaponSpec>,
     duel_probe: bool,
-    /// The command line chose the level, so the menu does not.
-    versus_level_fixed: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -101,8 +101,8 @@ impl Controller {
             weapon: None,
             versus_weapon: None,
             duel_probe: false,
-            versus_level: ge_core::versus::VersusMap::Facility.level(),
-            versus_level_fixed: false,
+            match_setup: Default::default(),
+            versus_level: None,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -120,15 +120,17 @@ impl Controller {
     }
 
     pub fn set_versus_level(&mut self, level: u32) {
-        self.versus_level = level;
-        self.versus_level_fixed = true;
+        self.versus_level = Some(level);
     }
 
-    /// The menu's map, unless [`Self::set_versus_level`] already decided.
-    pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
-        if !self.versus_level_fixed {
-            self.versus_level = map.level();
-        }
+    /// The menu's choices for later split screens. The map gives way to
+    /// [`Self::set_versus_level`].
+    pub fn set_match_setup(&mut self, setup: ge_core::versus::MatchSetup) {
+        self.match_setup = setup;
+    }
+
+    pub(crate) fn split_layout(&self) -> ge_core::versus::SplitLayout {
+        self.match_setup.split
     }
 
     /// Names the campaign profile of later sessions; `None` keeps the
@@ -146,7 +148,13 @@ impl Controller {
         let profile = self.named.as_ref().or(self.profile.as_ref()).cloned();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
-        let level = self.versus_level;
+        let setup = self.match_setup;
+        let local = loading::LocalMatch {
+            players,
+            level: self.versus_level.unwrap_or(setup.map.level()),
+            rules: setup.rules(),
+            layout: setup.split,
+        };
         let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
             let result = loading::spawn(
@@ -156,7 +164,7 @@ impl Controller {
                 profile,
                 resource_states,
                 attempt,
-                loading::LocalMatch { players, level },
+                local,
             );
             if result.is_err() {
                 world_hooks.invalidate();

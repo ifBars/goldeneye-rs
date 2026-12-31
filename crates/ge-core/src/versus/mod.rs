@@ -8,10 +8,12 @@
 //! The match never moves a player or reads a device: the caller applies the
 //! returned events and supplies poses, elapsed time and damage.
 mod map;
+mod setup;
 mod spawn;
 
 use anyhow::{Result, ensure};
 pub use map::VersusMap;
+pub use setup::{Choice, MatchSetup, Mode, SplitLayout};
 pub use spawn::Pose;
 
 /// A player at or below this fraction of full health dies, as in the original.
@@ -21,8 +23,11 @@ const DEATH_HEALTH: f32 = 0.001;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rules {
     pub players: usize,
-    /// First player whose score reaches this wins.
+    /// First player whose score reaches this wins. Unused while `lives` is set.
     pub target_score: i32,
+    /// Deaths each player can afford, the last one included. The last player
+    /// with a life left wins, as in the original's You Only Live Twice.
+    pub lives: Option<u32>,
     pub time_limit_seconds: Option<f32>,
     pub respawn_seconds: f32,
     /// Time after a spawn during which damage is ignored.
@@ -44,6 +49,7 @@ impl Rules {
     pub const DEFAULT: Self = Self {
         players: 2,
         target_score: 10,
+        lives: None,
         time_limit_seconds: Some(600.),
         respawn_seconds: 4.5,
         spawn_protection_seconds: 1.5,
@@ -60,6 +66,10 @@ impl Rules {
             "a local match needs one to four players"
         );
         ensure!(self.target_score > 0, "match target score is not positive");
+        ensure!(
+            self.lives.is_none_or(|lives| lives > 0 && self.players > 1),
+            "a match with lives needs at least one life and two players"
+        );
         ensure!(
             valid(self.respawn_seconds)
                 && valid(self.spawn_protection_seconds)
@@ -115,6 +125,10 @@ pub struct VersusStatus {
     /// The best score among the other players.
     pub opponent_score: i32,
     pub target_score: i32,
+    /// Lives this player has left, in a match that counts them.
+    pub lives: Option<u32>,
+    /// The most lives any other player has left.
+    pub opponent_lives: Option<u32>,
     pub remaining_seconds: Option<f32>,
     /// Time until this player returns, while dead.
     pub respawn_seconds: Option<f32>,
@@ -126,6 +140,7 @@ struct Player {
     health: f32,
     score: i32,
     deaths: u32,
+    lives: Option<u32>,
     /// Remaining respawn delay; `None` while alive.
     respawn: Option<f32>,
     protection: f32,
@@ -133,14 +148,22 @@ struct Player {
 }
 
 impl Player {
-    const NEW: Self = Self {
-        health: 0.,
-        score: 0,
-        deaths: 0,
-        respawn: Some(0.),
-        protection: 0.,
-        since_damage: 0.,
-    };
+    const fn new(lives: Option<u32>) -> Self {
+        Self {
+            health: 0.,
+            score: 0,
+            deaths: 0,
+            lives,
+            respawn: Some(0.),
+            protection: 0.,
+            since_damage: 0.,
+        }
+    }
+
+    /// Out of lives, and out of the match.
+    fn is_out(&self) -> bool {
+        self.lives == Some(0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,7 +190,7 @@ impl Match {
     pub fn new(rules: Rules, spawns: Vec<Pose>, seed: u64) -> Result<Self> {
         rules.validate()?;
         Ok(Self {
-            players: vec![Player::NEW; rules.players],
+            players: vec![Player::new(rules.lives); rules.players],
             spawns: spawn::Chooser::new(spawns, seed)?,
             rules,
             elapsed: 0.,
@@ -177,7 +200,7 @@ impl Match {
 
     /// Clears scores and the clock; the next step spawns every player again.
     pub fn restart(&mut self) {
-        self.players.fill(Player::NEW);
+        self.players.fill(Player::new(self.rules.lives));
         self.elapsed = 0.;
         self.phase = Phase::Waiting;
     }
@@ -214,22 +237,23 @@ impl Match {
             Phase::Ended { .. } => Some(MatchResult::Lost),
             _ => None,
         };
+        let others = || {
+            let players = self.players.iter().enumerate();
+            players.filter_map(move |(other, player)| (other != slot).then_some(player))
+        };
         Some(VersusStatus {
             score: player.score,
-            opponent_score: self
-                .players
-                .iter()
-                .enumerate()
-                .filter(|&(other, _)| other != slot)
-                .map(|(_, other)| other.score)
-                .max()
-                .unwrap_or(0),
+            opponent_score: others().map(|other| other.score).max().unwrap_or(0),
             target_score: self.rules.target_score,
+            lives: player.lives,
+            opponent_lives: others().filter_map(|other| other.lives).max(),
             remaining_seconds: self
                 .rules
                 .time_limit_seconds
                 .map(|limit| (limit - self.elapsed).max(0.)),
-            respawn_seconds: player.respawn.filter(|_| result.is_none()),
+            respawn_seconds: player
+                .respawn
+                .filter(|_| result.is_none() && !player.is_out()),
             result,
         })
     }
@@ -264,6 +288,7 @@ impl Match {
             }
             victim.health = 0.;
             victim.deaths += 1;
+            victim.lives = victim.lives.map(|lives| lives.saturating_sub(1));
             victim.respawn = Some(self.rules.respawn_seconds);
             // The original's score is kills minus suicides.
             let killer = hit.attacker.filter(|&slot| slot != hit.victim);
@@ -276,11 +301,17 @@ impl Match {
                 killer,
             });
         }
-        if self
-            .players
-            .iter()
-            .any(|player| player.score >= self.rules.target_score)
-        {
+        let decided = if self.rules.lives.is_some() {
+            self.players
+                .iter()
+                .filter(|player| !player.is_out())
+                .count()
+                <= 1
+        } else {
+            let target = self.rules.target_score;
+            self.players.iter().any(|player| player.score >= target)
+        };
+        if decided {
             self.end(&mut events);
         }
         Ok(events)
@@ -322,7 +353,7 @@ impl Match {
             .map(|(&pose, _)| pose)
             .collect();
         for (slot, player) in self.players.iter_mut().enumerate() {
-            if player.respawn.is_none_or(|left| left > 0.) {
+            if player.is_out() || player.respawn.is_none_or(|left| left > 0.) {
                 continue;
             }
             let pose = self.spawns.choose(&living);
@@ -358,9 +389,16 @@ impl Match {
         }
     }
 
+    /// The most lives left wins, or the best score where lives are not
+    /// counted. The original's tie-break is not known.
     fn end(&mut self, events: &mut Vec<Event>) {
-        let best = self.players.iter().map(|p| p.score).max().unwrap_or(0);
-        let mut leaders = (0..self.players.len()).filter(|&slot| self.players[slot].score == best);
+        let standing = |player: &Player| match player.lives {
+            Some(lives) => i64::from(lives),
+            None => i64::from(player.score),
+        };
+        let best = self.players.iter().map(standing).max().unwrap_or(0);
+        let mut leaders =
+            (0..self.players.len()).filter(|&slot| standing(&self.players[slot]) == best);
         let first = leaders.next();
         let winner = first.filter(|_| leaders.next().is_none());
         self.phase = Phase::Ended { winner };

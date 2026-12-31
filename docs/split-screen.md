@@ -6,10 +6,29 @@ reconstructed.
 
 ## Starting it
 
-Main Menu, Multiplayer, Split Screen, then a map. Escape or Start returns to the menu.
+Main Menu, Multiplayer, Split Screen, then Start Match. Escape or Start leaves
+the match and returns to this page.
 
-The maps are Facility, Railyard, Statue Park and Archives. `--versus-level HASH`
-plays any other multiplayer level in place of the chosen one. The session starts through the Tutorial, whose loader is the only one
+| Row | Choices | Starts on |
+|---|---|---|
+| Map | the original's ten split-screen maps, in its order | Facility |
+| Game Mode | Conflict, You Only Live Twice | Conflict |
+| Score Limit | 2 to 20, then 25 to 100 in fives | 10 |
+| Lives (You Only Live Twice) | 1 to 10 | 2 |
+| Time Limit | 5, 10, 15, 20, 25, 30, 45 or 60 minutes, or unlimited | 10 minutes |
+| Screen Split | top and bottom, or left and right | top and bottom |
+
+Left and right change a row, Enter or a click moves it on, and R restores the
+defaults. The choices and defaults follow the original's menu for two players,
+from static reading, except that its map list starts on Archives. Golden Gun,
+the modifiers and the characters are not offered yet.
+
+The setup is kept in `frontend-settings.split-screen.json` beside the frontend
+settings. Hidden and bounded runs start from the defaults and save nothing,
+unless `--settings-file` names a file.
+
+`--versus-level HASH` plays any other multiplayer level in place of the chosen
+map. The session starts through the Tutorial, whose loader is the only one
 reconstructed, and the match map replaces the Tutorial's before anyone moves. If
 the map cannot load, both players stay in the Tutorial without match rules and
 the reason is printed. See `docs/versus-match.md` for the rules.
@@ -58,9 +77,10 @@ count hits, deaths, spawns and scores.
 
 ## Views
 
-`game/split.rs` divides the window into a top and a bottom half with a two-pixel
-gap. The vertical field of view narrows and the horizontal one widens by the same
-factor. The frame receipt carries one `PlayerView` per player: camera, aim point,
+`game/split.rs` divides the window into two equal halves with a two-pixel gap.
+In a top and bottom split the vertical field of view narrows and the horizontal
+one widens by the same factor; left and right does the reverse. The original's
+own angles are not known. The frame receipt carries one `PlayerView` per player: camera, aim point,
 pose, shot marks and the health, ammunition and score its half shows. The other player is drawn as a plain box figure
 (`ge-render/src/figure.rs`) until characters can be drawn.
 

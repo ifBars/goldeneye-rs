@@ -11,6 +11,11 @@ that returns at 18% a second from 4 seconds after the last damage, and the
 free-for-all spawn choice in `versus/spawn.rs`. These are authored: a tie is a
 draw, and 1.5 seconds of protection after a spawn.
 
+`Rules::lives` plays You Only Live Twice: every death costs a life, a player
+without lives stays out, and the last one left wins. When time runs out the
+player with more lives wins, which is authored; the original's tie-break is not
+known. `versus/setup.rs` turns the menu's choices into these rules.
+
 The caller owns everything outside the rules:
 
 1. Resolve the frame's shots against the living players, then pass all the damage

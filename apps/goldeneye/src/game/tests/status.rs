@@ -112,6 +112,8 @@ fn match_lines_show_the_score_the_clock_and_one_banner() {
         score: 3,
         opponent_score: 4,
         target_score: 10,
+        lives: None,
+        opponent_lives: None,
         remaining_seconds: Some(64.2),
         respawn_seconds: None,
         result: None,

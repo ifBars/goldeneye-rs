@@ -1,29 +1,67 @@
 use super::*;
-use crate::versus::VersusMap;
+use crate::versus::{MatchSetup, Mode, VersusMap};
 
-#[test]
-fn a_map_starts_once_and_back_allows_another() {
+fn setup_page() -> State {
     let mut state = State::new(false);
     open(&mut state, 4, Screen::Multiplayer);
     assert_eq!(state.items()[0].label, "Split Screen");
-    open(&mut state, 0, Screen::SplitScreenMap);
-    let labels: Vec<_> = state.items().iter().map(|item| item.label).collect();
-    assert_eq!(labels, ["Facility", "Railyard", "Statue Park", "Archives"]);
-    assert_eq!(state.input(Input::Down), Effect::Navigate);
+    open(&mut state, 0, Screen::SplitScreenSetup);
+    state
+}
+
+fn started(state: &mut State) -> MatchSetup {
+    match state.take_command() {
+        Some(Command::SplitScreen(_, setup)) => setup,
+        other => panic!("no split screen: {other:?}"),
+    }
+}
+
+#[test]
+fn a_match_starts_once_and_leaving_it_returns_to_its_setup() {
+    let mut state = setup_page();
     assert_eq!(state.input(Input::Confirm), Effect::Accept);
-    assert_eq!(state.screen(), Screen::SplitScreenMap);
-    assert!(matches!(
-        state.take_command(),
-        Some(Command::SplitScreen(_, VersusMap::Railyard))
-    ));
+    assert_eq!(started(&mut state), MatchSetup::default());
     assert_eq!(state.input(Input::Confirm), Effect::None);
+    assert_eq!(state.input(Input::Reset), Effect::None);
     assert_eq!(state.take_command(), None);
     assert_eq!(state.input(Input::Back), Effect::Back);
-    assert_eq!(state.screen(), Screen::Multiplayer);
-    open(&mut state, 0, Screen::SplitScreenMap);
+    assert_eq!(state.screen(), Screen::SplitScreenSetup);
+    assert_eq!(state.input(Input::Down), Effect::Navigate);
+    assert_eq!(state.input(Input::Left), Effect::Adjust);
+    assert_eq!(state.input(Input::Up), Effect::Navigate);
     assert_eq!(state.input(Input::Confirm), Effect::Accept);
-    assert!(matches!(
-        state.take_command(),
-        Some(Command::SplitScreen(_, VersusMap::Facility))
-    ));
+    assert_eq!(started(&mut state).map, VersusMap::Station);
+    state.input(Input::Back);
+    assert_eq!(state.input(Input::Back), Effect::Back);
+    assert_eq!(state.screen(), Screen::Multiplayer);
+}
+
+#[test]
+fn rows_show_the_choices_and_the_mode_swaps_score_for_lives() {
+    let mut state = setup_page();
+    let rows = |state: &State| -> Vec<_> {
+        let items = state.items().into_iter();
+        items
+            .map(|item| (item.label, item.choice.unwrap_or_default()))
+            .collect()
+    };
+    let row = |label, choice: &str| (label, choice.to_owned());
+    let mut expected = vec![
+        row("Start Match", ""),
+        row("Map", "Facility"),
+        row("Game Mode", "Conflict"),
+        row("Score Limit", "10"),
+        row("Time Limit", "10 minutes"),
+        row("Screen Split", "Top / Bottom"),
+    ];
+    assert_eq!(rows(&state), expected);
+    assert!(state.select_index(2));
+    // Confirming a choice moves it on, as a mouse click does.
+    assert_eq!(state.input(Input::Confirm), Effect::Adjust);
+    assert_eq!(state.match_setup().mode, Mode::YouOnlyLiveTwice);
+    expected[2] = row("Game Mode", "You Only Live Twice");
+    expected[3] = row("Lives", "2");
+    assert_eq!(rows(&state), expected);
+    assert_eq!(state.input(Input::Reset), Effect::Adjust);
+    assert_eq!(state.match_setup(), &MatchSetup::default());
 }
