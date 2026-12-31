@@ -218,6 +218,17 @@ impl Edb {
         reference: u32,
         budget: crate::skeletal_animation::Budget,
     ) -> Result<Option<crate::skeletal_animation::Animation>> {
+        self.skeletal_animation_in(reference, crate::skeletal_animation::Sections::Base, budget)
+    }
+
+    /// Like [`Self::skeletal_animation`], choosing which sections may be read.
+    /// Most first-person clips live outside the base section.
+    pub fn skeletal_animation_in(
+        &self,
+        reference: u32,
+        sections: crate::skeletal_animation::Sections,
+        budget: crate::skeletal_animation::Budget,
+    ) -> Result<Option<crate::skeletal_animation::Animation>> {
         ensure!(
             self.header.version == 263,
             "skeletal animation requires supported EDB version"
@@ -228,6 +239,7 @@ impl Edb {
             self.header.hash,
             self.header.payload_bytes,
             reference,
+            sections,
             budget,
         )
     }
@@ -471,6 +483,22 @@ impl Edb {
         budget: crate::mission::TriggerBudget,
     ) -> Result<Option<std::collections::BTreeMap<u32, usize>>> {
         crate::mission::startpoints::type_counts(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            budget,
+        )
+    }
+
+    /// Kind and script of every trigger row on one map, for coverage reports.
+    pub fn mission_trigger_usage(
+        &self,
+        reference: u32,
+        budget: crate::mission::trigger_scripts::Budget,
+    ) -> Result<Option<Vec<crate::mission::trigger_usage::RowUsage>>> {
+        crate::mission::trigger_usage::read(
             &self.data,
             self.tables
                 .get(6)
@@ -872,6 +900,10 @@ impl Edb {
     /// infer live animator transforms, portal clearance or collision results.
     pub fn map_spatial(&self, hash: u32) -> Result<crate::spatial::MapSpatial> {
         crate::spatial::read(&self.data, &self.tables, hash)
+    }
+    /// The edges of a map that players can vault or climb.
+    pub fn map_edge_lines(&self, hash: u32) -> Result<Vec<crate::edge_lines::EdgeLine>> {
+        crate::edge_lines::read_map(&self.data, &self.tables, hash)
     }
     /// Only the selected zone reference, without decoding BSPs or other zones.
     pub fn map_zone_entity_reference(&self, hash: u32, zone: usize) -> Result<u32> {

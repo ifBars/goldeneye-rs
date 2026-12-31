@@ -537,3 +537,17 @@ fn reached_cycles_callback_errors_and_aggregate_budgets_never_become_native_miss
             .contains("outside retained DATA")
     );
 }
+
+#[test]
+fn a_map_in_the_blank_memory_after_data_has_no_rows() {
+    let map = |address| {
+        let mut fixture = Fixture::new();
+        fixture.patch(0xc, address);
+        let tables = fixture.load().unwrap();
+        tables
+            .map_fp_normal(WEAPON_A, GENERIC_A, 0, query_budget(), |_| Ok(true))
+            .unwrap()
+    };
+    // Where the Sigmus's map for crouched actions points.
+    assert_eq!(map(0x805d_46b0), map(0));
+}

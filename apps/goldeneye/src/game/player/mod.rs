@@ -182,6 +182,7 @@ impl Owned {
         };
         Ok(Some(super::live_triggers::Player {
             position: std::array::from_fn(|i| f32::from_bits(position[i])),
+            yaw: f32::from_bits(world.item(item)?.rotation_bits()[1]),
             state_704: self.base.word(0x704).context("player state is unknown")?,
             word_3a8: f32::from_bits(
                 self.reset

@@ -146,29 +146,31 @@ pub fn nearest_board(
     boards
         .into_iter()
         .enumerate()
-        .filter_map(|(index, board)| Some((index, board_entry(shot, &board)?)))
+        .filter_map(|(index, board)| Some((index, board.entry(shot.origin, shot.direction)?)))
         .filter(|(_, distance)| *distance < limit)
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
-/// Distance at which a shot enters a box; zero from inside.
-fn board_entry(shot: &Shot, board: &Board) -> Option<f32> {
-    let (mut from, mut to) = (0f32, f32::INFINITY);
-    for axis in 0..3 {
-        let (origin, step) = (shot.origin[axis], shot.direction[axis]);
-        let (low, high) = (board.low[axis], board.high[axis]);
-        if step == 0. {
-            if !(low..=high).contains(&origin) {
-                return None;
+impl Board {
+    /// Distance at which a line along the unit `direction` enters it; zero from inside.
+    pub fn entry(&self, origin: [f32; 3], direction: [f32; 3]) -> Option<f32> {
+        let (mut from, mut to) = (0f32, f32::INFINITY);
+        for axis in 0..3 {
+            let (origin, step) = (origin[axis], direction[axis]);
+            let (low, high) = (self.low[axis], self.high[axis]);
+            if step == 0. {
+                if !(low..=high).contains(&origin) {
+                    return None;
+                }
+                continue;
             }
-            continue;
+            let near = (low - origin) / step;
+            let far = (high - origin) / step;
+            from = from.max(near.min(far));
+            to = to.min(near.max(far));
         }
-        let near = (low - origin) / step;
-        let far = (high - origin) / step;
-        from = from.max(near.min(far));
-        to = to.min(near.max(far));
+        (from <= to).then_some(from)
     }
-    (from <= to).then_some(from)
 }
 
 /// Distance at which a unit ray enters an upright capsule; zero from inside.

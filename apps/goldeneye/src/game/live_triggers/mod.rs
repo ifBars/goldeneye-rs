@@ -7,6 +7,7 @@
 //! every stall and every effect that was reached but not performed.
 pub(super) mod build;
 mod character;
+mod door;
 mod evidence;
 mod host;
 pub(super) mod pickup;
@@ -14,7 +15,7 @@ mod sequence;
 mod target;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
@@ -32,8 +33,10 @@ use ge_core::{
     },
 };
 
+use super::split::PlayerPose;
 use character::Characters;
 pub(super) use character::{CharacterOrder, CharacterReport};
+pub(crate) use door::Offer;
 pub use evidence::Evidence;
 #[cfg(test)]
 pub use evidence::LevelExit;
@@ -49,6 +52,8 @@ pub(super) use sequence::Sequence;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Player {
     pub position: [f32; 3],
+    /// Radians about the upright axis.
+    pub yaw: f32,
     /// +0x704. The application keeps its old point while this is six.
     pub state_704: u32,
     /// +0x3a8 as f32; the reset stores 100.
@@ -141,6 +146,8 @@ pub(super) struct Level {
     pub sequences: HashMap<TriggerId, Sequence>,
     /// Guns by the `Range27` that gives them.
     pub guns: HashMap<TriggerId, Placed>,
+    /// Doors and covers, by the trigger that owns them.
+    pub doors: HashMap<TriggerId, door::Barrier>,
     /// Inventory keys of the two guns script op 0x7f accepts.
     pub default_guns: Vec<u32>,
 }
@@ -158,6 +165,7 @@ struct State {
     prompt_fade: f32,
     targets_shot: u64,
     characters: Characters,
+    doors: door::Doors,
     /// Guns now lying in the level, by their trigger.
     lying: Vec<TriggerId>,
     sequence_busy: bool,
@@ -177,6 +185,20 @@ pub(super) struct LiveTriggers {
 }
 
 impl LiveTriggers {
+    /// Each gun a trigger can give, in a steady order.
+    pub fn gun_ids(&self) -> Vec<ge_core::combat::GunId> {
+        let guns = self.level.guns.values();
+        let ids: BTreeSet<_> = guns
+            .map(|gun| (gun.inventory_key, gun.attachments))
+            .collect();
+        ids.into_iter()
+            .map(|(inventory_key, attachments)| ge_core::combat::GunId {
+                inventory_key,
+                attachments,
+            })
+            .collect()
+    }
+
     pub fn new(graph: Graph, level: Level, objectives: Option<ObjectiveRegistry>) -> Self {
         let mut runtime = Runtime::new(graph, Kinds::tutorial());
         runtime.set_halt_policy(HaltPolicy::Continue);
@@ -192,6 +214,7 @@ impl LiveTriggers {
                 next_instance: host::FIRST_INSTANCE,
                 reference_point: None,
                 prompt_fade: 0.0,
+                doors: door::Doors::default(),
                 lying: Vec::new(),
                 targets_shot: 0,
                 characters: Characters::default(),
@@ -250,9 +273,16 @@ impl LiveTriggers {
         for (trigger, report) in std::mem::take(&mut self.state.characters.reports) {
             self.hear(frame, resources, hands.as_deref_mut(), trigger, report);
         }
+        let press = hands.as_deref_mut().and_then(|hands| {
+            hands.offer = self.state.doors.offer.take().map(|(_, offer)| offer);
+            // What was on offer comes before a gun on the ground.
+            hands.offer?;
+            Some(std::mem::take(&mut hands.use_pressed))
+        });
         self.drive(frame, resources, hands.as_deref_mut(), |runtime, host| {
             vec![runtime.tree_pass(host)]
         });
+        self.use_ranges(frame, resources, hands.as_deref_mut(), press == Some(true));
         // An update without its item means the character was lost.
         for (trigger, character) in &self.state.characters.living {
             self.runtime.attach_item(*trigger, character.item);
@@ -290,7 +320,7 @@ impl LiveTriggers {
             }
             CharacterReport::Event { event, word } => {
                 self.drive(frame, resources, hands, |runtime, host| {
-                    vec![runtime.character_event(host, trigger, event, word)]
+                    vec![runtime.script_event(host, trigger, event, word)]
                 });
             }
         }
@@ -388,6 +418,19 @@ impl LiveTriggers {
         }
     }
 
+    /// Where a trigger of the map stands, by its row. Of several maps the first
+    /// one counts.
+    pub fn stand(&self, row: u16) -> Option<PlayerPose> {
+        let volumes = self.level.volumes.iter();
+        let (_, volume) = volumes
+            .filter(|(_, volume)| volume.row == row)
+            .min_by_key(|(id, _)| id.get())?;
+        Some(PlayerPose {
+            position: volume.position,
+            yaw: volume.yaw,
+        })
+    }
+
     /// The boards that wait for a shot, each with the trigger it belongs to.
     pub fn boards(&self) -> Vec<(TriggerId, Board)> {
         let waiting = self.state.playing.iter().filter(|p| p.wants_shot());
@@ -445,6 +488,9 @@ impl LiveTriggers {
             objective_changes: self.state.tally.objective_changes.clone(),
             hud_requests: self.hud_requests,
             placed_guns: self.level.guns.len(),
+            doors: self.level.doors.len(),
+            doors_open: self.state.doors.open.len(),
+            ranges_used: self.state.doors.used,
             targets_shot: self.state.targets_shot,
             characters_spawned: self.state.characters.spawned,
             sequences_playing: self.state.playing.len(),

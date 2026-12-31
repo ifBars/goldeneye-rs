@@ -22,6 +22,9 @@ walk, fight and die, and report back to the scripts that wait for them.
 
 ## Inferred or authored
 
+- Closed doors stop sight, shots and walking, as the boxes a player's shots meet.
+- The Tutorial's two guards hold their post: in combat without a line of sight
+  they stand still.
 - Inferred: the wider sight in combat, the time between shots, the lower damage to
   arms and legs, and the order of the difficulty factors.
 - Authored: walking and turning speeds, shots per volley, the rest between
@@ -32,10 +35,13 @@ walk, fight and die, and report back to the scripts that wait for them.
 
 ## Not done
 
-- Suspicion, armor, cover, calling out, the limit on attackers, the original's
-  paths, and closed doors.
+- Suspicion, armor, cover, calling out, the limit on attackers and the original's
+  paths.
+- Grenades, rockets and melee strikes do not hurt enemies; bullets and silent
+  takedowns do.
 - The room and animation checks of a silent takedown.
 
 Tests use authored positions and a small authored level. The run report's
-`frame.enemies` counts spawns, deaths, shots and hits without coordinates. The
-enemies have not run in the real level yet.
+`frame.enemies` counts spawns, deaths, shots and hits without coordinates. In the
+real level, guards spawned, a silent takedown worked and the reports reached the
+scripts. Enemies walking, shooting and being shot have not been seen there.

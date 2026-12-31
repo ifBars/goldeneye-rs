@@ -20,6 +20,7 @@ fn draw(status: PlayerStatus, size: [u32; 2]) -> (Vec<[f32; 4]>, Vec<String>) {
     let scene = Scene {
         size,
         split: false,
+        phone: false,
         aim: None,
         impacts: &[],
         heading: 0.,
@@ -111,9 +112,11 @@ fn readouts_stay_inside_every_view() {
 
 #[test]
 fn a_pickup_is_named_once_with_its_shadow() {
-    use crate::game::pickups::Note;
+    use crate::game::{live_triggers::Offer, pickups::Note};
     for (note, text) in [
         (Note::Swap("E"), "E  Swap weapon"),
+        (Note::Offer("A", Offer::Use), "A  Use"),
+        (Note::Offer("E", Offer::Open), "E  Open door"),
         (Note::Ammunition, "Ammo picked up"),
         (Note::Swapped, "Weapon swapped"),
     ] {

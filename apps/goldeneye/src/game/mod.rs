@@ -3,13 +3,15 @@
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
 mod bodies;
-mod duel;
+pub(crate) mod duel;
 mod duel_collect;
 pub(crate) mod enemies;
 mod evidence;
 mod frame;
 mod host_aim;
+mod level_line;
 mod live_fall;
+pub(crate) mod live_grenades;
 pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
@@ -27,6 +29,8 @@ mod second;
 mod sounds;
 pub(crate) mod split;
 pub(crate) mod status;
+mod stick_aim;
+pub(crate) mod tour;
 pub(crate) mod versus;
 pub mod view;
 mod world;
@@ -73,18 +77,24 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
-    /// The multiplayer level a split screen loads.
-    versus_level: u32,
+    /// Who each player is in a match.
+    characters: [crate::character::CharacterSource; 2],
+    /// What the split-screen players chose.
+    match_setup: ge_core::versus::MatchSetup,
+    /// The multiplayer level the command line put in place of the chosen map.
+    versus_level: Option<u32>,
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
+    visits: tour::Visits,
+    aim_targets: bool,
     /// The guns players start with; a single player goes without by default.
     guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// The guns split-screen players carry when no others are chosen.
     versus_guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
-    duel_probe: bool,
+    /// The loadouts split-screen players choose from, by key.
+    loadouts: std::collections::BTreeMap<u32, std::sync::Arc<ge_core::combat::Arsenal>>,
+    duel_probe: Option<duel::DuelProbe>,
     duel_collect: bool,
-    /// The command line chose the level, so the menu does not.
-    versus_level_fixed: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -113,12 +123,16 @@ impl Controller {
             players: 1,
             hud: Vec::new(),
             hud_probe: Default::default(),
+            visits: Default::default(),
+            aim_targets: false,
             guns: None,
             versus_guns: None,
-            duel_probe: false,
+            loadouts: Default::default(),
+            duel_probe: None,
+            match_setup: Default::default(),
+            versus_level: None,
             duel_collect: false,
-            versus_level: ge_core::versus::VersusMap::Facility.level(),
-            versus_level_fixed: false,
+            characters: crate::character::CharacterSource::match_defaults(),
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -135,16 +149,24 @@ impl Controller {
         self
     }
 
-    pub fn set_versus_level(&mut self, level: u32) {
-        self.versus_level = level;
-        self.versus_level_fixed = true;
+    /// Who each player is in the next match.
+    #[allow(dead_code, reason = "the match setup page will call it")]
+    pub fn set_characters(&mut self, characters: [crate::character::CharacterSource; 2]) {
+        self.characters = characters;
     }
 
-    /// The menu's map, unless [`Self::set_versus_level`] already decided.
-    pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
-        if !self.versus_level_fixed {
-            self.versus_level = map.level();
-        }
+    pub fn set_versus_level(&mut self, level: u32) {
+        self.versus_level = Some(level);
+    }
+
+    /// The menu's choices for later split screens. The map gives way to
+    /// [`Self::set_versus_level`].
+    pub fn set_match_setup(&mut self, setup: ge_core::versus::MatchSetup) {
+        self.match_setup = setup;
+    }
+
+    pub(crate) fn split_layout(&self) -> ge_core::versus::SplitLayout {
+        self.match_setup.split
     }
 
     /// Names the campaign profile of later sessions; `None` keeps the
@@ -159,10 +181,22 @@ impl Controller {
             (1..=split::MAX_PLAYERS).contains(&players),
             "unsupported local player count"
         );
+        ensure!(
+            !self.is_active(),
+            "a game session attempt is already active"
+        );
         let profile = self.named.as_ref().or(self.profile.as_ref()).cloned();
         let resource_states = self.resource_states.clone();
-        let world_hooks = self.world_hooks.clone();
-        let level = self.versus_level;
+        let world_hooks = self.fresh_world_hooks();
+        let setup = self.match_setup;
+        let local = loading::LocalMatch {
+            players,
+            level: self.versus_level.unwrap_or(setup.level()),
+            rules: setup.rules(),
+            layout: setup.split,
+            guns: self.starting_ids(players),
+            characters: self.characters.clone(),
+        };
         let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
             let result = loading::spawn(
@@ -172,7 +206,7 @@ impl Controller {
                 profile,
                 resource_states,
                 attempt,
-                loading::LocalMatch { players, level },
+                local,
             );
             if result.is_err() {
                 world_hooks.invalidate();
@@ -183,6 +217,15 @@ impl Controller {
             self.players = players;
         }
         result
+    }
+
+    /// Every session starts as the first one did. The original destroys its
+    /// players when a session ends; nothing here does, and a player left behind
+    /// stops the next one from finishing its setup and from moving.
+    fn fresh_world_hooks(&mut self) -> world_hooks::Shared {
+        self.world_hooks.invalidate();
+        self.world_hooks = world_hooks::Shared::from_constructor();
+        self.world_hooks.clone()
     }
 
     pub fn advance_frame_clock(&self, elapsed: std::time::Duration) -> Result<()> {
@@ -418,6 +461,11 @@ impl Controller {
         true
     }
 
+    /// The players have left the result of a match: cancel the session.
+    pub fn match_left(&self) -> bool {
+        self.is_active() && self.frame.match_left()
+    }
+
     /// Mission frames that ran, rather than being paced out.
     pub fn frames_ran(&self) -> u64 {
         self.frame.ran
@@ -453,22 +501,24 @@ impl Controller {
             return Ok(false);
         };
         let hud_event = self.hud_probe.due(self.frame.ran);
+        let visit = self.visits.due(self.frame.ran);
         match worker.frames.try_send(frame::Request {
             requested_at,
             players,
             movement_probe,
-            guns: self
-                .guns
-                .as_ref()
-                .or(self.versus_guns.as_ref().filter(|_| self.players > 1))
-                .cloned(),
+            guns: self.starting_guns(self.players),
             duel_probe: self.duel_probe,
             duel_collect: self.duel_collect,
             hud_event,
+            visit,
+            aim_targets: self.aim_targets,
         }) {
             Ok(()) => {
                 if hud_event.is_some() {
                     self.hud_probe.sent();
+                }
+                if visit.is_some() {
+                    self.visits.sent();
                 }
                 self.frame.requested();
                 Ok(true)
@@ -531,8 +581,14 @@ impl Controller {
     }
 
     /// Lets split-screen matches play themselves for a hidden check.
-    pub fn set_duel_probe(&mut self, enabled: bool) {
-        self.duel_probe = enabled;
+    pub fn set_duel_probe(&mut self, probe: Option<duel::DuelProbe>) {
+        self.duel_probe = probe;
+    }
+
+    /// Stands the first player at triggers and shoots the range's targets.
+    pub fn set_tour(&mut self, visits: tour::Visits, aim_targets: bool) {
+        self.visits = visits;
+        self.aim_targets = aim_targets;
     }
 
     /// Sends the duel's first player to the guns the second one drops.
@@ -543,6 +599,41 @@ impl Controller {
     /// The gun split-screen players carry.
     pub fn arm_versus(&mut self, guns: ge_core::combat::Arsenal) {
         self.versus_guns = Some(std::sync::Arc::new(guns));
+    }
+
+    /// The loadouts the menu's choice picks from. Others get
+    /// [`Self::arm_versus`]'s guns.
+    pub fn set_loadouts(
+        &mut self,
+        loadouts: impl Iterator<Item = (u32, ge_core::combat::Arsenal)>,
+    ) {
+        self.loadouts = loadouts
+            .map(|(key, guns)| (key, std::sync::Arc::new(guns)))
+            .collect();
+    }
+
+    /// Every gun the players start with. Any of them can end up with any.
+    fn starting_ids(&self, players: usize) -> Vec<ge_core::combat::GunId> {
+        let mut ids = Vec::new();
+        for guns in self.starting_guns(players).iter().flatten() {
+            for id in guns.guns().iter().map(ge_core::combat::Gun::id) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
+    }
+
+    fn starting_guns(
+        &self,
+        players: usize,
+    ) -> [Option<std::sync::Arc<ge_core::combat::Arsenal>>; split::MAX_PLAYERS] {
+        self.match_setup.loadouts.map(|key| {
+            let chosen = || self.loadouts.get(&key).or(self.versus_guns.as_ref());
+            let versus = (players > 1).then(chosen).flatten();
+            self.guns.as_ref().or(versus).cloned()
+        })
     }
 
     /// Hands every player this gun at the start and after each respawn.

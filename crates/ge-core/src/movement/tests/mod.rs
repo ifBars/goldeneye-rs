@@ -1,11 +1,13 @@
 //! Synthetic fixtures only: hand-chosen numbers and analytic frames, no
 //! extracted game data.
+mod barrier;
 mod body;
 mod commit;
 mod contact;
 mod crouch;
 mod fall;
 mod locomotion;
+mod vault;
 
 use super::body::{ItemPose, PathBody};
 use super::math::ZERO;

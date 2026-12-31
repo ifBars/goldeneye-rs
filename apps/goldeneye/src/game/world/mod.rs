@@ -156,6 +156,13 @@ impl OwnedWorld {
             .map_or_else(|_| Vec::new(), |triggers| triggers.take_sounds())
     }
 
+    /// The guns the level's triggers can give.
+    pub fn gun_ids(&self) -> Vec<ge_core::combat::GunId> {
+        self.triggers
+            .as_ref()
+            .map_or_else(|_| Vec::new(), |triggers| triggers.gun_ids())
+    }
+
     /// The level's boards that wait for a shot.
     pub fn boards(
         &self,
@@ -193,6 +200,21 @@ impl OwnedWorld {
         if let Ok(triggers) = &mut self.triggers {
             triggers.report_character(trigger, report);
         }
+    }
+
+    pub fn trigger_stand(&self, row: u16) -> Option<super::split::PlayerPose> {
+        self.triggers.as_ref().ok()?.stand(row)
+    }
+
+    pub fn take_crouch(&mut self) -> bool {
+        let triggers = self.triggers.as_mut().ok();
+        triggers.is_some_and(|triggers| triggers.take_crouch())
+    }
+
+    /// The level's closed doors.
+    pub fn barriers(&self) -> Vec<ge_core::combat::Board> {
+        let triggers = self.triggers.as_ref().ok();
+        triggers.map_or_else(Vec::new, |triggers| triggers.barriers())
     }
 
     pub fn board_shot(&mut self, trigger: ge_core::mission::triggers::TriggerId) {

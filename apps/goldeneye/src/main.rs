@@ -33,6 +33,8 @@ mod mesh_query;
 mod mission;
 mod navigation;
 mod path;
+mod phone_join;
+mod phone_view;
 mod placement_audit;
 mod portal_audit;
 mod profiles;
@@ -1335,16 +1337,7 @@ fn scene_materials(
         .collect::<std::collections::BTreeSet<_>>();
     for binding in used {
         let texture_hash = scene.geometry.texture_bindings[binding];
-        let tpl = edb.texture_tpl(texture_hash, 0)?;
-        let image = tpl.decode(0, 0)?;
-        materials.insert(
-            binding,
-            ge_render::MaterialImage {
-                image,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
+        materials.insert(binding, ge_render::MaterialImage::read(edb, texture_hash)?);
     }
     Ok(materials)
 }

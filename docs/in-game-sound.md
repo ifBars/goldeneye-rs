@@ -10,12 +10,15 @@ stop or delay play: an unknown, missing or undecodable one is silent and counted
 - `goldeneye::game_audio` turns events into voices. Its worker reads and decodes
   sounds from the supplied image into memory.
 - `frontend_audio` mixes up to 32 in-game voices beside the music and the menu
-  effects. When all are busy, the quietest gives way.
+  effects. When all are busy, the quietest gives way. Together they are turned
+  down smoothly above 70% of full scale, so bursts of gunfire are never cut off.
+  That limiter is a host adaptation.
 
 `--mute` never creates an output device, so nothing can be heard. Sounds still load
 and are counted: the report's `playback.game_audio` lists under `cues` how often each
 event happened and what answered it, and under `sounds` every resource that was asked
-for, whether it loaded, why not, and how often it was triggered. If the output device fails during a mission, the game
+for, whether it loaded, why not, how often it was triggered, and how many of its
+voices had no volume at all (`inaudible`). If the output device fails during a mission, the game
 reopens it up to three times and then plays on without sound.
 
 ## Two players, one pair of speakers
@@ -31,6 +34,8 @@ of layers. A few parts are host stand-ins:
 - left and right for a single player, and the pan angles of layers, which are unused
 - the footstep stride and the random numbers
 - crouched players make no footsteps; the source has quieter ones that are not read yet
+- a layer that names another sound ignores its own channel volume. The banks store
+  zero there every time, which would silence it
 - pick mode 6, whose controlling value is unknown, plays its layers at full level
 
 ## Source sounds

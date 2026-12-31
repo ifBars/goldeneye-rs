@@ -16,16 +16,17 @@ impl Rig {
 }
 
 pub(super) struct Player {
-    scene: GpuScene,
+    model: Model,
+    /// The model with each of its guns.
+    scenes: Vec<GpuScene>,
     animator: Animator,
     placement: Option<Placement>,
-    /// The last update posed the model.
-    pub(super) present: bool,
+    /// Which scene the last update posed.
+    pub(super) posed: Option<usize>,
 }
 
-/// One posed copy of the model for each local player.
+/// Each local player's own character.
 pub struct DrawnPlayers {
-    model: Box<Model>,
     pub(super) players: Vec<Player>,
 }
 
@@ -33,21 +34,26 @@ impl DrawnPlayers {
     pub fn upload(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        model: Box<Model>,
+        models: Vec<Model>,
         format: wgpu::TextureFormat,
-        players: usize,
     ) -> Result<Self> {
-        let players = (0..players)
-            .map(|_| {
+        let players = models
+            .into_iter()
+            .map(|model| {
                 Ok(Player {
-                    scene: model.rig.upload(device, queue, format)?,
+                    scenes: model
+                        .guns
+                        .iter()
+                        .map(|(_, set)| set.rig.upload(device, queue, format))
+                        .collect::<Result<_>>()?,
+                    model,
                     animator: Animator::default(),
                     placement: None,
-                    present: false,
+                    posed: None,
                 })
             })
             .collect::<Result<_>>()?;
-        Ok(Self { model, players })
+        Ok(Self { players })
     }
 
     /// Pose one player `seconds` after the last update. Call it once a frame,
@@ -58,6 +64,7 @@ impl DrawnPlayers {
         queue: &wgpu::Queue,
         player: usize,
         pose: Option<(Placement, Stance)>,
+        grip: Grip,
         seconds: f32,
     ) -> Result<()> {
         let player = self
@@ -70,11 +77,12 @@ impl DrawnPlayers {
             (None, None) => return Ok(()),
         };
         player.placement = Some(placement);
-        player.present = true;
         let vertices = player
             .animator
-            .step(&self.model, placement, stance, seconds)?;
-        player.scene.update_vertices(queue, &vertices)
+            .step(&player.model, placement, stance, grip, seconds)?;
+        let gun = player.model.held(player.animator.gun())?;
+        player.posed = Some(gun);
+        player.scenes[gun].update_vertices(queue, &vertices)
     }
 
     /// Draw a player into one view of targets that already hold the level.
@@ -88,62 +96,90 @@ impl DrawnPlayers {
         matrix: [f32; 16],
         view: ViewTarget,
     ) -> Result<bool> {
-        let Some(player) = self.players.get(player).filter(|player| player.present) else {
+        let Some(scene) = self
+            .players
+            .get(player)
+            .and_then(|player| player.scenes.get(player.posed?))
+        else {
             return Ok(false);
         };
-        player.scene.update_view(queue, view.index, matrix)?;
-        player
-            .scene
-            .encode_view(encoder, color, depth, Clear::Nothing, view);
+        scene.update_view(queue, view.index, matrix)?;
+        scene.encode_view(encoder, color, depth, Clear::Nothing, view);
         Ok(true)
     }
 }
 
-/// One posed copy of the arms for each local player's view.
+struct OwnArms {
+    arms: Arms,
+    /// The arms with each gun.
+    scenes: Vec<GpuScene>,
+    motion: ArmsMotion,
+}
+
+/// Each local player's own arms.
 pub struct DrawnArms {
-    arms: Box<Arms>,
-    players: Vec<(GpuScene, ArmsMotion)>,
+    players: Vec<OwnArms>,
+}
+
+/// What a player's own arms need to know each frame.
+#[derive(Debug, Clone, Copy)]
+pub struct Hands<'a> {
+    pub camera: &'a CameraView,
+    pub matrix: [f32; 16],
+    pub position: [f32; 3],
+    pub grip: Grip,
+    /// Since the last frame.
+    pub seconds: f32,
 }
 
 impl DrawnArms {
     pub fn upload(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        arms: Box<Arms>,
+        arms: Vec<Arms>,
         format: wgpu::TextureFormat,
-        players: usize,
     ) -> Result<Self> {
-        let players = (0..players)
-            .map(|_| {
-                Ok((
-                    arms.rig.upload(device, queue, format)?,
-                    ArmsMotion::default(),
-                ))
+        let players = arms
+            .into_iter()
+            .map(|arms| {
+                Ok(OwnArms {
+                    scenes: arms
+                        .guns
+                        .iter()
+                        .map(|(_, set)| set.rig.upload(device, queue, format))
+                        .collect::<Result<_>>()?,
+                    arms,
+                    motion: ArmsMotion::default(),
+                })
             })
             .collect::<Result<_>>()?;
-        Ok(Self { arms, players })
+        Ok(Self { players })
     }
 
-    /// Draw a player's own arms over their finished view, `seconds` after the
-    /// last frame. They ignore the level's depth, so that a wall cannot cut
-    /// the pistol off. Whether the original does so is not known. Call it at
-    /// most once a frame for each player: the view is its player's.
+    /// Draw a player's own arms over their finished view. They ignore the
+    /// level's depth, so that a wall cannot cut the gun off. Whether the
+    /// original does so is not known. Call it at most once a frame for each
+    /// player: the view is its player's.
     pub fn encode(
         &mut self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         [color, depth]: [&wgpu::TextureView; 2],
-        (camera, matrix): (&CameraView, [f32; 16]),
+        hands: Hands<'_>,
         view: ViewTarget,
-        (grip, seconds): (Grip, f32),
     ) -> Result<()> {
-        let (scene, motion) = self
+        let OwnArms {
+            arms,
+            scenes,
+            motion,
+        } = self
             .players
             .get_mut(view.index)
             .context("drawn arms index is out of range")?;
-        motion.step(grip, seconds);
-        scene.update_vertices(queue, &self.arms.corners(motion, grip, camera)?)?;
-        scene.update_view(queue, view.index, matrix)?;
+        motion.step(arms, hands.grip, hands.position, hands.seconds)?;
+        let scene = &scenes[arms.held(motion.gun())?];
+        scene.update_vertices(queue, &arms.corners(motion, hands.camera)?)?;
+        scene.update_view(queue, view.index, hands.matrix)?;
         scene.encode_view(encoder, color, depth, Clear::Depth, view);
         Ok(())
     }

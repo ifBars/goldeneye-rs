@@ -49,7 +49,6 @@ Some slots are not handled here. `dispatch` returns `Pending` with an
 
 - Default receive slot `80023c70`: shared runtime.
 - Generic and CommonBe: shared runtime.
-- The Range82 item-control messages 0x10, 0x11, 0xa5, 0xa6 and 0xa9.
 
 SourceNull rows create no runtime object.
 
@@ -91,6 +90,11 @@ SourceNull rows create no runtime object.
   take routine inside a second radius (numeric2) and 1.5 units of height,
   unless numeric3 bit 0x100 is set. Numeric3 bit31 finishes it on the next
   call.
+- Range0c is a button and Range82 a door. `range_use` says when each offers Use
+  and what a press sends. Numeric1 holds a button's action, numeric2 the reach,
+  numeric3 its switches (0x4 messages, 0x10 event 0x105, 0x100 off, 0x200 the
+  player must stand behind it and look along it). A door's numeric6 bit 0x1 is its
+  lock.
 - Radius88 draws a floor of the map overlay each frame while the player is in
   its radius.
 - Range0c/82, Radius74, Shape71, AuxAc and Common8a follow the slot rules in

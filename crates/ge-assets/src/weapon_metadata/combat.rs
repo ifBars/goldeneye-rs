@@ -37,12 +37,17 @@ pub struct CombatRow {
     pub magazine: u8,
     /// `+0x0e`: full magazines carried as reserve.
     pub reserve_magazines: u8,
+    /// `+0x0f` is above zero: reloads go in one round at a time.
+    pub loads_single_rounds: bool,
     /// `+0x10`.
     pub rounds_per_second: f32,
     /// `+0x14`, in units per second.
     pub projectile_speed: f32,
     /// `+0x40`, in seconds.
     pub projectile_life: f32,
+    /// `+0x3c`: a float, the spread of a shotgun's pellets. Raw because other
+    /// guns do not use it.
+    pub pellet_spread_raw: u32,
     /// `+0x28..=+0x34`: the firing modes the weapon offers, as raw words. It
     /// starts in the first.
     pub modes_raw: [u32; 4],
@@ -56,7 +61,7 @@ pub struct CombatRow {
     pub multiplayer_aimed: AccuracyRow,
     /// `+0xfc`: multiplies the still and moving accuracy of a crouched player.
     pub multiplayer_crouched_accuracy: f32,
-    /// `+0x10c`: view angle while aiming in multiplayer, in degrees.
+    /// `+0x110`: view angle while aiming in multiplayer, in degrees.
     pub multiplayer_aimed_view: f32,
     /// `+0x188` and `+0x18c`: the ammunition items' inventory keys.
     pub reserve_key: u32,
@@ -73,17 +78,22 @@ pub enum Mode {
 }
 
 impl CombatRow {
-    /// The mode the weapon starts in; `None` if it has none.
-    pub fn first_mode(&self) -> Result<Option<Mode>> {
-        Ok(Some(match self.modes_raw[0] {
-            u32::MAX => return Ok(None),
-            0x4b10_0001 => Mode::Semi,
-            0x4b10_0002 => Mode::Automatic,
-            0x4b10_0003 => Mode::Burst(3),
-            0x4b10_0004 => Mode::Burst(5),
-            0x4b10_0005 => Mode::Launcher,
-            raw => bail!("unknown weapon firing mode {raw:#010x}"),
-        }))
+    /// The modes in the order the fire-mode button takes, starting mode first.
+    pub fn modes(&self) -> Result<Vec<Mode>> {
+        self.modes_raw
+            .into_iter()
+            .take_while(|raw| !matches!(*raw, 0 | u32::MAX))
+            .map(|raw| {
+                Ok(match raw {
+                    0x4b10_0001 => Mode::Semi,
+                    0x4b10_0002 => Mode::Automatic,
+                    0x4b10_0003 => Mode::Burst(3),
+                    0x4b10_0004 => Mode::Burst(5),
+                    0x4b10_0005 => Mode::Launcher,
+                    raw => bail!("unknown weapon firing mode {raw:#010x}"),
+                })
+            })
+            .collect()
     }
 }
 
@@ -96,9 +106,36 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
 
 /// The registered row with this primary key (`4bxxxxxx`).
 pub fn find_combat_row(edb: &Edb, row_key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
-    find_registered(edb, maximum_rows, |primary_key, _| primary_key == row_key)?
+    find_registered(edb, maximum_rows, |row| row.primary_key == row_key)?
         .map(|inventory| read(edb, &inventory, maximum_rows))
         .transpose()
+}
+
+/// A row that replaces a gun's own while it has an attachment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Silenced,
+    /// What the grenade launcher under the gun fires.
+    Launcher,
+}
+
+/// The first registered row of this kind for an inventory key, as the original
+/// picks it (`8014b300`).
+pub fn find_combat_variant(
+    edb: &Edb,
+    key: u32,
+    variant: Variant,
+    maximum_rows: usize,
+) -> Result<Option<CombatRow>> {
+    find_registered(edb, maximum_rows, |row| {
+        let marked = match variant {
+            Variant::Silenced => row.byte_8_raw,
+            Variant::Launcher => row.byte_9_raw,
+        };
+        row.inventory_key == key && marked == 1
+    })?
+    .map(|inventory| read(edb, &inventory, maximum_rows))
+    .transpose()
 }
 
 fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result<CombatRow> {
@@ -158,16 +195,18 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         inventory_key: inventory.inventory_key,
         magazine: primary.row(index)?[0x0d],
         reserve_magazines: primary.row(index)?[0x0e],
+        loads_single_rounds: primary.row(index)?[0x0f] > 0,
         rounds_per_second: f32::from_bits(words[0x10 / 4]),
         projectile_speed: f32::from_bits(words[0x14 / 4]),
         projectile_life: f32::from_bits(words[0x40 / 4]),
+        pellet_spread_raw: words[0x3c / 4],
         modes_raw: std::array::from_fn(|at| words[0x28 / 4 + at]),
         single_player: damage(&normal(1)?),
         multiplayer: damage(&multiplayer),
         multiplayer_hip: accuracy(0xd4),
         multiplayer_aimed: accuracy(0xe8),
         multiplayer_crouched_accuracy: at(0xfc),
-        multiplayer_aimed_view: at(0x10c),
+        multiplayer_aimed_view: at(0x110),
         reserve_key: inventory.ammunition_raw[0],
         magazine_key: inventory.ammunition_raw[1],
     };

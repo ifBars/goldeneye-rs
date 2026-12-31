@@ -34,6 +34,17 @@ fn the_air_and_a_low_ceiling_refuse_the_toggle() {
 }
 
 #[test]
+fn a_scene_lowers_the_player_who_then_stands_up_as_usual() {
+    let mut crouch = Crouch::default();
+    crouch.lower();
+    crouch.lower();
+    wait(&mut crouch, 2.);
+    assert!(crouch.crouched() && crouch.amount() > 0.99);
+    crouch.step(true, true, || true, DT);
+    assert!(!crouch.crouched());
+}
+
+#[test]
 fn the_view_goes_down_faster_than_up() {
     let mut crouch = Crouch::default();
     crouch.step(true, true, || true, 0.1);

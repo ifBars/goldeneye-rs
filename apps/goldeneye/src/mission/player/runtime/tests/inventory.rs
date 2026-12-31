@@ -6,6 +6,7 @@ fn fresh_admission_never_silently_drops_ammo_or_alternate_metadata() {
         primary_key: 0x4b00_00a5,
         type_key: 0x4b20_0000,
         category_key: 0x4b10_0001,
+        byte_8_raw: 0,
         byte_9_raw: 0,
         ammunition_raw: [0, 0],
         source_index: 0,

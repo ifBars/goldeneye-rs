@@ -39,7 +39,7 @@ pub(super) struct Happened<'a> {
     pub poses: [Option<PlayerPose>; MAX_PLAYERS],
     pub living: [bool; MAX_PLAYERS],
     pub accuracy: [Option<f32>; MAX_PLAYERS],
-    /// Who fired a shot.
+    /// Who fired a shot that the radar shows.
     pub fired: [bool; MAX_PLAYERS],
     pub radar: versus::Radar,
     pub scoreboard: [bool; MAX_PLAYERS],

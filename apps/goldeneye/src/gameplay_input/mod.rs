@@ -26,6 +26,7 @@ pub mod devices;
 pub mod gamepad;
 pub mod keyboard;
 pub mod local_players;
+pub mod phone;
 pub mod player;
 pub mod script;
 #[cfg(windows)]

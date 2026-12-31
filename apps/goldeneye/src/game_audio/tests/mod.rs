@@ -141,6 +141,44 @@ fn a_source_program_sets_level_pitch_delay_and_range() {
 }
 
 #[test]
+fn a_layer_that_names_another_sound_ignores_its_stored_volume_of_zero() {
+    let (inner, outer) = (0x2d70_0001, 0x2d70_0002);
+    let mut bytes = programmed_bank(inner);
+    let (row, pair, layer) = (0x864, 0xb00, 0xb10);
+    put(&mut bytes, 0x814, 2);
+    put(&mut bytes, row, outer);
+    put(&mut bytes, row + 4, 0xa00 - (row as u32 + 4));
+    put(&mut bytes, row + 8, pair - (row as u32 + 8));
+    bytes[row + 12] = 1;
+    put(&mut bytes, pair as usize, layer - pair);
+    put(&mut bytes, pair as usize + 4, inner);
+    bytes[layer as usize + 0xb] = 2;
+    bytes[layer as usize + 0xe] = 1;
+    let bank = Bank::read(&bytes, 0x2d50_0001, Budget::default()).unwrap();
+    let sound = bank.find_sound(outer).unwrap().unwrap();
+    assert_eq!(sound.program().unwrap().layers[0].channel_volumes, [[0, 0]]);
+    let mut program = Program::decode(bank, sound, [2., 30.]).unwrap();
+    let voices = program.play([1.; 2], 0., &mut Random::default());
+    // Both sounds are at half volume, a quarter in gain.
+    assert_eq!(voices[0].gains, [0.0625; 2]);
+}
+
+#[test]
+fn voices_mixed_at_no_volume_are_reported() {
+    let sound = 0x2d70_0001;
+    let mut bytes = programmed_bank(sound);
+    bytes[0x930] = 0;
+    let bank = Bank::read(&bytes, 0x2d50_0001, Budget::default()).unwrap();
+    let source = bank.find_sound(sound).unwrap().unwrap();
+    let mut game = audio();
+    let silent = Program::decode(bank, source, [2., 30.]).unwrap();
+    game.sounds.insert(sound, Slot::Ready(silent));
+    let event = SoundEvent::everywhere(Cue::Resource { sound });
+    game.play(&[event], &[EARS], None);
+    assert_eq!(game.evidence().sounds["0x2d700001"].inaudible, 1);
+}
+
+#[test]
 fn a_decoded_source_sound_replaces_the_stand_in_and_can_be_stopped() {
     let (mut game, mut output) = (audio(), silent_output());
     let sound = 0x2d70_0001;

@@ -1,8 +1,10 @@
 //! Explicit raw type-102 frame decoding, before root bias, format conversion,
 //! skin mapping or skeleton commit. Integer frames follow `8029bb00`; direct
 //! fractional frames follow `8029ca30`, including its one-pass endpoint search,
-//! unfused translation lerp and quaternion interpolation. The first supported
-//! format is 1..128 frames. Auxiliary channels are not part of this payload: on
+//! unfused translation lerp and quaternion interpolation. Clips of up to
+//! [`MAXIMUM_FRAMES`] decode alike, but past 128 frames each record opens with a
+//! seek table that has to be stepped over. Auxiliary channels are not part of
+//! this payload: on
 //! the supported image its records end with the last bone's rotation, whatever
 //! the auxiliary count, so they stay undecoded here. Host f32/FMA ordering
 //! follows the source polynomial path; this does not establish native
@@ -18,6 +20,9 @@ use crate::animation::rotation::interpolate;
 use anyhow::{Context, Result, ensure};
 use stream::Stream;
 
+/// A host bound, well above the longest clip seen.
+pub const MAXIMUM_FRAMES: u16 = 1024;
+
 pub fn decode(
     payload: &[u8],
     layout: Layout,
@@ -30,7 +35,7 @@ pub fn decode(
         frame < u32::from(layout.frame_count),
         "skeletal frame index is out of range"
     );
-    let mut stream = Stream::new(payload, budget)?;
+    let mut stream = Stream::new(payload, layout.frame_count, budget)?;
     let mut result = DecodedFrame {
         frame,
         rotations: Vec::new(),
@@ -114,7 +119,7 @@ pub fn decode_fractional(
     let frames = [frames[0] as u32, frames[1] as u32];
     let fraction = position - truncated;
     let powers = frames.map(|frame| powers(frame, layout.frame_count));
-    let mut stream = Stream::new(payload, budget)?;
+    let mut stream = Stream::new(payload, layout.frame_count, budget)?;
     let mut result = DecodedFractionalFrame {
         position_bits,
         rotations: Vec::new(),
@@ -182,8 +187,8 @@ pub fn decode_fractional(
 
 fn validate_layout(layout: Layout, budget: Budget) -> Result<usize> {
     ensure!(
-        (1..=128).contains(&layout.frame_count),
-        "unsupported skeletal frame count; supported range is 1..128"
+        (1..=MAXIMUM_FRAMES).contains(&layout.frame_count),
+        "unsupported skeletal frame count; supported range is 1..{MAXIMUM_FRAMES}"
     );
     ensure!(
         layout.rotation_count > 0 && layout.rotation_count <= 128,

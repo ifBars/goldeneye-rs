@@ -6,9 +6,11 @@
 //! On foot `8010dbe0` clears the root-motion byte (+0x57c), so the commit
 //! moves by the `8010c880` velocity, not by animation root motion.
 use anyhow::{Context, Result, ensure};
+use ge_assets::edge_lines::EdgeLine;
 use ge_core::{
     animation::rotation::euler_order4_matrix,
     camera::{BobGlobals, BobPosture, BobPresets, BobState, update_bob_state},
+    combat::Board,
     input::{
         Buttons, ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep,
         PlayerTurnSets, ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings,
@@ -16,27 +18,31 @@ use ge_core::{
         yaw_input,
     },
     movement::{
+        barrier,
         body::{CONTACT_GROUND, CONTACT_TOUCH, FrameTiming, ItemPose, PathBody},
         commit::{self, PlayerMotion},
         contact::{
             pass::{self, ItemComponent, PassEnvironment},
             record::{ContactRecord, RecordTriangle, TriangleSource},
             request::ContactRequest,
+            shape::{BODY_SHAPE_OFFSET, PhysicsShape},
         },
-        crouch::Crouch,
+        crouch::{CROUCHED_BODY, Crouch, STANDING_ROOM},
         locomotion,
         math::{Vec4, ZERO},
         stick::{self, Intake},
+        vault::{Edge, Kind, Vault},
     },
 };
 use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
 use super::{
-    host_aim::{self, Drive, HostAim},
+    host_aim::{self, HostAim},
     live_input::{Actor, LiveInput, dual_analog},
     presentation::AimPoint,
     split::PlayerPose,
+    stick_aim::{self, Stick, StickAim},
 };
 use crate::{
     game::player::MovementOwners,
@@ -53,6 +59,8 @@ pub(in crate::game) const STAND_SPEED: f32 = 4.2;
 pub(in crate::game) const AIM_SPEED: f32 = f32::from_bits(0x4026_6666);
 pub(in crate::game) const CROUCH_SPEED: f32 = f32::from_bits(0x400c_cccd);
 pub(in crate::game) const CROUCH_AIM_SPEED: f32 = f32::from_bits(0x3ff3_3333);
+/// The standing body, for closed doors.
+const BODY_HEIGHT: f32 = 1.65;
 /// Aim entry, weapons and the other command actions; the third-person pose
 /// writes; the first-person bone bob and height offsets.
 const UNBOUND: [&str; 3] = [
@@ -73,9 +81,14 @@ pub(crate) struct Evidence {
     pub static_contact_candidates: usize,
     pub resolved_contact_passes: u64,
     pub grounded_frames: u64,
+    /// Edges in the loaded maps, and moves over or onto them.
+    pub vault_edges: usize,
+    pub vaults: u64,
     pub floor_stable_frames: u64,
     pub wall_contact_frames: u64,
     pub wall_stopped_frames: u64,
+    /// Frames a closed door held the player back.
+    pub door_stopped_frames: u64,
     pub retained_actor_items: usize,
     pub other_physics_actor_items: usize,
     pub actor_contact_items: usize,
@@ -95,6 +108,10 @@ pub(crate) struct Evidence {
     pub pointer_frames: u64,
     /// Frames whose pointer rate turned the item.
     pub turn_frames: u64,
+    /// Dual-analog frames an enemy slowed the turn, and pulled the view.
+    pub assist_slow_frames: u64,
+    pub assist_pull_frames: u64,
+    pub assist_checks: stick_aim::AssistChecks,
     pub last_cursor: [f32; 2],
     pub last_look: [f32; 2],
     /// Item Euler y before the first commit and after the latest one.
@@ -112,6 +129,9 @@ pub(crate) struct Evidence {
 /// EDB owners stay in `MissionContext`; queries validate this list before use.
 struct StaticCollisionWorld {
     maps: Vec<(u32, u32, usize)>,
+    /// The edges to vault or climb of every loaded map. A level's edges can all
+    /// be in another map than the one whose walls surround the player.
+    edges: Vec<Edge>,
 }
 
 impl StaticCollisionWorld {
@@ -128,7 +148,13 @@ impl StaticCollisionWorld {
             })
             .collect::<Vec<_>>();
         ensure!(!maps.is_empty(), "live collision world has no loaded maps");
-        Ok(Self { maps })
+        let edges = edges(
+            context
+                .trigger_maps()?
+                .iter()
+                .map(|map| map.source.map_edge_lines(map.data.descriptor.stored_hash)),
+        );
+        Ok(Self { maps, edges })
     }
 
     fn validate(&self, context: &crate::mission::MissionContext) -> Result<()> {
@@ -146,6 +172,25 @@ impl StaticCollisionWorld {
             );
         }
         Ok(())
+    }
+
+    /// Whether nothing in the level is right above a player's feet for as far
+    /// as standing up needs. The original's probe is not reconstructed.
+    fn room_to_stand(
+        &self,
+        context: &crate::mission::MissionContext,
+        feet: [f32; 3],
+    ) -> Result<bool> {
+        // Starts a little up so the floor itself does not count.
+        const LIFT: f32 = 0.2;
+        let [x, y, z] = feet;
+        let above = super::live_weapon::level_distance(
+            context,
+            [x, y + LIFT, z],
+            [0., 1., 0.],
+            STANDING_ROOM - LIFT,
+        )?;
+        Ok(above.is_none())
     }
 
     fn collect(
@@ -179,6 +224,23 @@ impl StaticCollisionWorld {
             .add_contacts(context, request, &mut contacts)?;
         Ok(contacts)
     }
+}
+
+/// The edges of all the maps together. A map that cannot be read has none.
+fn edges(maps: impl Iterator<Item = Result<Vec<EdgeLine>>>) -> Vec<Edge> {
+    maps.flat_map(|lines| {
+        lines.unwrap_or_else(|error| {
+            eprintln!("a map has no vaulting: {error:#}");
+            Vec::new()
+        })
+    })
+    .filter_map(|line| {
+        Some(Edge {
+            kind: Kind::from_raw(line.kind_raw)?,
+            points: line.points,
+        })
+    })
+    .collect()
 }
 
 struct LiveContactEnvironment<'a> {
@@ -252,6 +314,7 @@ struct Look {
 pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
+    stick_aim: StickAim,
     aim_point: Option<AimPoint>,
     /// The latest aim settings, kept while the player has no device.
     last_aim: AimInput,
@@ -263,8 +326,13 @@ pub(super) struct LiveMovement {
     motion: PlayerMotion,
     fall: super::live_fall::LiveFall,
     crouch: Crouch,
+    vault: Option<Vault>,
+    /// Use went down in the last frame and nothing has answered it yet.
+    use_pressed: bool,
     presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
+    /// Closed doors.
+    barriers: Vec<Board>,
     /// Where the other local player's feet are, while they are alive.
     neighbour: Option<[f32; 3]>,
     /// Whether this player is the one to step off a spot both stand on.
@@ -279,6 +347,7 @@ impl LiveMovement {
         Ok(Self {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
+            stick_aim: StickAim::default(),
             aim_point: None,
             last_aim: AimInput::default(),
             frozen: false,
@@ -289,18 +358,27 @@ impl LiveMovement {
             motion: standing_motion(),
             fall: Default::default(),
             crouch: Crouch::default(),
+            vault: None,
+            use_pressed: false,
             presses: Default::default(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
+                vault_edges: collision.edges.len(),
                 pending: UNBOUND.to_vec(),
                 scope: SCOPE,
                 ..Evidence::default()
             },
             pending: BTreeSet::new(),
+            barriers: Vec::new(),
             neighbour: None,
             yields: false,
             collision,
         })
+    }
+
+    /// The closed doors the next steps cannot pass.
+    pub fn set_barriers(&mut self, barriers: Vec<Board>) {
+        self.barriers = barriers;
     }
 
     pub fn evidence(&self) -> &Evidence {
@@ -366,6 +444,7 @@ impl LiveMovement {
         self.motion = standing_motion();
         self.fall = Default::default();
         self.crouch = Crouch::default();
+        self.vault = None;
         self.locomotion = standing_locomotion();
         Ok(())
     }
@@ -386,6 +465,10 @@ impl LiveMovement {
         x.hypot(y).min(1.)
     }
 
+    pub fn lower(&mut self) {
+        self.crouch.lower();
+    }
+
     pub fn crouch(&self) -> Crouch {
         self.crouch
     }
@@ -393,6 +476,36 @@ impl LiveMovement {
     /// The player left the ground in a fall and cannot aim.
     pub fn falling(&self) -> bool {
         self.fall.falling()
+    }
+
+    /// Whether Use went down in the last frame. The first to ask answers the
+    /// press, so what a press does is decided by the order of the callers.
+    pub fn take_use(&mut self) -> bool {
+        std::mem::take(&mut self.use_pressed)
+    }
+
+    /// Starts a vault or a climb if the player at `pose` can do one.
+    pub fn start_vault(
+        &mut self,
+        context: &crate::mission::MissionContext,
+        pose: PlayerPose,
+    ) -> Result<()> {
+        if self.vault.is_some() || self.fall.falling() {
+            return Ok(());
+        }
+        let edges = &self.collision.edges;
+        self.vault = Vault::start(edges, pose.position, pose.yaw, |origin, way, length| {
+            // An edge beside something unreadable counts as blocked.
+            super::level_line::trace(context, origin, way, length)
+                .map_or(Some(0.), |contact| contact.map(|contact| contact.distance))
+        });
+        self.evidence.vaults += u64::from(self.vault.is_some());
+        Ok(())
+    }
+
+    /// The player is on the way over or up and cannot use a gun.
+    pub fn vaulting(&self) -> bool {
+        self.vault.is_some()
     }
 
     /// Damage from falls since the last call, as a fraction of full health.
@@ -420,6 +533,7 @@ impl LiveMovement {
         elapsed: Duration,
     ) -> Result<()> {
         self.held = None;
+        self.use_pressed = false;
         self.collision.validate(context)?;
         // Motion totals run on, so a player who gets a device back or thaws
         // does not turn by what they missed.
@@ -461,13 +575,17 @@ impl LiveMovement {
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
         let centred = aim.style == AimStyle::Centred;
+        let mouse_look = centred && (!dual || aim.drag);
         let aim_mode = if dual || centred { 0 } else { aim.mode };
         if centred && let ChannelInput::Remote(remote) = &mut input.sample {
             // Mouse motion replaces the pointer, which rests at the centre.
             remote.pointer = [0.; 2];
             remote.pointer_valid = 1;
         }
-        let settings = player_turn_settings(&facts, aim_mode, dual)?;
+        let mut settings = player_turn_settings(&facts, aim_mode, dual)?;
+        if dual {
+            settings = stick_aim::with_speeds(settings, &aim);
+        }
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
                 || format!("player word {offset:#x} is unknown"),
@@ -485,6 +603,7 @@ impl LiveMovement {
             Actor {
                 aiming: facts.aiming,
                 look_lock: facts.look_lock,
+                invert_y: aim.stick.invert,
                 turn_ramp: facts.turn_ramp,
             },
             settings,
@@ -492,14 +611,16 @@ impl LiveMovement {
             dt,
         )?;
         self.held = Some((input.device, frame.held));
-        // The body keeps its standing collision shape, so wherever the player
-        // is there is room to stand up.
-        self.crouch.step(
-            self.presses.pressed(self.held, crouch_button(input.device)),
-            !self.fall.falling(),
-            || true,
-            dt,
-        );
+        let toggles = self.presses.pressed(self.held, crouch_button(input.device));
+        let room = !toggles
+            || !self.crouch.crouched()
+            || self
+                .collision
+                .room_to_stand(context, item_pose(owners.item).position)?;
+        self.crouch.step(toggles, !self.fall.falling(), || room, dt);
+        // The GameCube's A does something else while Z is held.
+        let shifted = input.device == ControlDevice::GameCube && frame.held.contains(Buttons::ZR);
+        self.use_pressed = !shifted && self.presses.pressed(self.held, use_button(input.device));
         self.presses.end_frame(self.held);
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
@@ -522,10 +643,13 @@ impl LiveMovement {
         let intake = movement_intake(command.raw_move, command.movement)?;
 
         // 8010c880: velocity, then the turn and pitch rates.
-        let rates = turn_rate(settings, facts.look_lock, aim_mode).map(|rate| rate * zoom);
+        // A stick has its own aimed speeds instead of the zoom.
+        let rates = turn_rate(settings, facts.look_lock, aim_mode)
+            .map(|rate| if dual { rate } else { rate * zoom });
         let mut ctx = locomotion::Context {
             dt,
-            speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming),
+            speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming)
+                * aim.sights.pace,
             yaw_velocity: 0.,
             turn_rate: rates[0],
             unclamped_move: false,
@@ -538,26 +662,40 @@ impl LiveMovement {
         let velocity = locomotion::velocity(self.locomotion.approached_magnitude, &intake, ctx)?;
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
-        if centred {
-            let drive = if dual {
-                Drive::Stick { look: turn, rates }
-            } else {
-                Drive::Mouse(motion)
-            };
+        if mouse_look {
             if !facts.turn_blocked
                 && !facts.look_lock
-                && let Some((yaw_velocity, next)) = host_aim::turn(aim, drive, pitch, dt)
+                && let Some((yaw_velocity, next)) = host_aim::turn(motion, pitch, dt)
             {
                 ctx.yaw_velocity = yaw_velocity;
                 pitch = next;
             }
         } else if !facts.turn_blocked {
-            ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
+            let mut pitch_rate = rates[1];
+            if dual {
+                let item = &owners.item;
+                let [x, y, z, _] = item.position_bits().map(f32::from_bits);
+                let [move_x, move_y] = command.movement;
+                let stick = Stick {
+                    look: turn,
+                    rates,
+                    push: move_x.hypot(move_y).min(1.),
+                    position: [x, y, z],
+                    yaw: f32::from_bits(item.rotation_bits()[1]),
+                };
+                let turned = self.stick_aim.turn(&stick, &aim, dt);
+                ctx.yaw_velocity = turned.yaw_velocity;
+                pitch_rate = turned.pitch_rate;
+                self.evidence.assist_slow_frames += u64::from(turned.slowed);
+                self.evidence.assist_pull_frames += u64::from(turned.pulled);
+            } else {
+                ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
+            }
             if !frame.auto_centred {
                 pitch = step_pitch(PitchStep {
                     pitch,
                     look_y: turn[1],
-                    rate_y: rates[1],
+                    rate_y: pitch_rate,
                     gain: LOOK_GAIN,
                     actor_scale: dt,
                     gated: false,
@@ -588,7 +726,7 @@ impl LiveMovement {
         let yaw_velocity = ctx.yaw_velocity;
         let gait_yaw = |velocity: f32| {
             let top = LOOK_GAIN * rates[0];
-            if centred {
+            if mouse_look {
                 velocity.clamp(-top, top)
             } else {
                 velocity
@@ -665,6 +803,35 @@ impl LiveMovement {
             owners.reset.store_live_word(offset, value.to_bits())?;
         }
 
+        if let Some(vault) = &mut self.vault {
+            let (position, yaw) = vault.step(dt);
+            if vault.finished() {
+                // The next step rebuilds the body from its constructor state,
+                // and a landing without a floor falls.
+                self.vault = None;
+                self.body = None;
+                self.motion = standing_motion();
+                self.fall = Default::default();
+            }
+            self.locomotion = standing_locomotion();
+            for offset in [0x99c, 0x9a0, 0x9a4] {
+                owners.reset.store_live_word(offset, 0)?;
+            }
+            let bits = [position[0], position[1], position[2], 0.].map(f32::to_bits);
+            let zone = crate::game::world::zones::player_origin(context, bits)?;
+            let yaw = wrap_pitch(yaw);
+            owners
+                .item
+                .set_pose(bits, [0., yaw, 0., 0.].map(f32::to_bits));
+            owners.item.set_zone(zone.callback_zone);
+            self.evidence.after = Some(position);
+            self.evidence.yaw = yaw;
+            self.evidence.pitch = pitch;
+            self.evidence.speed_coordinate = 0.;
+            self.publish_pending();
+            return Ok(());
+        }
+
         // 8012a1d0 with +0x57c clear.
         self.motion.dt = dt;
         self.motion.local_velocity = velocity.local_velocity;
@@ -701,10 +868,13 @@ impl LiveMovement {
             None,
             &euler_order4_matrix,
         )?;
-        let shape = ge_core::movement::contact::shape::PhysicsShape::from_physics_owner(
-            owners.physics,
-            ge_core::movement::contact::shape::BODY_SHAPE_OFFSET,
-        )?;
+        let (shape, height) = if self.crouch.crouched() {
+            let [height, width] = CROUCHED_BODY;
+            (PhysicsShape::upright(height, width), height)
+        } else {
+            let shape = PhysicsShape::from_physics_owner(owners.physics, BODY_SHAPE_OFFSET)?;
+            (shape, BODY_HEIGHT)
+        };
         let outcome = body.step(
             &mut pose,
             FrameTiming {
@@ -745,6 +915,14 @@ impl LiveMovement {
             &mut environment,
             &mut LiveTriangleProvider(&triangle_source),
         )?;
+        for barrier in &self.barriers {
+            let [from, to] = [before4, pose.position].map(|[x, y, z, _]| [x, y, z]);
+            let held = barrier::hold(barrier, shape.extent(), height, from, to);
+            if held != to {
+                self.evidence.door_stopped_frames += 1;
+                pose.position[..3].copy_from_slice(&held);
+            }
+        }
         self.evidence.static_contact_queries += 1;
         self.evidence.static_contact_candidates = environment.static_candidates;
         self.evidence.resolved_contact_passes += 1;
@@ -894,6 +1072,14 @@ const fn crouch_button(device: ControlDevice) -> Buttons {
     }
 }
 
+/// Use in the fresh profile's preset for each device.
+const fn use_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote | ControlDevice::GameCube => Buttons::A,
+        ControlDevice::Classic => Buttons::B,
+    }
+}
+
 fn standing_motion() -> PlayerMotion {
     PlayerMotion {
         dt: 0.,
@@ -945,3 +1131,7 @@ fn movement_intake(raw: [f32; 2], movement: [f32; 2]) -> Result<Intake> {
         look_polar: stick::polar([0.; 2], 1.),
     })
 }
+
+#[cfg(test)]
+#[path = "tests/live_movement.rs"]
+mod tests;

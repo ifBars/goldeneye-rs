@@ -2,6 +2,7 @@
 //!
 //! The rules are `ge_core::combat::take_placed`'s. The trigger keeps the
 //! remaining rounds in its own words, as the original does.
+use super::Offer;
 use ge_core::{
     combat::{
         Ammo, Arsenal, Ground, Gun, GunId, Reach, Taken, WeaponSpec, random_fill, take_placed,
@@ -28,12 +29,16 @@ pub(in crate::game) struct Hands<'a> {
     pub use_pressed: bool,
     /// What the pass did, for the HUD.
     pub taken: Taken,
+    /// A button or door in reach, which has Use before any gun.
+    pub offer: Option<Offer>,
 }
 
 /// The gun a trigger holds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::game) struct Placed {
     pub inventory_key: u32,
+    /// What the trigger is authored with.
+    pub attachments: u32,
     pub spec: WeaponSpec,
 }
 

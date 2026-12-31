@@ -88,6 +88,10 @@ pub struct Evidence {
     pub placed_guns: usize,
     /// Shots that met a waiting target.
     pub targets_shot: u64,
+    pub doors: usize,
+    pub doors_open: usize,
+    /// Presses of Use that worked a button or a door.
+    pub ranges_used: u64,
     pub characters_spawned: u64,
     pub sequences_playing: usize,
     pub sequence_busy: bool,
