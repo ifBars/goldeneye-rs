@@ -1,5 +1,5 @@
 use super::*;
-use ge_core::combat::{GunId, STAND_IN_PISTOL, WeaponSpec};
+use ge_core::combat::{GunId, Pellets, STAND_IN_PISTOL, WeaponSpec};
 
 const DT: f32 = 1. / 60.;
 const FIRE: Option<(ControlDevice, Buttons)> = Some((ControlDevice::Remote, Buttons::B));
@@ -321,4 +321,41 @@ fn a_melee_blocks_the_trigger_and_lands_once() {
         assert_eq!(live, 1, "{device:?}");
         assert!(shots > 0, "{device:?}");
     }
+}
+
+#[test]
+fn a_shell_sends_one_pellet_in_each_frame() {
+    let spec = WeaponSpec {
+        pellets: Pellets {
+            count: 5,
+            cone: 0.1,
+        },
+        ..STAND_IN_PISTOL
+    };
+    let id = GunId {
+        inventory_key: 1,
+        attachments: 0,
+    };
+    let mut weapon = LiveWeapon::default();
+    weapon.equip(Arsenal::new(vec![Gun::full(id, spec).unwrap()]).unwrap());
+    weapon.step(0, REST, centred(), DT).unwrap();
+    let pellets: Vec<_> = (0..10)
+        .map(|frame| {
+            let held = if frame == 0 { FIRE } else { REST };
+            weapon.step(0, held, centred(), DT).unwrap()
+        })
+        .collect();
+    assert!(pellets[..5].iter().all(Option::is_some));
+    assert!(pellets[5..].iter().all(Option::is_none));
+    let ways: Vec<_> = pellets
+        .iter()
+        .flatten()
+        .map(|shot| shot.direction)
+        .collect();
+    assert!(ways.windows(2).all(|pair| pair[0] != pair[1]));
+    assert_eq!(weapon.evidence().shots, 1);
+    assert_eq!(
+        weapon.ammo().unwrap().magazine,
+        STAND_IN_PISTOL.magazine - 1
+    );
 }

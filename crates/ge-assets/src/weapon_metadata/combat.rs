@@ -43,6 +43,9 @@ pub struct CombatRow {
     pub projectile_speed: f32,
     /// `+0x40`, in seconds.
     pub projectile_life: f32,
+    /// `+0x3c`: a float, the spread of a shotgun's pellets. Raw because other
+    /// guns do not use it.
+    pub pellet_spread_raw: u32,
     /// `+0x28..=+0x34`: the firing modes the weapon offers, as raw words. It
     /// starts in the first.
     pub modes_raw: [u32; 4],
@@ -161,6 +164,7 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         rounds_per_second: f32::from_bits(words[0x10 / 4]),
         projectile_speed: f32::from_bits(words[0x14 / 4]),
         projectile_life: f32::from_bits(words[0x40 / 4]),
+        pellet_spread_raw: words[0x3c / 4],
         modes_raw: std::array::from_fn(|at| words[0x28 / 4 + at]),
         single_player: damage(&normal(1)?),
         multiplayer: damage(&multiplayer),

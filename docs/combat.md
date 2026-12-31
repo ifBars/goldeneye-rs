@@ -100,10 +100,14 @@ of 100; `ge_core::combat` uses fractions of full health. Range is the bullet's
 speed times its life. The original's bullets take time to fly; these land at
 once.
 
+A shotgun's shell is five bullets that each do the gun's whole damage. One
+leaves in each frame, up to the row's `+0x3c` times 0.225 degrees from the
+shot's own line, and each turns 45 to 90 degrees further around it. These are
+the original's rules; `Pellets` and `Spray` hold them. Which rows are shotguns
+is a list, because the mark in the row is not known.
+
 ## Not done
 
-- Reload times, spread and its change while aiming, recoil, bullet flight, damage zones and sounds.
-- Shotguns, whose pellets and single-round loading are not handled, and
-  launchers, which are refused.
-- Pickups in the world, dropped guns and grenades.
+- Recoil, bullet flight and sounds.
+- Guns that load one round at a time, and launchers, which are refused.
 - A weapon model and muzzle flash.

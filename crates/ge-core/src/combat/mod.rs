@@ -7,6 +7,7 @@ mod accuracy;
 mod arsenal;
 mod grenade;
 mod melee;
+mod pellets;
 mod shot;
 mod sights;
 mod weapon;
@@ -15,6 +16,7 @@ pub use accuracy::{Accuracy, Steadiness, scatter};
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
 pub use grenade::{BLAST_REACH, Contact, Frag, Grenades, Toss, blast_damage};
 pub use melee::{MELEE_DAMAGE, Melee, in_melee_reach};
+pub use pellets::{Pellets, Spray};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
 pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{
@@ -34,6 +36,9 @@ mod grenade_tests;
 #[cfg(test)]
 #[path = "tests/melee.rs"]
 mod melee_tests;
+#[cfg(test)]
+#[path = "tests/pellets.rs"]
+mod pellets_tests;
 #[cfg(test)]
 #[path = "tests/sights.rs"]
 mod sights_tests;

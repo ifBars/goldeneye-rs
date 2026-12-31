@@ -21,6 +21,7 @@ fn spec() -> WeaponSpec {
         damage: Falloff::flat(0.5),
         magazine: 2,
         reserve: 3,
+        pellets: Pellets::ONE,
         shot_interval: 0.1,
         handling: Handling {
             load: 0.3,

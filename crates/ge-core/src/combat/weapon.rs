@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::Steadiness;
+use super::{Pellets, Steadiness};
 
 /// Damage by distance, as fractions of full health: flat up to the near
 /// distance, linear to the far one and flat beyond.
@@ -55,6 +55,7 @@ pub struct WeaponSpec {
     pub magazine: u32,
     /// Rounds carried besides the full magazine.
     pub reserve: u32,
+    pub pellets: Pellets,
     /// Shortest time between two shots.
     pub shot_interval: f32,
     pub handling: Handling,
@@ -89,6 +90,7 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     damage: Falloff::flat(0.25),
     magazine: 7,
     reserve: 70,
+    pellets: Pellets::ONE,
     shot_interval: 0.2,
     handling: Handling {
         load: 1.,
@@ -178,6 +180,7 @@ impl Weapon {
                 spec.handling.lower,
                 spec.handling.raise,
                 spec.range,
+                spec.pellets.cone,
                 spec.crouched_accuracy
             ]
             .iter()
@@ -192,6 +195,7 @@ impl Weapon {
             spec.hip.usable() && spec.aimed.usable(),
             "weapon accuracy numbers must be finite and not negative"
         );
+        ensure!(spec.pellets.count > 0, "weapon round holds no pellets");
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
         ensure!(
             spec.mode != FireMode::Burst(0),

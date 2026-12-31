@@ -41,7 +41,7 @@ fn fixture() -> Vec<u8> {
     let row = 0x204 + 0x44;
     b[row + 0x0d] = 12;
     b[row + 0x0e] = 5;
-    for (at, v) in [(0x10, 4f32), (0x14, 200.), (0x40, 1.)] {
+    for (at, v) in [(0x10, 4f32), (0x14, 200.), (0x3c, 12.), (0x40, 1.)] {
         put(&mut b, row + at, v.to_bits());
     }
     for at in 0..4 {

@@ -7,7 +7,8 @@ use ge_assets::{
     weapon_static::{ARMS_RESOURCE, LoadBudget, WeaponTables},
 };
 use ge_core::combat::{
-    Arsenal, Falloff, FireMode, Gun, GunId, Handling, STAND_IN_PISTOL, Steadiness, WeaponSpec,
+    Arsenal, Falloff, FireMode, Gun, GunId, Handling, Pellets, STAND_IN_PISTOL, Steadiness,
+    WeaponSpec,
 };
 
 use crate::mission::resource;
@@ -17,6 +18,12 @@ const RESOURCE_LIMIT: u32 = 16 * 1024 * 1024;
 const ARMS_LIMIT: u32 = 64 * 1024 * 1024;
 /// Attachment flag of a grenade launcher.
 const LAUNCHER: u32 = 0x100;
+/// The PT-9 Interdictus and the Masterton M-557. What marks a shotgun in its
+/// row is not known.
+const SHOTGUNS: [u32; 2] = [0x0200_0935, 0x0200_0936];
+/// The original's bullets in one shell, and degrees in one unit of spread.
+const SHELL_PELLETS: u32 = 5;
+const SPREAD_DEGREES: f32 = 0.225;
 /// Health in the sheet's damage unit; `ge_core::combat` counts in fractions.
 const FULL_HEALTH: f32 = 100.;
 /// Authored, for guns whose arm animations cannot be read.
@@ -167,6 +174,7 @@ fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
         },
         magazine: row.magazine.into(),
         reserve: u32::from(row.magazine) * u32::from(row.reserve_magazines),
+        pellets: pellets(row)?,
         shot_interval: 1. / row.rounds_per_second,
         handling,
         range: row.projectile_speed * row.projectile_life,
@@ -175,6 +183,22 @@ fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
         hip: steadiness(row.multiplayer_hip),
         aimed: steadiness(row.multiplayer_aimed),
         crouched_accuracy: row.multiplayer_crouched_accuracy,
+    })
+}
+
+fn pellets(row: &CombatRow) -> Result<Pellets> {
+    if !SHOTGUNS.contains(&row.inventory_key) {
+        return Ok(Pellets::ONE);
+    }
+    let spread = f32::from_bits(row.pellet_spread_raw);
+    let degrees = spread * SPREAD_DEGREES;
+    ensure!(
+        (0.1..=45.).contains(&degrees),
+        "shotgun spread {spread} is not usable"
+    );
+    Ok(Pellets {
+        count: SHELL_PELLETS,
+        cone: degrees.to_radians(),
     })
 }
 

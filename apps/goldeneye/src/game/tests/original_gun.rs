@@ -23,6 +23,7 @@ fn row() -> CombatRow {
         rounds_per_second: 4.,
         projectile_speed: 50.,
         projectile_life: 2.,
+        pellet_spread_raw: u32::MAX,
         modes_raw: [0x4b10_0003, u32::MAX, u32::MAX, u32::MAX],
         single_player: damage(70.),
         multiplayer: damage(40.),
@@ -54,6 +55,26 @@ fn a_row_becomes_a_weapon_with_its_multiplayer_numbers() {
     assert!((spec.damage.at(0.) - 0.4).abs() < 1e-6);
     assert!((spec.damage.at(30.) - 0.1).abs() < 1e-6);
     assert!(ge_core::combat::Weapon::new(spec).is_ok());
+}
+
+#[test]
+fn only_shotguns_fire_pellets() {
+    let shotgun = CombatRow {
+        inventory_key: SHOTGUNS[1],
+        pellet_spread_raw: 20f32.to_bits(),
+        ..row()
+    };
+    let pellets = spec(&shotgun, HANDLING).unwrap().pellets;
+    assert_eq!(pellets.count, 5);
+    assert!((pellets.cone.to_degrees() - 4.5).abs() < 1e-3);
+    assert_eq!(spec(&row(), HANDLING).unwrap().pellets, Pellets::ONE);
+    for pellet_spread_raw in [0, 20, u32::MAX, 1e6f32.to_bits()] {
+        let bad = CombatRow {
+            pellet_spread_raw,
+            ..shotgun
+        };
+        assert!(spec(&bad, HANDLING).is_err());
+    }
 }
 
 #[test]

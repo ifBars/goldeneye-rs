@@ -6,7 +6,7 @@ use anyhow::Result;
 use ge_core::{
     combat::{
         Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Shot,
-        ShotEnd, Sights, Steadiness, StepEvents, Toss, resolve_shot, scatter,
+        ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec, resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
@@ -40,6 +40,7 @@ pub(super) struct Stance {
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub(crate) struct Evidence {
     pub shots: u64,
+    /// Hits and misses count every pellet of a shotgun.
     pub world_hits: u64,
     pub player_hits: u64,
     pub misses: u64,
@@ -98,7 +99,9 @@ pub(super) struct LiveWeapon {
     sights: Sights,
     accuracy: Accuracy,
     crouched: bool,
-    /// Shots fired so far, which number the random draws.
+    /// The last shot, while its pellets are leaving.
+    spray: Option<(Spray, WeaponSpec)>,
+    /// Random draws so far.
     draws: u64,
     presses: Presses,
     impacts: Impacts,
@@ -113,6 +116,7 @@ impl LiveWeapon {
         self.grenades = Grenades::new(SPAWN_GRENADES);
         self.toss = None;
         self.melee = Melee::default();
+        self.spray = None;
         self.accuracy = Accuracy::default();
         self.note_gun();
     }
@@ -273,7 +277,8 @@ impl LiveWeapon {
         Some(Frag::dropped(owner, position, fuse))
     }
 
-    /// Reads one frame of buttons and returns the shot that leaves, if any.
+    /// Reads one frame of buttons and returns the bullet that leaves, if any. A
+    /// shotgun's pellets leave one in each frame.
     /// `held` is `None` when the player read no input this frame.
     pub fn step(
         &mut self,
@@ -310,24 +315,42 @@ impl LiveWeapon {
         } = self.events;
         self.evidence.reloads += u64::from(reload_started);
         self.note_gun();
-        let (Some((view, aim)), true, Some(gun)) = (aimed, fired, self.guns.held()) else {
+        let Some((view, aim)) = aimed else {
+            self.spray = None;
             return Ok(None);
         };
-        self.evidence.shots += 1;
-        let spec = *gun.spec();
-        // The shot's own kick comes after it. The original's order is not known.
-        let spread = self
-            .steadiness()
-            .map_or(0., |numbers| self.accuracy.spread(&numbers));
+        if let (true, Some(gun)) = (fired, self.guns.held()) {
+            self.evidence.shots += 1;
+            let spec = *gun.spec();
+            // The shot's own kick comes after it. The original's order is not
+            // known.
+            let spread = self
+                .steadiness()
+                .map_or(0., |numbers| self.accuracy.spread(&numbers));
+            let spray = Spray::new(spec.pellets, spread, self.draw(shooter));
+            self.spray = Some((spray, spec));
+        }
+        let Some((mut spray, spec)) = self.spray else {
+            return Ok(None);
+        };
         let direction = aim.direction(&view.camera, view.aspect)?;
-        self.draws += 1;
+        let Some(direction) = spray.next(direction, self.draw(shooter)) else {
+            self.spray = None;
+            return Ok(None);
+        };
+        self.spray = Some((spray, spec));
         Ok(Some(Shot {
             shooter,
             origin: view.camera.view.eye,
-            direction: scatter(direction, spread, draws(shooter, self.draws)),
+            direction,
             range: spec.range,
             damage: spec.damage,
         }))
+    }
+
+    fn draw(&mut self, shooter: usize) -> [f32; 2] {
+        self.draws += 1;
+        draws(shooter, self.draws)
     }
 
     /// Finds what a shot from [`Self::step`] met and marks it. Resolve every
@@ -374,7 +397,7 @@ impl LiveWeapon {
     }
 }
 
-/// Two random numbers from 0 to 1 for a player's nth shot (SplitMix64). They
+/// Two random numbers from 0 to 1 for a player's nth draw (SplitMix64). They
 /// are the host's own and leave the original's random sequence alone.
 fn draws(shooter: usize, shot: u64) -> [f32; 2] {
     let mix = |mut x: u64| {
