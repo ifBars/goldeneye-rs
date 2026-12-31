@@ -45,3 +45,26 @@ fn only_a_real_run_or_a_named_file_keeps_the_setup() {
     let named = path(Some(Path::new("a/settings.json")), false).unwrap();
     assert_eq!(named, Path::new("a/settings.split-screen.json"));
 }
+
+#[test]
+fn a_failed_write_is_tried_again() {
+    let folder = Folder::new();
+    // A file where the folder should be makes the write fail.
+    std::fs::write(folder.path(), "").unwrap();
+    let file = folder.path().join("match.json");
+    let setup = MatchSetup {
+        map: VersusMap::Jungle,
+        ..MatchSetup::default()
+    };
+    let mut saved = SavedSetup {
+        path: Some(file.clone()),
+        saved: MatchSetup::default(),
+        failed: false,
+    };
+    saved.save(setup);
+    assert!(saved.failed());
+    std::fs::remove_file(folder.path()).unwrap();
+    saved.save(setup);
+    assert!(!saved.failed());
+    assert_eq!(SavedSetup::open(Some(file)).setup(), setup);
+}

@@ -269,8 +269,13 @@ impl LoadedMission {
         seconds: f32,
     ) -> Result<()> {
         let poses = [self.player_pose(0), self.player_pose(1)];
+        // Read before a pickup can put another gun in the hand that fired.
+        let fired = std::array::from_fn(|slot| {
+            let weapon = &self.weapons[slot];
+            weapon.events().fired && !weapon.silenced()
+        });
         let ([Some(first), Some(second)], Some(versus)) = (poses, &mut self.versus) else {
-            return self.display_pass(poses, &[], &[], request, seconds);
+            return self.display_pass(poses, fired, &[], &[], request, seconds);
         };
         let health = |versus: &super::versus::Versus| {
             std::array::from_fn::<_, MAX_PLAYERS, _>(|slot| versus.health(slot).unwrap_or(0.))
@@ -330,13 +335,14 @@ impl LoadedMission {
             self.set_player_frozen(slot, frozen);
         }
         self.pickup_pass(request, seconds);
-        self.display_pass(poses, &hits, &events, request, seconds)
+        self.display_pass(poses, fired, &hits, &events, request, seconds)
     }
 
     /// What each player's display shows from now on.
     fn display_pass(
         &mut self,
         poses: [Option<PlayerPose>; MAX_PLAYERS],
+        fired: [bool; MAX_PLAYERS],
         hits: &[Damage],
         events: &[ge_core::versus::Event],
         request: &frame::Request,
@@ -361,10 +367,7 @@ impl LoadedMission {
                 .map(|player| player.is_some_and(|local| local.input.scoreboard())),
             hits,
             events,
-            fired: std::array::from_fn(|slot| {
-                let weapon = &self.weapons[slot];
-                weapon.events().fired && !weapon.silenced()
-            }),
+            fired,
             radar: self
                 .versus
                 .as_ref()

@@ -35,7 +35,8 @@ Conflict on Archives loads the original's own two-player version of that map.
 
 The setup is kept in `frontend-settings.split-screen.json` beside the frontend
 settings. Hidden and bounded runs start from the defaults and save nothing,
-unless `--settings-file` names a file.
+unless `--settings-file` names a file: `a/settings.json` keeps the setup in
+`a/settings.split-screen.json`.
 
 `--versus-level HASH` plays any other multiplayer level in place of the chosen
 map. The session starts through the Tutorial, whose loader is the only one
@@ -76,8 +77,8 @@ rules. Movement, zones and scenes only read the `MissionContext` they are given.
 
 ## Shooting
 
-Each spawn hands out full guns: the default multiplayer loadout's main gun and
-sidearm, or the ones `--stand-in-weapon` names. After both players have moved, `LoadedMission::weapon_pass` steps both
+Each spawn hands out full guns: the main gun and sidearm of the player's chosen
+loadout, or the ones `--stand-in-weapon` names. After both players have moved, `LoadedMission::weapon_pass` steps both
 weapons, tests every shot against the match map and the same two bodies, and
 passes the frame's damage to the match at once. A dead player neither shoots nor
 gets hit. Its gun falls and either player can

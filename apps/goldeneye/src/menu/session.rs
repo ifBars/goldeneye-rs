@@ -195,6 +195,9 @@ impl Session {
             self.writes += u64::from(self.preferences.save(*self.state.settings())?);
             self.saved_setup.save(*self.state.match_setup());
             self.changed_at = None;
+        } else if self.saved_setup.failed() {
+            // Reached on the way out, or it would be written again above.
+            self.saved_setup.save(*self.state.match_setup());
         }
         Ok(())
     }

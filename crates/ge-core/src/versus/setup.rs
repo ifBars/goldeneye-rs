@@ -207,18 +207,31 @@ impl MatchSetup {
         }
     }
 
-    /// Goes back to the default loadout where a pick is not in the list.
+    /// Replaces a pick that is not in the list, by the default if that one is.
+    /// An empty list could not be read and says nothing about the picks.
     pub fn keep_loadouts_from(&mut self, list: &[Listed]) {
+        let listed = |key: u32| list.iter().any(|loadout| loadout.key == key);
+        let Some(first) = list.first() else {
+            return;
+        };
+        let other = if listed(DEFAULT_LOADOUT) {
+            DEFAULT_LOADOUT
+        } else {
+            first.key
+        };
         for key in &mut self.loadouts {
-            if list.iter().all(|loadout| loadout.key != *key) {
-                *key = DEFAULT_LOADOUT;
+            if !listed(*key) {
+                *key = other;
             }
         }
     }
 
     /// Goes back to the default characters unless both picks are in the list
-    /// and differ.
+    /// and differ. An empty list could not be read and changes nothing.
     pub fn keep_characters_from(&mut self, list: &[Listed]) {
+        if list.is_empty() {
+            return;
+        }
         let listed = |key: &u32| list.iter().any(|character| character.key == *key);
         let [first, second] = &self.characters;
         if first == second || !listed(first) || !listed(second) {

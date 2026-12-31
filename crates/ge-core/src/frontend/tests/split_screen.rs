@@ -120,6 +120,11 @@ fn a_choice_of_loadouts_needs_two_and_players_can_share_one() {
     assert_eq!(state.input(Input::Down), Effect::Navigate);
     assert_eq!(state.input(Input::Left), Effect::Adjust);
     assert_eq!(state.match_setup().loadouts, [7, 7]);
+    // A list that could not be read keeps the picks; one without them does not.
     state.set_loadouts(Vec::new());
+    assert_eq!(state.match_setup().loadouts, [7, 7]);
+    state.set_loadouts(vec![loadout(3, "Third"), loadout(default, "First")]);
     assert_eq!(state.match_setup().loadouts, [default; 2]);
+    state.set_loadouts(vec![loadout(3, "Third")]);
+    assert_eq!(state.match_setup().loadouts, [3, 3]);
 }

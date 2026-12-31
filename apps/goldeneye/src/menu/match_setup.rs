@@ -11,6 +11,7 @@ pub struct SavedSetup {
     /// `None` keeps the setup for this run only.
     path: Option<PathBuf>,
     saved: MatchSetup,
+    failed: bool,
 }
 
 /// Where the setup is kept. Hidden and bounded runs neither read nor change
@@ -34,12 +35,14 @@ impl SavedSetup {
             Ok(saved) => Self {
                 path,
                 saved: saved.flatten().unwrap_or_default(),
+                failed: false,
             },
             Err(error) => {
                 eprintln!("match setup file left unchanged: {error:#}");
                 Self {
                     path: None,
                     saved: MatchSetup::default(),
+                    failed: false,
                 }
             }
         }
@@ -49,21 +52,29 @@ impl SavedSetup {
         self.saved
     }
 
+    /// Whether the latest write failed, so that it is worth another try.
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
     /// Writes a changed setup. A failed write is reported; the setup still
     /// applies for this run.
     pub fn save(&mut self, setup: MatchSetup) {
         if setup == self.saved {
+            self.failed = false;
             return;
         }
-        self.saved = setup;
         let Some(path) = &self.path else {
+            self.saved = setup;
             return;
         };
         let result = serde_json::to_vec_pretty(&setup)
             .map_err(Into::into)
             .and_then(|bytes| write_atomic(path, &bytes));
-        if let Err(error) = result {
-            eprintln!("cannot save the match setup: {error:#}");
+        self.failed = result.is_err();
+        match result {
+            Ok(()) => self.saved = setup,
+            Err(error) => eprintln!("cannot save the match setup: {error:#}"),
         }
     }
 }
