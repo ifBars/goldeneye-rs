@@ -33,6 +33,11 @@ pub struct HeldPointer {
 pub struct KeyboardMouse {
     bindings: KeyboardBindings,
     down: HashSet<Input>,
+    /// Presses no mission frame has read yet. They count as held, so a click
+    /// shorter than a frame is not lost.
+    unread: HashSet<Input>,
+    /// The part of `unread` in the request the mission is working on.
+    sent: HashSet<Input>,
     /// Cursor in physical pixels and the window size it was measured in.
     cursor: Option<([f64; 2], [u32; 2])>,
     /// The area a held pointer stays inside; see `hold_pointer`.
@@ -53,6 +58,8 @@ impl KeyboardMouse {
         Self {
             bindings,
             down: HashSet::new(),
+            unread: HashSet::new(),
+            sent: HashSet::new(),
             cursor: None,
             held: None,
             focused: true,
@@ -137,6 +144,7 @@ impl KeyboardMouse {
         self.focused = focused;
         if !focused {
             self.down.clear();
+            self.forget_unread();
             self.cursor = None;
             self.held = None;
         }
@@ -147,10 +155,29 @@ impl KeyboardMouse {
             // Key repeats are not fresh presses.
             if self.down.insert(input) {
                 self.activity = Activity::Press;
+                self.unread.insert(input);
             }
         } else {
             self.down.remove(&input);
         }
+    }
+
+    /// The latest sample went to the mission.
+    pub fn sample_sent(&mut self) {
+        self.sent.clone_from(&self.unread);
+    }
+
+    /// A mission frame read the sample that was sent.
+    pub fn sample_read(&mut self) {
+        for input in self.sent.drain() {
+            self.unread.remove(&input);
+        }
+    }
+
+    /// Drops presses made while no mission runs.
+    pub fn forget_unread(&mut self) {
+        self.unread.clear();
+        self.sent.clear();
     }
 
     /// Reports and clears the activity since the last call.
@@ -169,7 +196,7 @@ impl KeyboardMouse {
             .bindings
             .buttons
             .iter()
-            .filter(|(input, _)| self.down.contains(input))
+            .filter(|(input, _)| self.down.contains(input) || self.unread.contains(input))
             .fold(0, |acc, (_, button)| acc | button.kpad_bit());
         let mut status = RemoteStatus::from_hold(hold, self.previous_hold, DeviceType::Nunchuk);
         self.previous_hold = hold;

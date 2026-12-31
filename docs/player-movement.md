@@ -33,6 +33,22 @@ a lost pointer levels it. The fresh profile stores option 1 (`play --aim-mode
 `80167c30` levels the pitch. Aiming is not bound. The optional host
 [aiming styles](aiming.md) replace the pointer as the source of yaw and pitch.
 
+Crouch toggles on each press (Space or left Ctrl, a pad's right face button),
+with the original's 0.25 second wait, walking speed and view drop
+(`movement::crouch`). It is refused in a fall. The host keeps the standing
+collision shape, so a crouched player cannot pass under anything a standing one
+could not, and needs no check for headroom. The body that shots hit does get
+lower. The crouched walking mode and view bob are not bound.
+
+A drop of more than 1.25 units is a fall: the player keeps its horizontal
+velocity and cannot steer until it lands. The original decides this with a ground
+probe at the edge; the host lets the player steer for the first 1.25 units
+instead. `LiveMovement::take_fall_damage` returns the [airborne
+update](#airborne-update)'s damage as a fraction of full health, and a fall past
+40 units kills before landing. A split-screen match
+applies the damage; the Tutorial has no player health yet. The landing recovery
+does not run.
+
 Firing uses a [stand-in weapon](combat.md) when one is given. Not bound: the
 original player actions (`8010a260`), the action change `80132e00` when
 `8010d2a0` picks another walking mode, the third-person pose writes
@@ -114,7 +130,8 @@ velocity times seconds and accumulates fall distance as the absolute product of
 seconds and vertical speed. On landing, damage of `0.1 × (distance − 2) ×`
 player +0x3ac is computed only when both global gates are set. Sounds, the
 damage virtual, the probe and mode selection stay with the caller. A distance
-above 40 requests `80110170`, whose meaning is unverified.
+above 40 requests `80110170`, which kills. After a landing, recovery runs for
+0.53 seconds and ends early when the move stick is pushed (+0x564 not zero).
 
 ## Command intake
 

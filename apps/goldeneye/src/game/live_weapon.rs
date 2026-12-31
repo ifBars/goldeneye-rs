@@ -6,15 +6,18 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Ammo, Arsenal, Body, Controls, Gun, GunId, Shot, ShotEnd, StepEvents, WeaponSpec,
-        resolve_shot,
+        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, Steadiness,
+        StepEvents, resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
 
-use super::presentation::{AimPoint, CameraSnapshot};
-use crate::{mission::MissionContext, world_line::LineSnapshot};
+use super::{
+    live_input::Presses,
+    presentation::{AimPoint, CameraSnapshot},
+};
+use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -32,6 +35,8 @@ pub(crate) struct Evidence {
     pub level_query_failures: u64,
     pub reloads: u64,
     pub ammo: Option<Ammo>,
+    /// Frames spent aiming down the sights.
+    pub aimed_frames: u64,
 }
 
 /// World points of recent shots and the seconds each has left.
@@ -69,29 +74,19 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct LiveWeapon {
     guns: Arsenal,
-    /// Buttons down in the last frame that ran. `None` after a pause: whatever
-    /// is down then was pressed for something else.
-    previous: Option<Buttons>,
+    sights: Sights,
+    accuracy: Accuracy,
+    presses: Presses,
     impacts: Impacts,
     events: StepEvents,
     evidence: Evidence,
 }
 
 impl LiveWeapon {
-    /// Replaces everything carried with one fresh, loaded weapon.
-    pub fn give(&mut self, spec: WeaponSpec) -> Result<()> {
-        // A weapon that did not come from the guns sheet has no key.
-        let id = GunId {
-            inventory_key: 0,
-            attachments: 0,
-        };
-        self.equip(Arsenal::new(vec![Gun::full(id, spec)?])?);
-        Ok(())
-    }
-
     /// Replaces everything carried, as on a spawn.
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
+        self.accuracy = Accuracy::default();
         self.evidence.ammo = self.ammo();
     }
 
@@ -99,6 +94,55 @@ impl LiveWeapon {
     #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
+    }
+
+    /// Raises or lowers the gun, after [`Self::step`]. `steady` is false for a
+    /// player who cannot aim now, and `push` is how far the move stick is
+    /// pushed, from 0 to 1.
+    pub fn aim(
+        &mut self,
+        held: Option<(ControlDevice, Buttons)>,
+        steady: bool,
+        push: f32,
+        dt: f32,
+    ) {
+        let pressed = held.is_some_and(|(device, held)| held.contains(aim_button(device)));
+        let gun = self
+            .guns
+            .held()
+            .filter(|_| pressed && steady && self.guns.ready());
+        self.sights.step(gun.map(|gun| gun.spec().aimed_view), dt);
+        self.evidence.aimed_frames += u64::from(self.sights.aiming());
+        if let Some(numbers) = self.steadiness() {
+            let push = if steady { push } else { 1. };
+            self.accuracy.step(&numbers, push, self.events.fired, dt);
+        }
+    }
+
+    fn steadiness(&self) -> Option<Steadiness> {
+        let spec = self.guns.held()?.spec();
+        Some(if self.sights.aiming() {
+            spec.aimed
+        } else {
+            spec.hip
+        })
+    }
+
+    /// How steady the gun is, from 0 to 1, for the reticle's arms. `None`
+    /// without a gun.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "The match display will draw it.")
+    )]
+    pub fn accuracy(&self) -> Option<f32> {
+        Some(self.accuracy.value(&self.steadiness()?))
+    }
+
+    pub fn raised(&self) -> Raised {
+        Raised {
+            aiming: self.sights.aiming(),
+            zoom: self.sights.zoom(),
+        }
     }
 
     pub fn armed(&self) -> bool {
@@ -134,11 +178,11 @@ impl LiveWeapon {
     ) -> Result<Option<Shot>> {
         self.impacts.age(dt);
         self.events = StepEvents::default();
-        let controls = controls(held, self.previous);
-        if switch_pressed(held, self.previous) {
+        let controls = controls(held, &self.presses);
+        if held.is_some_and(|(device, _)| self.presses.pressed(held, switch_button(device))) {
             self.guns.switch_next();
         }
-        self.previous = held.map(|(_, buttons)| buttons);
+        self.presses.end_frame(held);
         // Without an aim point the trigger does nothing, but a reload runs on.
         let aimed = view.and_then(|view| Some((view, view.aim?)));
         let controls = if aimed.is_some() {
@@ -190,6 +234,7 @@ impl LiveWeapon {
         level: Result<Option<f32>>,
         bodies: &[(usize, Body)],
     ) -> ShotEnd {
+        let known = level.is_ok();
         let level = level.unwrap_or_else(|error| {
             if self.evidence.level_query_failures == 0 {
                 eprintln!("A shot could not be tested against the level: {error:#}");
@@ -207,7 +252,8 @@ impl LiveWeapon {
                 self.evidence.world_hits += 1;
                 self.impacts.add(point);
             }
-            ShotEnd::Miss => self.evidence.misses += 1,
+            // Without the level, nothing says the shot met nothing.
+            ShotEnd::Miss => self.evidence.misses += u64::from(known),
         }
         end
     }
@@ -225,33 +271,37 @@ const fn buttons(device: ControlDevice) -> (Buttons, Buttons) {
     }
 }
 
+/// Aim, from the same presets. The right mouse button is the Remote's Z and a
+/// generic pad's left trigger the Classic's ZL.
+const fn aim_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote => Buttons::Z,
+        ControlDevice::Classic => Buttons::ZL,
+        ControlDevice::GameCube => Buttons::L,
+    }
+}
+
 /// Next weapon. Authored: which button the original presets use for it has not
 /// been read. It is the 1 key, a generic pad's top face button and the
 /// GameCube's Y.
-fn switch_pressed(held: Option<(ControlDevice, Buttons)>, previous: Option<Buttons>) -> bool {
-    let Some((device, held)) = held else {
-        return false;
-    };
-    let button = match device {
+const fn switch_button(device: ControlDevice) -> Buttons {
+    match device {
         ControlDevice::Remote | ControlDevice::Classic => Buttons::ONE_X,
         ControlDevice::GameCube => Buttons::TWO_Y,
-    };
-    held.contains(button) && !previous.unwrap_or(held).contains(button)
+    }
 }
 
-fn controls(held: Option<(ControlDevice, Buttons)>, previous: Option<Buttons>) -> Controls {
-    let Some((device, held)) = held else {
+fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Controls {
+    let Some((device, buttons_held)) = held else {
         return Controls::default();
     };
     let (fire, reload) = buttons(device);
-    let before = previous.unwrap_or(held);
-    let pressed = |button| held.contains(button) && !before.contains(button);
     Controls {
-        fire_pressed: pressed(fire),
-        fire_held: held.contains(fire),
+        fire_pressed: presses.pressed(held, fire),
+        fire_held: buttons_held.contains(fire),
         // The GameCube preset reads its face buttons only while Z is up.
-        reload_pressed: pressed(reload)
-            && !(matches!(device, ControlDevice::GameCube) && held.contains(Buttons::ZR)),
+        reload_pressed: presses.pressed(held, reload)
+            && !(matches!(device, ControlDevice::GameCube) && buttons_held.contains(Buttons::ZR)),
     }
 }
 

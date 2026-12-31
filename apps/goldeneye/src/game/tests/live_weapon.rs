@@ -1,5 +1,5 @@
 use super::*;
-use ge_core::combat::STAND_IN_PISTOL;
+use ge_core::combat::{GunId, STAND_IN_PISTOL, WeaponSpec};
 
 const DT: f32 = 1. / 60.;
 const FIRE: Option<(ControlDevice, Buttons)> = Some((ControlDevice::Remote, Buttons::B));
@@ -20,9 +20,21 @@ fn centred() -> Option<View> {
     view(Some(AimPoint::Angles([0.; 2])))
 }
 
+fn gun(inventory_key: u32, magazine: u32) -> Gun {
+    let id = GunId {
+        inventory_key,
+        attachments: 0,
+    };
+    let spec = WeaponSpec {
+        magazine,
+        ..STAND_IN_PISTOL
+    };
+    Gun::full(id, spec).unwrap()
+}
+
 fn armed() -> LiveWeapon {
     let mut weapon = LiveWeapon::default();
-    weapon.give(STAND_IN_PISTOL).unwrap();
+    weapon.equip(Arsenal::new(vec![gun(1, STAND_IN_PISTOL.magazine)]).unwrap());
     // One frame at rest, so the next press is fresh.
     assert!(weapon.step(0, REST, centred(), DT).unwrap().is_none());
     weapon
@@ -41,7 +53,7 @@ fn a_shot_leaves_the_eye_through_the_aim_point() {
 #[test]
 fn a_button_held_from_before_does_not_fire() {
     let mut weapon = LiveWeapon::default();
-    weapon.give(STAND_IN_PISTOL).unwrap();
+    weapon.equip(Arsenal::new(vec![gun(1, STAND_IN_PISTOL.magazine)]).unwrap());
     for _ in 0..30 {
         assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
     }
@@ -50,6 +62,15 @@ fn a_button_held_from_before_does_not_fire() {
     weapon.step(0, None, centred(), DT).unwrap();
     assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
     weapon.step(0, REST, centred(), DT).unwrap();
+    assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_some());
+}
+
+#[test]
+fn a_press_on_another_device_counts() {
+    let mut weapon = armed();
+    // The pad's bottom face button is the same bit as a mouse click.
+    let pad = Some((ControlDevice::Classic, Buttons::B));
+    assert!(weapon.step(0, pad, centred(), DT).unwrap().is_none());
     assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_some());
 }
 
@@ -113,7 +134,7 @@ fn impacts_are_counted_marked_and_fade() {
             evidence.misses,
             evidence.level_query_failures
         ),
-        (1, 1, 1, 1, 1)
+        (1, 1, 1, 0, 1)
     );
     assert_eq!(weapon.impacts().points().count(), 2);
     weapon.step(0, REST, centred(), 1.).unwrap();
@@ -127,17 +148,6 @@ fn every_layout_switches_guns_once_per_press() {
         (ControlDevice::Classic, Buttons::ONE_X),
         (ControlDevice::GameCube, Buttons::TWO_Y),
     ] {
-        let gun = |inventory_key, magazine| {
-            let id = GunId {
-                inventory_key,
-                attachments: 0,
-            };
-            let spec = WeaponSpec {
-                magazine,
-                ..STAND_IN_PISTOL
-            };
-            Gun::full(id, spec).unwrap()
-        };
         let mut weapon = LiveWeapon::default();
         weapon.equip(Arsenal::new(vec![gun(1, 5), gun(2, 9)]).unwrap());
         let mut magazine = |buttons| {
@@ -152,4 +162,52 @@ fn every_layout_switches_guns_once_per_press() {
         magazine(Buttons::NONE);
         assert_eq!(magazine(button), 5);
     }
+}
+
+#[test]
+fn every_layout_aims_while_the_button_is_held_and_the_gun_is_ready() {
+    for (device, button, reload) in [
+        (ControlDevice::Remote, Buttons::Z, Buttons::MINUS),
+        (ControlDevice::Classic, Buttons::ZL, Buttons::TWO_Y),
+        (ControlDevice::GameCube, Buttons::L, Buttons::B),
+    ] {
+        let mut weapon = armed();
+        let mut frames = |buttons, steady, count: usize| {
+            for _ in 0..count {
+                let held = Some((device, buttons));
+                weapon.step(0, held, centred(), DT).unwrap();
+                weapon.aim(held, steady, 0., DT);
+            }
+            weapon.raised()
+        };
+        assert_eq!(frames(Buttons::NONE, true, 1), Raised::default());
+        let aimed = frames(button, true, 30);
+        assert!(aimed.aiming && aimed.zoom < 0.8, "{device:?} {aimed:?}");
+        assert_eq!(frames(button, false, 30), Raised::default(), "falling");
+        assert!(frames(button, true, 1).aiming);
+        assert!(!frames(Buttons::NONE, true, 1).aiming);
+        // A shot makes room for a reload, which lowers the gun.
+        let fire = super::buttons(device).0;
+        frames(fire, true, 1);
+        frames(Buttons::NONE, true, 30);
+        assert!(!frames(button | reload, true, 1).aiming, "{device:?}");
+    }
+}
+
+#[test]
+fn accuracy_drops_with_a_shot_a_run_or_a_fall() {
+    let after = |buttons, steady, push| {
+        let mut weapon = armed();
+        let held = Some((ControlDevice::Remote, buttons));
+        weapon.step(0, held, centred(), DT).unwrap();
+        weapon.aim(held, steady, push, DT);
+        weapon.accuracy().unwrap()
+    };
+    let rest = after(Buttons::NONE, true, 0.);
+    assert_eq!(rest, STAND_IN_PISTOL.hip.still);
+    assert!(after(Buttons::B, true, 0.) < rest);
+    assert!(after(Buttons::NONE, true, 1.) < rest);
+    assert!(after(Buttons::NONE, false, 0.) < rest);
+    assert!(after(Buttons::Z, true, 0.) > rest);
+    assert_eq!(LiveWeapon::default().accuracy(), None);
 }

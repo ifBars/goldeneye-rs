@@ -95,6 +95,11 @@ impl Arsenal {
         self.guns.get(self.held)
     }
 
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
+    }
+
     pub fn switching(&self) -> bool {
         self.switching > 0.
     }
@@ -174,14 +179,12 @@ impl Arsenal {
         }
     }
 
-    /// Everything the player carried, the gun in hand first, for a death.
-    pub fn drop_all(&mut self) -> Vec<Gun> {
-        let mut guns = std::mem::take(&mut self.guns);
-        guns.rotate_left(self.held);
-        *self = Self::default();
-        for gun in &mut guns {
-            gun.weapon.stow();
-        }
-        guns
+    /// Empties the arsenal for a death and returns the gun in hand, the only one
+    /// that is dropped.
+    pub fn die(&mut self) -> Option<Gun> {
+        let Self { mut guns, held, .. } = std::mem::take(self);
+        let mut dropped = (held < guns.len()).then(|| guns.swap_remove(held))?;
+        dropped.weapon.stow();
+        Some(dropped)
     }
 }
