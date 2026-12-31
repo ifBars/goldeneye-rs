@@ -1,4 +1,4 @@
-use crate::game::presentation::{CameraSnapshot, CameraSource};
+use crate::game::presentation::{AimPoint, CameraSnapshot, CameraSource};
 
 #[test]
 fn gameplay_projection_requires_a_supplied_camera_snapshot() {
@@ -30,4 +30,46 @@ fn startpoint_probe_uses_authored_height_and_forward_yaw_without_becoming_live()
     assert!((camera.view.target[0] - 12.0).abs() < 0.000_001);
     assert_eq!(camera.view.target[1], 2.6);
     assert!((camera.view.target[2] - -3.0).abs() < 0.000_001);
+}
+
+#[test]
+fn the_aim_point_projects_right_and_up_at_any_heading() {
+    for yaw in [0.0f32, 1.0, 2.5, -2.0] {
+        for pitch in [-0.6f32, 0.0, 0.6] {
+            let camera = CameraSnapshot::developer_probe(&[
+                4.0,
+                2.0,
+                -3.0,
+                4.0 + pitch.cos() * yaw.sin(),
+                2.0 + pitch.sin(),
+                -3.0 + pitch.cos() * yaw.cos(),
+                55.0,
+            ])
+            .unwrap()
+            .unwrap();
+            let at = |angles| {
+                AimPoint::Angles(angles)
+                    .on_screen(&camera, 4.0 / 3.0)
+                    .unwrap()
+                    .unwrap()
+            };
+            let centre = at([0.0; 2]);
+            assert!(centre.iter().all(|v| (v - 0.5).abs() < 1e-3), "{centre:?}");
+            let right = at([0.1, 0.0]);
+            assert!(right[0] > 0.52, "{yaw} {pitch} {right:?}");
+            let up = at([0.0, 0.1]);
+            assert!(up[1] < 0.46 && (up[0] - 0.5).abs() < 1e-3, "{up:?}");
+        }
+    }
+}
+
+#[test]
+fn an_aim_point_behind_the_view_is_not_drawn() {
+    let camera = CameraSnapshot::developer_probe(&[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 55.0])
+        .unwrap()
+        .unwrap();
+    let behind = AimPoint::Angles([3.0, 0.0]);
+    assert_eq!(behind.on_screen(&camera, 1.0).unwrap(), None);
+    let pointer = AimPoint::Screen([0.25, 0.75]);
+    assert_eq!(pointer.on_screen(&camera, 1.0).unwrap(), Some([0.25, 0.75]));
 }

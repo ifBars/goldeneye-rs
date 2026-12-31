@@ -3,6 +3,7 @@
 use anyhow::{Result, ensure};
 use std::fmt;
 
+#[derive(Clone)]
 pub struct Buffer {
     capacity: u32,
     growth: u32,

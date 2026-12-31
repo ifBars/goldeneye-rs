@@ -19,6 +19,7 @@ use ge_core::mission::session::{
     local_users::name::{self, Caller, ProfileName},
 };
 
+use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
     FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, player::update::Progress,
     presentation, profile::FreshCampaignProfile, world::OwnedWorld,
@@ -39,8 +40,8 @@ pub(super) trait Retained {
     fn take_render_world(&mut self) -> Option<presentation::World> {
         None
     }
-    fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
-        None
+    fn views(&self) -> [PlayerView; MAX_PLAYERS] {
+        Default::default()
     }
     fn finish_session_load(
         &mut self,
@@ -55,6 +56,9 @@ pub(super) trait Retained {
         Ok(())
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
+        None
+    }
+    fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
     }
     /// Counts of the player's per-frame update.
@@ -73,11 +77,9 @@ struct LoadedMission {
     world: OwnedWorld,
     render_world: Option<presentation::World>,
     movement: super::live_movement::LiveMovement,
-    frame_input: Option<(
-        crate::gameplay_input::player::PlayerInput,
-        Option<[f32; 2]>,
-        u8,
-    )>,
+    /// The other local player of a split screen.
+    second: Option<super::second::Second>,
+    frame_input: Option<frame::Request>,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -86,6 +88,39 @@ struct Admission(Session);
 impl Drop for Admission {
     fn drop(&mut self) {
         let _ = self.0.teardown();
+    }
+}
+
+impl LoadedMission {
+    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
+    pub fn player_pose(&self, slot: usize) -> Option<PlayerPose> {
+        match slot {
+            0 => self.world.player_pose(),
+            _ => self.second.as_ref()?.pose(),
+        }
+    }
+
+    /// Moves a player and clears its motion and pitch.
+    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
+    pub fn place_player(&mut self, slot: usize, position: [f32; 3], yaw: f32) -> Result<()> {
+        let pose = PlayerPose { position, yaw };
+        match (slot, &mut self.second) {
+            (0, _) => self
+                .world
+                .place_player(&self.context, &mut self.movement, pose),
+            (1, Some(second)) => second.place(&self.context, pose),
+            _ => anyhow::bail!("player slot {slot} is not in this session"),
+        }
+    }
+
+    /// A frozen player still falls and collides, but its input is ignored.
+    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
+    pub fn set_player_frozen(&mut self, slot: usize, frozen: bool) {
+        if slot == 0 {
+            self.movement.set_frozen(frozen);
+        } else if let Some(second) = &mut self.second {
+            second.movement.set_frozen(frozen);
+        }
     }
 }
 
@@ -101,35 +136,57 @@ impl Retained for LoadedMission {
     fn take_render_world(&mut self) -> Option<presentation::World> {
         self.render_world.take()
     }
-    fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
-        self.world.camera_snapshot()
+    fn views(&self) -> [PlayerView; MAX_PLAYERS] {
+        let camera = self.world.camera_snapshot();
+        let first = PlayerView {
+            camera: if self.second.is_some() {
+                camera.map(presentation::CameraSnapshot::for_split)
+            } else {
+                camera
+            },
+            aim: self.movement.aim_point(),
+            pose: self.world.player_pose(),
+        };
+        let second = self.second.as_ref().map(|second| second.view());
+        [first, second.unwrap_or_default()]
     }
     fn begin_frame(&mut self, request: frame::Request) {
-        self.frame_input = Some((request.input, request.movement_probe, request.aim_mode));
+        self.frame_input = Some(request);
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
-        let (sample, probe, aim_mode) = self
+        let frame::Request {
+            players,
+            movement_probe: probe,
+            ..
+        } = self
             .frame_input
             .context("mission frame input was not captured")?;
         // Source order: the component tick (v19c) precedes the commit, then
         // physics, then the handler update poses the skeleton.
         self.world.player_animation_stage(&input.step)?;
+        let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world.movement_pass(
             &self.context,
             &mut self.movement,
-            sample,
+            players[0],
             probe,
-            aim_mode,
-            Duration::from_secs_f32(input.step.seconds_step),
+            elapsed,
         )?;
         // Movement runs first so the pose and eye read the moved player item.
-        self.world.item_handler_passes()
+        self.world.item_handler_passes()?;
+        if let Some(second) = &mut self.second {
+            second.step(&self.context, &mut self.world, players[1], probe, elapsed)?;
+        }
+        Ok(())
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.movement.evidence().clone())
+    }
+    fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
+        Some(self.second.as_ref()?.evidence().clone())
     }
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         self.world.in_mission_update_completed()
@@ -173,6 +230,7 @@ pub(super) fn spawn(
     profile: Option<FreshCampaignProfile>,
     resource_states: super::resource_states::Shared,
     world_hooks: super::world_hooks::Attempt,
+    players: usize,
 ) -> Result<Worker> {
     spawn_with(request, identity, profile, move |request| {
         // The typed NewGame request corresponds to source handoff flag1.
@@ -220,12 +278,16 @@ pub(super) fn spawn(
         )?;
         let render_world = presentation::World::prepare(&context)?;
         let movement = super::live_movement::LiveMovement::build(&context)?;
+        let second = (players > 1)
+            .then(|| super::second::Second::build(&context))
+            .transpose()?;
         Ok(LoadedMission {
             _assets: assets,
             context,
             world,
             render_world: Some(render_world),
             movement,
+            second,
             frame_input: None,
         })
     })
@@ -405,7 +467,8 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
             receipt.loader = retained.in_mission_update_completed()?;
         }
     }
-    receipt.camera = retained.camera_snapshot();
+    receipt.views = retained.views();
+    receipt.second_movement = retained.second_movement_evidence();
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
     Ok(())

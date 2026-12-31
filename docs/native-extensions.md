@@ -1,7 +1,8 @@
 # Native extensions after parity
 
 This note records features the native Windows build could add once the
-reconstruction is close to parity. These features are not implemented. Planning
+reconstruction is close to parity. Except for the
+optional [aiming styles](aiming.md), these features are not implemented. Planning
 does not count as feature progress or resume paused game development.
 
 The reusable networking foundation can be developed in parallel using synthetic

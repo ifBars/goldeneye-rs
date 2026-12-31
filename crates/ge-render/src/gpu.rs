@@ -10,6 +10,73 @@ pub struct SceneStats {
     pub model_groups: usize,
     pub unique_triangles: usize,
 }
+/// Views one frame can draw a scene from.
+pub const MAX_VIEWS: usize = 2;
+
+/// One view of a frame that shares its color and depth targets with others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewTarget {
+    /// Selects the matrix uploaded for this view.
+    pub index: usize,
+    /// Target pixels: x, y, width, height.
+    pub rect: [u32; 4],
+}
+
+impl ViewTarget {
+    pub(crate) fn restrict(self, pass: &mut wgpu::RenderPass<'_>) {
+        let [x, y, width, height] = self.rect;
+        pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0., 1.);
+        pass.set_scissor_rect(x, y, width, height);
+    }
+}
+
+/// One camera uniform per view. Writes to one buffer inside a submission
+/// would all resolve to the last matrix.
+pub(crate) struct CameraSlots(Vec<(wgpu::Buffer, wgpu::BindGroup)>);
+
+impl CameraSlots {
+    pub fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        Self(
+            (0..MAX_VIEWS)
+                .map(|_| {
+                    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("Camera view projection"),
+                        contents: &[0; 64],
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    });
+                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("Camera"),
+                        layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: buffer.as_entire_binding(),
+                        }],
+                    });
+                    (buffer, group)
+                })
+                .collect(),
+        )
+    }
+
+    pub fn write(&self, queue: &wgpu::Queue, view: usize, matrix: [f32; 16]) -> Result<()> {
+        ensure!(
+            matrix.iter().all(|v| v.is_finite()),
+            "non-finite view projection"
+        );
+        let (buffer, _) = self.0.get(view).context("view index is out of range")?;
+        let bytes = matrix
+            .into_iter()
+            .flat_map(f32::to_ne_bytes)
+            .collect::<Vec<_>>();
+        queue.write_buffer(buffer, 0, &bytes);
+        Ok(())
+    }
+
+    pub fn group(&self, view: usize) -> &wgpu::BindGroup {
+        &self.0[view].1
+    }
+}
+
 struct Draw {
     indices: std::ops::Range<u32>,
     material: usize,
@@ -20,8 +87,7 @@ pub struct GpuScene {
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    camera_buffer: wgpu::Buffer,
-    camera_group: wgpu::BindGroup,
+    cameras: CameraSlots,
     model_groups: Vec<wgpu::BindGroup>,
     materials: BTreeMap<usize, wgpu::BindGroup>,
     draws: Vec<Draw>,
@@ -196,19 +262,7 @@ impl GpuScene {
             groups.insert(binding, group);
         }
 
-        let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Camera view projection"),
-            contents: &[0; 64],
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Camera"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera_buffer.as_entire_binding(),
-            }],
-        });
+        let cameras = CameraSlots::new(device, &pipeline.get_bind_group_layout(0));
         let draws = scene
             .geometry
             .batches
@@ -232,8 +286,7 @@ impl GpuScene {
             pipeline,
             vertices,
             indices,
-            camera_buffer,
-            camera_group,
+            cameras,
             model_groups,
             materials: groups,
             draws,
@@ -247,16 +300,11 @@ impl GpuScene {
     /// example `ge_core::camera::column_major_view_projection`). This only
     /// replaces the camera uniform; it establishes no gameplay readiness.
     pub fn update_view_projection(&self, queue: &wgpu::Queue, matrix: [f32; 16]) -> Result<()> {
-        anyhow::ensure!(
-            matrix.iter().all(|v| v.is_finite()),
-            "non-finite view projection"
-        );
-        let bytes = matrix
-            .into_iter()
-            .flat_map(f32::to_ne_bytes)
-            .collect::<Vec<_>>();
-        queue.write_buffer(&self.camera_buffer, 0, &bytes);
-        Ok(())
+        self.update_view(queue, 0, matrix)
+    }
+    /// [`Self::update_view_projection`] for one view of a split frame.
+    pub fn update_view(&self, queue: &wgpu::Queue, view: usize, matrix: [f32; 16]) -> Result<()> {
+        self.cameras.write(queue, view, matrix)
     }
     pub fn encode(
         &self,
@@ -264,7 +312,7 @@ impl GpuScene {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        self.encode_pass(encoder, color, depth, true);
+        self.encode_pass(encoder, color, depth, true, None);
     }
 
     /// Append another static map to the same color/depth targets. The first
@@ -276,7 +324,20 @@ impl GpuScene {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        self.encode_pass(encoder, color, depth, false);
+        self.encode_pass(encoder, color, depth, false, None);
+    }
+
+    /// Draw into one rectangle of the targets. `clear` clears all of both
+    /// targets, so only the first encode of a frame sets it.
+    pub fn encode_view(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        clear: bool,
+        view: ViewTarget,
+    ) {
+        self.encode_pass(encoder, color, depth, clear, Some(view));
     }
 
     fn encode_pass(
@@ -285,6 +346,7 @@ impl GpuScene {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         clear: bool,
+        view: Option<ViewTarget>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Map inspection"),
@@ -322,10 +384,14 @@ impl GpuScene {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        if let Some(view) = view {
+            view.restrict(&mut pass);
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.set_bind_group(0, &self.camera_group, &[]);
+        let camera = self.cameras.group(view.map_or(0, |view| view.index));
+        pass.set_bind_group(0, camera, &[]);
         for draw in &self.draws {
             pass.set_bind_group(1, &self.materials[&draw.material], &[]);
             pass.set_bind_group(2, &self.model_groups[draw.model], &[]);

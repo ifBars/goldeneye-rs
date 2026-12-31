@@ -20,6 +20,8 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
             Action::DoubleOSeven,
             Action::Classic,
         ],
+        // Host page, not a source menu.
+        Screen::Multiplayer => &[Action::SplitScreen],
         Screen::Options => &[
             Action::ControlSettings,
             Action::ScreenSettings,
@@ -45,6 +47,7 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
 pub(super) const fn destination(action: Action) -> Screen {
     match action {
         Action::NewGame => Screen::NewGameDifficulty,
+        Action::Multiplayer => Screen::Multiplayer,
         Action::Options => Screen::Options,
         Action::ControlSettings => Screen::ControlSettings,
         Action::ScreenSettings => Screen::ScreenSettings,

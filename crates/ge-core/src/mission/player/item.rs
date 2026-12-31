@@ -73,6 +73,8 @@ pub enum Registration {
     Failed,
 }
 
+/// A clone is a detached copy: the world owns only the original.
+#[derive(Clone)]
 pub struct Item {
     pub(super) world: WorldId,
     pub(super) id: ItemId,

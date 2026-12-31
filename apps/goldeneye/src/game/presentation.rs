@@ -87,6 +87,45 @@ fn scene_materials(
     Ok(materials)
 }
 
+/// Where the player aims, relative to the camera published with it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AimPoint {
+    /// The original pointer: fractions of the view, (0, 0) at the top left.
+    Screen([f32; 2]),
+    /// Radians from the camera's direction, x right and y up.
+    Angles([f32; 2]),
+}
+
+impl AimPoint {
+    /// Fractions of the view, (0, 0) at the top left. `None` when the aim
+    /// point is behind the view.
+    pub fn on_screen(self, camera: &CameraSnapshot, aspect: f32) -> Result<Option<[f32; 2]>> {
+        let [right, up] = match self {
+            Self::Screen(point) => return Ok(Some(point)),
+            Self::Angles(angles) => angles,
+        };
+        let CameraView { eye, target, .. } = camera.view;
+        let forward: [f32; 3] = std::array::from_fn(|i| target[i] - eye[i]);
+        let yaw = forward[0].atan2(forward[2]) + right;
+        let pitch = forward[1].atan2(forward[0].hypot(forward[2])) + up;
+        let direction = [
+            pitch.cos() * yaw.sin(),
+            pitch.sin(),
+            pitch.cos() * yaw.cos(),
+        ];
+        let point: [f32; 3] = std::array::from_fn(|i| eye[i] + direction[i] * 100.);
+        let matrix = camera.view_projection(aspect)?;
+        let row = |r: usize| {
+            matrix[r] * point[0]
+                + matrix[4 + r] * point[1]
+                + matrix[8 + r] * point[2]
+                + matrix[12 + r]
+        };
+        let w = row(3);
+        Ok((w > 0.).then(|| [0.5 + 0.5 * row(0) / w, 0.5 - 0.5 * row(1) / w]))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CameraSource {
@@ -120,6 +159,12 @@ impl CameraSnapshot {
         };
         snapshot.view_projection(1.0)?;
         Ok(snapshot)
+    }
+
+    /// The same view for half of a split screen.
+    pub(crate) fn for_split(mut self) -> Self {
+        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees);
+        self
     }
 
     pub fn view_projection(self, aspect: f32) -> Result<[f32; 16]> {
