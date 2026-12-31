@@ -363,9 +363,10 @@ impl Retained for LoadedMission {
         let requests = self.world.trigger_pass(&input.step)?;
         let request = self
             .frame_input
+            .as_ref()
             .context("mission frame input was not captured")?;
         self.hud
-            .request(self.world.hud_player(), hud_device(&request), &requests);
+            .request(self.world.hud_player(), hud_device(request), &requests);
         Ok(())
     }
     fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {
@@ -383,6 +384,14 @@ impl Retained for LoadedMission {
         // both players and the last committed cameras.
         if self.hud.holds_mission() {
             self.hud_pass(&request, input.step.seconds_step);
+            // The button that continues past the hint must not also act.
+            self.movement.forget_presses();
+            if let Some(second) = &mut self.second {
+                second.movement.forget_presses();
+            }
+            for weapon in &mut self.weapons {
+                weapon.forget_presses();
+            }
             return Ok(());
         }
         // Source order: the component tick (v19c) precedes the commit, then
