@@ -29,7 +29,7 @@ pub(super) struct Second {
 impl Second {
     pub fn build(context: &MissionContext, layout: SplitLayout) -> Result<Self> {
         Ok(Self {
-            movement: LiveMovement::build(context)?,
+            movement: LiveMovement::build(context)?.yielding(),
             guest: None,
             camera: None,
             layout,

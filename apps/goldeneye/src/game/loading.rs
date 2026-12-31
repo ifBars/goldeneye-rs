@@ -19,7 +19,10 @@ use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
     local_users::name::{self, Caller, ProfileName},
 };
-use ge_core::{input::ControlDevice, versus::Damage};
+use ge_core::{
+    input::ControlDevice,
+    versus::{Damage, Event as MatchEvent},
+};
 
 use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
@@ -80,6 +83,9 @@ pub(super) trait Retained {
     fn weapon_evidence(&self) -> [Option<super::live_weapon::Evidence>; MAX_PLAYERS] {
         [None; MAX_PLAYERS]
     }
+    fn pickup_evidence(&self) -> Option<super::pickups::Evidence> {
+        None
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -109,7 +115,9 @@ struct LoadedMission {
     display: super::match_display::MatchDisplay,
     frame_input: Option<frame::Request>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
+    pickups: super::pickups::Pickups,
     duel: super::duel::Duel,
+    collect: super::duel_collect::Collect,
     hud: Stage,
 }
 
@@ -267,8 +275,14 @@ impl LoadedMission {
         let health = |versus: &super::versus::Versus| {
             std::array::from_fn::<_, MAX_PLAYERS, _>(|slot| versus.health(slot).unwrap_or(0.))
         };
+        let grounded = [
+            self.movement.grounded(),
+            self.second
+                .as_ref()
+                .is_some_and(|second| second.movement.grounded()),
+        ];
         let before = health(versus);
-        let events = versus.step(seconds, [first, second], hits.clone())?;
+        let events = versus.step(seconds, [first, second], grounded, hits.clone())?;
         // Damage to a dead or protected player does not count.
         let after = health(versus);
         let hits: Vec<_> = hits
@@ -277,12 +291,27 @@ impl LoadedMission {
             .collect();
         let mut spawned = false;
         for &event in &events {
-            if let ge_core::versus::Event::Spawned { slot, pose } = event {
-                self.place_player(slot, pose.position, pose.yaw)?;
-                if let Some(guns) = &request.guns[slot] {
-                    self.weapons[slot].equip(guns.as_ref().clone());
+            match event {
+                MatchEvent::Spawned { slot, pose } => {
+                    self.place_player(slot, pose.position, pose.yaw)?;
+                    if let Some(guns) = &request.guns[slot] {
+                        let guns = if request.duel_collect {
+                            self.collect.guns(slot, guns)
+                        } else {
+                            guns.as_ref().clone()
+                        };
+                        self.weapons[slot].equip(guns);
+                    }
+                    spawned = true;
                 }
-                spawned = true;
+                MatchEvent::Died { slot, .. } => {
+                    let fell = [first, second][slot].position;
+                    self.pickups.died(slot, &mut self.weapons[slot], fell);
+                    if slot == 1 {
+                        self.collect.dropped(fell, first.position);
+                    }
+                }
+                MatchEvent::Ended { .. } => self.pickups.clear(),
             }
         }
         if let (true, true, Some(pose)) = (spawned, request.duel_probe, self.player_pose(0)) {
@@ -295,6 +324,7 @@ impl LoadedMission {
                 .is_some_and(|versus| versus.can_act(slot));
             self.set_player_frozen(slot, frozen);
         }
+        self.pickup_pass(request, seconds);
         self.display_pass(poses, &hits, &events, request, seconds)
     }
 
@@ -337,6 +367,25 @@ impl LoadedMission {
             |from, way, range| super::live_weapon::level_distance(level, from, way, range),
             &happened,
         )
+    }
+
+    /// Both players at the dropped guns, after deaths and spawns.
+    fn pickup_pass(&mut self, request: &frame::Request, seconds: f32) {
+        for slot in 0..MAX_PLAYERS {
+            let acts = self.versus.as_ref().is_some_and(|v| v.can_act(slot));
+            let pose = self.player_pose(slot).filter(|_| acts);
+            let held = match (slot, &self.second) {
+                (0, _) if request.duel_collect => self.collect.held(),
+                (0, _) => self.movement.held(),
+                (_, Some(second)) => second.movement.held(),
+                _ => None,
+            };
+            let weapon = &mut self.weapons[slot];
+            let taken = self.pickups.step(slot, weapon, pose, held, seconds);
+            if slot == 0 {
+                self.collect.reached(taken);
+            }
+        }
     }
 }
 
@@ -391,6 +440,8 @@ impl Retained for LoadedMission {
         }
         for (slot, view) in views.iter_mut().enumerate() {
             view.status.display = self.display.display(slot);
+            view.status.pickup = self.pickups.note(slot);
+            view.guns = self.pickups.shown();
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {
@@ -458,7 +509,14 @@ impl Retained for LoadedMission {
         if request.duel_probe {
             let poses = std::array::from_fn(|slot| self.player_pose(slot));
             probes = super::duel::Duel::sticks(poses).map(Some);
+            if request.duel_collect {
+                probes[0] = Some(self.collect.stick(poses[0]));
+            }
         }
+        let living = (0..MAX_PLAYERS)
+            .all(|slot| self.versus.as_ref().is_none_or(|versus| versus.alive(slot)));
+        let feet = |pose: Option<PlayerPose>| pose.filter(|_| living).map(|pose| pose.position);
+        self.movement.set_neighbour(feet(self.player_pose(1)));
         let mut players = request.players;
         for (player, weapon) in players.iter_mut().zip(&self.weapons) {
             if let Some(player) = player {
@@ -471,7 +529,9 @@ impl Retained for LoadedMission {
             .movement_pass(context, &mut self.movement, players[0], probes[0], elapsed)?;
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
+        let first = feet(self.player_pose(0));
         if let Some(second) = &mut self.second {
+            second.movement.set_neighbour(first);
             second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
         }
         if self.versus.is_none() {
@@ -490,6 +550,9 @@ impl Retained for LoadedMission {
     fn weapon_evidence(&self) -> [Option<super::live_weapon::Evidence>; MAX_PLAYERS] {
         let two = self.second.is_some();
         std::array::from_fn(|slot| (slot == 0 || two).then(|| self.weapons[slot].evidence()))
+    }
+    fn pickup_evidence(&self) -> Option<super::pickups::Evidence> {
+        self.versus.as_ref().map(|_| self.pickups.evidence())
     }
     fn take_hud(&mut self) -> Option<frame::HudFrame> {
         self.hud.take_frame()
@@ -640,7 +703,9 @@ pub(super) fn spawn(
             display: Default::default(),
             frame_input: None,
             weapons: Default::default(),
+            pickups: Default::default(),
             duel: Default::default(),
+            collect: Default::default(),
             hud: Stage::new(hud),
         })
     })
@@ -828,6 +893,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.views = retained.views();
     receipt.second_movement = retained.second_movement_evidence();
     receipt.weapons = retained.weapon_evidence();
+    receipt.pickups = retained.pickup_evidence();
     receipt.movement = retained.movement_evidence();
     receipt.versus = retained.versus_evidence();
     receipt.player = retained.player_progress();

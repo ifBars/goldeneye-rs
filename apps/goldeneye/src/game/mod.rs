@@ -2,7 +2,9 @@
 //! All non-Send source ownership remains in its worker; only typed state/counts
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
+mod bodies;
 mod duel;
+mod duel_collect;
 mod evidence;
 mod frame;
 mod host_aim;
@@ -15,6 +17,7 @@ pub(crate) mod live_weapon;
 mod loading;
 mod match_display;
 pub(crate) mod original_gun;
+pub(crate) mod pickups;
 mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
@@ -78,6 +81,7 @@ pub struct Controller {
     /// The loadouts split-screen players choose from, by key.
     loadouts: std::collections::BTreeMap<u32, std::sync::Arc<ge_core::combat::Arsenal>>,
     duel_probe: bool,
+    duel_collect: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -109,6 +113,7 @@ impl Controller {
             duel_probe: false,
             match_setup: Default::default(),
             versus_level: None,
+            duel_collect: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -444,6 +449,7 @@ impl Controller {
             movement_probe,
             guns: self.starting_guns(),
             duel_probe: self.duel_probe,
+            duel_collect: self.duel_collect,
             hud_event,
         }) {
             Ok(()) => {
@@ -481,6 +487,11 @@ impl Controller {
     /// Lets split-screen matches play themselves for a hidden check.
     pub fn set_duel_probe(&mut self, enabled: bool) {
         self.duel_probe = enabled;
+    }
+
+    /// Sends the duel's first player to the guns the second one drops.
+    pub fn set_duel_collect(&mut self, enabled: bool) {
+        self.duel_collect = enabled;
     }
 
     /// The gun split-screen players carry.

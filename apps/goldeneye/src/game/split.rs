@@ -1,5 +1,5 @@
 //! Split-screen layout, a native stand-in: the original's two-player view
-//! rectangles and field of view are not reconstructed.
+//! rectangles are not reconstructed.
 use super::presentation::{AimPoint, CameraSnapshot};
 use ge_core::versus::SplitLayout;
 
@@ -30,6 +30,8 @@ pub(crate) struct PlayerView {
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
+    /// Guns on the ground, the same for every player.
+    pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two
@@ -65,15 +67,21 @@ pub(crate) fn areas(
     })
 }
 
-/// A half-height view that kept the full vertical angle would be stretched
-/// very wide, and one that kept the horizontal angle would be a slit. This
-/// shares the change between both. A half-width view is the reverse case.
+/// The original magnifies views stacked above each other by this much. The
+/// value is its confirmed two-player view scale; that it applies to the picture
+/// is inferred from static reading.
+const STACKED_SCALE: f32 = 1.5;
+/// Authored: a half-width view gains as much height as it loses width.
+const BESIDE_SCALE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// The vertical field of view of a half. A stacked one is shorter than a full
+/// screen's and about a third wider.
 pub(crate) fn split_fov(degrees: f32, layout: SplitLayout) -> f32 {
     let scale = match layout {
-        SplitLayout::TopBottom => std::f32::consts::FRAC_1_SQRT_2,
-        SplitLayout::LeftRight => std::f32::consts::SQRT_2,
+        SplitLayout::TopBottom => STACKED_SCALE,
+        SplitLayout::LeftRight => BESIDE_SCALE,
     };
-    let half = (degrees.to_radians() * 0.5).tan() * scale;
+    let half = (degrees.to_radians() * 0.5).tan() / scale;
     (half.atan() * 2.).to_degrees()
 }
 

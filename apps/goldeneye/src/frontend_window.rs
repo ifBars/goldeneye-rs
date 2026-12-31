@@ -24,7 +24,7 @@ use ge_core::versus::SplitLayout;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     GpuScene, ViewTarget,
-    figure::{Figure, Figures},
+    figure::{Figure, Figures, Shape},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -274,6 +274,8 @@ struct GameplayPresentation<'a> {
 /// Stand-in colors for the first and second player's figures.
 const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
 
+const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
+
 impl GameplayGpu {
     /// Draws each player's view into its own part of the targets, which are
     /// `size` pixels.
@@ -307,6 +309,7 @@ impl GameplayGpu {
                 .filter_map(|(other, view)| {
                     let pose = view.pose?;
                     Some(Figure {
+                        shape: Shape::Player,
                         feet: pose.position,
                         yaw: pose.yaw,
                         height: ge_core::combat::Body::player(pose.position, view.crouch).height
@@ -314,6 +317,13 @@ impl GameplayGpu {
                         color: PLAYER_COLORS[other],
                     })
                 })
+                .chain(view.guns.iter().flatten().map(|&feet| Figure {
+                    shape: Shape::Gun,
+                    feet,
+                    yaw: 0.6,
+                    color: GUN_COLOR,
+                    height: 1.,
+                }))
                 .collect::<Vec<_>>();
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);

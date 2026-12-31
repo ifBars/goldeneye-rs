@@ -97,3 +97,68 @@ pub(crate) fn startpoint_resource(file: u32, map_hash: u32, points: &[Point]) ->
     }
     Edb::parse(bytes).unwrap()
 }
+
+/// A map with one Generic trigger whose object is a wall 2 wide and 3 high,
+/// facing along Z. A second trigger names an object that can't be drawn.
+pub(crate) fn wall_trigger_resource(position: [f32; 3]) -> Edb {
+    let mut bytes = base(0x01a2_00a5, 0x0500_00a5);
+    bytes.resize(0x1000, 0);
+    for (at, value) in [
+        (0x14, 0x1000),
+        (0x18, 0x1000),
+        // Entities, then one texture.
+        (0x50, 0x0002_0000),
+        (0x54, 0xc00 - 0x54),
+        (0xb8, 0x0001_0000),
+        (0xbc, 0xa00 - 0xbc),
+        (0xa08, 0xa40),
+        (0xc00, 0x0200_00a5),
+        (0xc08, 0x2e0),
+        (0xc14, 0x0200_00a6),
+        (0xc1c, 0x700),
+        // Two trigger rows of type zero, naming entities one and zero.
+        (0x300, 2),
+        (0x304, 0x400 - 0x304),
+        (0x30c, 0x480 - 0x30c),
+        (0x400, 0x500 - 0x400),
+        (0x408, 0x540 - 0x408),
+        (0x508, 1 << 24),
+        (0x530, 0x8200_0001),
+        (0x548, 1 << 24),
+        (0x570, 0x8200_0000),
+        // The mesh and its one strip.
+        (0x700, 0x601),
+        (0x704, 0x100),
+        (0x758, 0x800 - 0x758),
+        (0x75c, 0x900 - 0x75c),
+        (0x760, 0x960 - 0x760),
+        (0x764, 0x970 - 0x764),
+        (0x768, 0x980 - 0x768),
+        (0x7a4, 1),
+        (0x7a8, 4),
+        (0x7b0, 0x3000_0203),
+        (0x800, 0x0002_0000),
+        (0x808, 36),
+        (0x820, 0x0098_0004),
+        (0x980, 0x0011_0000),
+        (0x984, 0x0011_0000),
+    ] {
+        word(&mut bytes, at, value);
+    }
+    let mut floats = |at: usize, values: &[f32]| {
+        for (index, value) in values.iter().enumerate() {
+            word(&mut bytes, at + index * 4, value.to_bits());
+        }
+    };
+    floats(0x50c, &position);
+    floats(0x710, &[0., 0., 0.]);
+    floats(0x720, &[2., 3., 0.]);
+    floats(0x730, &[1., 1.5, 0., 2.]);
+    for (corner, point) in [[0., 0.], [2., 0.], [0., 3.], [2., 3.]].iter().enumerate() {
+        floats(0x900 + corner * 16, &[point[0], point[1], 0.]);
+    }
+    for corner in 0..4 {
+        word(&mut bytes, 0x824 + corner * 8, (corner as u32) << 16);
+    }
+    Edb::parse(bytes).unwrap()
+}
