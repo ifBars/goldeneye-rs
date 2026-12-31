@@ -2,9 +2,8 @@
 
 `ge-core/src/mission/triggers/runtime/adapter` joins the
 [trigger runtime](trigger-runtime.md), the [per-kind handlers](trigger-handlers.md)
-and the [script VM](trigger-scripts.md) into one graph. It is pure and is **not
-wired into the app**: there is no controllable player yet. The rules come from
-static analysis of SJBE52 revision 0, and the tests use authored fixtures.
+and the [script VM](trigger-scripts.md) into one graph. It is pure; the app
+runs it [in the live level](#in-the-live-level). The rules come from static analysis of SJBE52 revision 0, and the tests use authored fixtures.
 Nothing here establishes runtime parity.
 
 ## What it does
@@ -20,8 +19,10 @@ Nothing here establishes runtime parity.
 - A script or handler delivery runs the target synchronously. A script can reach
   its own VM this way. Nesting is bounded by `MAX_DELIVERY_DEPTH` and the script
   limits, which are host choices.
-- The first missing input halts the operation. Earlier writes are kept and
-  nothing later runs.
+- The first missing input halts the operation. Earlier writes are kept. By
+  default nothing later runs. Under `HaltPolicy::Continue`, a host choice, the
+  halted trigger is recorded as a stall and the pass goes on to the next one; a
+  script that halts is not run again.
 
 ## The Tutorial exit path
 
@@ -125,9 +126,51 @@ A host that answers `resource_query` should perform `ResourceNotify` in
 The runtime keeps a level change itself and always reports it. It is never
 offered to `perform`.
 
+## In the live level
+
+`game::live_triggers` builds the graph once the player has its camera, starts
+the scripts of the triggers registered active and runs one tree pass per
+in-mission frame in the `WorldTreePass` slot, before the player moves. If the
+graph cannot be built, the mission runs without triggers and the session
+evidence says why.
+
+In hidden runs of the real Tutorial the graph builds and no script halts, but no
+objective starts and no trigger asks for a hint. Triggers stall on the kind steps
+of the character spawns and on kind Radius88, which has no rules yet, and two
+trigger sequences could not be read.
+
+The session evidence's `triggers` table shows where a chain stops. `stalls` names
+the kind, slot and missing input, `unanswered` the question behind it,
+`unread_sequences` each sequence with its reason, and `timeline` the pass at
+which each trigger first activated, received a message, finished or stalled.
+
+On a [split screen](split-screen.md) the triggers see the first player only.
+Either player's A or B continues past a blocking hint, which holds them both.
+None of them runs while a match map replaces the Tutorial.
+
+Hints and notices go to the [text HUD](tutorial-hud.md). A level change ends the
+mission: no more frames run and the screen says the next mission is not
+available.
+
+These answers are host choices or inferences, not reconstructed behaviour:
+
+- The reference point is the player item's position, and every room counts as
+  visible.
+- A box volume's descriptor words are read as half extents, and the point test
+  against it is the host's.
+- The player is the only occupant, and only when the query has bit 0 set.
+- The difficulty is the one New Game asked for.
+- A sequence plays its clock and its messages, without pictures or sound. Only
+  a record with exactly one message and one selector is accepted.
+
+Sounds, item spawns, HUD markers and checkpoint stores are reached and counted
+as omitted. Pickups, enemies, line of sight, Radius74 and the default-weapon
+query have no provider, so triggers that need them stall, and the evidence names
+the missing input.
+
 ## Still pending
 
-A halt stops the whole tree pass. Every slot of the Tutorial kinds now has a
+Every slot of the Tutorial kinds now has a
 rule except Range82's item-control messages (0x10, 0x11, 0xa5, 0xa6, 0xa9 at
 `80032220`). Other halts come from providers the host has not supplied.
 

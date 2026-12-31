@@ -29,6 +29,7 @@ use serde::Serialize;
 use crate::hud::{CANVAS, HudAssets, HudLayers};
 
 pub(crate) mod probe;
+pub(super) mod stage;
 
 /// Host bounds, not source limits.
 const MAXIMUM_ROWS: usize = 4096;
@@ -170,10 +171,6 @@ impl LiveHud {
     }
 
     /// True when the panel closed, which always releases the pause owner.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the live trigger pass once it lands")
-    )]
     pub fn hide_hint(&mut self, token: u32) -> bool {
         self.panel.hide(&self.table, token)
     }
@@ -191,10 +188,6 @@ impl LiveHud {
     }
 
     /// A hint that waits for the continue input is up.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the live trigger pass once it lands")
-    )]
     pub fn blocking_active(&self) -> bool {
         self.panel.blocking_active(&self.table)
     }

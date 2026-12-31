@@ -253,3 +253,16 @@ fn ordered_candidates_agree_with_independent_full_projection_f64_samples() {
     assert!(checked > 600);
     assert!(contacts > 100);
 }
+#[test]
+fn point_test_includes_the_surface_uses_every_axis_and_rejects_nan() {
+    let mut turned = cube();
+    turned.center = [10., 0., 0.];
+    turned.axes = [[0., 1., 0.], [0., 0., 1.]];
+    turned.half_extents = [3., 1., 0.5];
+    assert!(turned.contains([10., 3., 0.]).unwrap());
+    assert!(!turned.contains([10., 3.01, 0.]).unwrap());
+    assert!(!turned.contains([10., 0., 1.5]).unwrap());
+    assert!(turned.contains([10.5, 0., 0.]).unwrap());
+    assert!(!turned.contains([10.6, 0., 0.]).unwrap());
+    assert!(!turned.contains([f32::NAN, 0., 0.]).unwrap());
+}
