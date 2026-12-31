@@ -27,6 +27,8 @@ pub(super) struct Request {
     pub input: crate::gameplay_input::player::PlayerInput,
     pub movement_probe: Option<[f32; 2]>,
     pub aim: crate::gameplay_input::aim::AimInput,
+    /// Arms an unarmed player with this weapon.
+    pub weapon: Option<ge_core::combat::WeaponSpec>,
     /// A bounded developer probe's HUD event.
     pub hud_event: Option<super::live_hud::probe::Event>,
 }
@@ -47,6 +49,9 @@ pub(super) struct Receipt {
     pub aim: Option<AimPoint>,
     /// The ammunition, health and armor this frame left.
     pub status: Option<super::status::PlayerStatus>,
+    /// Where recent shots landed.
+    pub impacts: super::live_weapon::Impacts,
+    pub weapon: Option<super::live_weapon::Evidence>,
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
@@ -119,6 +124,8 @@ impl<C> WorkerLoop<C> {
             camera: None,
             aim: None,
             status: None,
+            impacts: Default::default(),
+            weapon: None,
             loader: None,
             movement: None,
             player: None,
@@ -145,6 +152,7 @@ pub struct Evidence {
     /// Late loader phases the frames advanced, once phase 21 returned.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    pub weapon: Option<super::live_weapon::Evidence>,
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     /// The text HUD, once a frame advanced it.
@@ -176,6 +184,9 @@ impl Evidence {
         }
         if let Some(hud) = &receipt.hud {
             self.hud = Some(hud.evidence.clone());
+        }
+        if receipt.weapon.is_some() {
+            self.weapon = receipt.weapon;
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

@@ -8,6 +8,7 @@ mod host_aim;
 pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
+pub(crate) mod live_weapon;
 mod loading;
 mod player;
 pub(crate) mod presentation;
@@ -56,6 +57,9 @@ pub struct Controller {
     hud_probe: live_hud::probe::Script,
     aim: Option<presentation::AimPoint>,
     status: Option<status::PlayerStatus>,
+    impacts: live_weapon::Impacts,
+    /// Handed to an unarmed player when the mission's frames run.
+    weapon: Option<ge_core::combat::WeaponSpec>,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -81,6 +85,8 @@ impl Controller {
             hud_probe: Default::default(),
             aim: None,
             status: None,
+            impacts: Default::default(),
+            weapon: None,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -146,6 +152,7 @@ impl Controller {
         self.hud.clear();
         self.aim = None;
         self.status = None;
+        self.impacts = Default::default();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -252,6 +259,7 @@ impl Controller {
                         self.camera = Some(camera);
                         self.aim = receipt.aim;
                         self.status = receipt.status;
+                        self.impacts = receipt.impacts;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
                         }
@@ -303,6 +311,7 @@ impl Controller {
         self.hud.clear();
         self.aim = None;
         self.status = None;
+        self.impacts = Default::default();
         self.frame.cancelled();
     }
 
@@ -318,6 +327,7 @@ impl Controller {
         self.hud.clear();
         self.aim = None;
         self.status = None;
+        self.impacts = Default::default();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -364,6 +374,7 @@ impl Controller {
             movement_probe,
             hud_event,
             aim,
+            weapon: self.weapon,
         }) {
             Ok(()) => {
                 if hud_event.is_some() {
@@ -395,6 +406,16 @@ impl Controller {
     /// The values the gameplay HUD shows; absent before a mission frame.
     pub(crate) fn player_status(&self) -> Option<status::PlayerStatus> {
         self.status
+    }
+
+    /// Arms the player of every mission with a stand-in weapon.
+    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
+        self.weapon = weapon;
+    }
+
+    /// Where recent shots landed, to mark in the current camera's view.
+    pub(crate) fn impacts(&self) -> live_weapon::Impacts {
+        self.impacts
     }
 
     /// Where the player aims in the current camera's view.

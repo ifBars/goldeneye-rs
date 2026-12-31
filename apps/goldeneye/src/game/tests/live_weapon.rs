@@ -1,0 +1,121 @@
+use super::*;
+use ge_core::combat::STAND_IN_PISTOL;
+
+const DT: f32 = 1. / 60.;
+const FIRE: Option<(ControlDevice, Buttons)> = Some((ControlDevice::Remote, Buttons::B));
+const REST: Option<(ControlDevice, Buttons)> = Some((ControlDevice::Remote, Buttons::NONE));
+
+fn view(aim: Option<AimPoint>) -> Option<View> {
+    let camera = CameraSnapshot::developer_probe(&[1., 1.5, 2., 1., 1.5, 12., 55.])
+        .unwrap()
+        .unwrap();
+    Some(View {
+        camera,
+        aim,
+        aspect: 1.,
+    })
+}
+
+fn centred() -> Option<View> {
+    view(Some(AimPoint::Angles([0.; 2])))
+}
+
+fn armed() -> LiveWeapon {
+    let mut weapon = LiveWeapon::default();
+    weapon.give(STAND_IN_PISTOL).unwrap();
+    // One frame at rest, so the next press is fresh.
+    assert!(weapon.step(0, REST, centred(), DT).unwrap().is_none());
+    weapon
+}
+
+#[test]
+fn a_shot_leaves_the_eye_through_the_aim_point() {
+    let shot = armed().step(1, FIRE, centred(), DT).unwrap().unwrap();
+    assert_eq!((shot.shooter, shot.origin), (1, [1., 1.5, 2.]));
+    assert!(shot.direction[2] > 0.999, "{shot:?}");
+    let aside = view(Some(AimPoint::Screen([0.25, 0.5])));
+    let shot = armed().step(0, FIRE, aside, DT).unwrap().unwrap();
+    assert!(shot.direction[0].abs() > 0.1, "{shot:?}");
+}
+
+#[test]
+fn a_button_held_from_before_does_not_fire() {
+    let mut weapon = LiveWeapon::default();
+    weapon.give(STAND_IN_PISTOL).unwrap();
+    for _ in 0..30 {
+        assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
+    }
+    // The same after frames without input, such as a pause.
+    weapon.step(0, REST, centred(), DT).unwrap();
+    weapon.step(0, None, centred(), DT).unwrap();
+    assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_none());
+    weapon.step(0, REST, centred(), DT).unwrap();
+    assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_some());
+}
+
+#[test]
+fn nothing_fires_unarmed_or_with_the_pointer_off_the_screen() {
+    let mut unarmed = LiveWeapon::default();
+    unarmed.step(0, REST, centred(), DT).unwrap();
+    assert!(unarmed.step(0, FIRE, centred(), DT).unwrap().is_none());
+    assert_eq!(unarmed.ammo(), None);
+    for away in [None, view(None)] {
+        let mut weapon = armed();
+        assert!(weapon.step(0, FIRE, away, DT).unwrap().is_none());
+        assert_eq!(weapon.ammo().unwrap().magazine, STAND_IN_PISTOL.magazine);
+    }
+}
+
+#[test]
+fn every_layout_fires_and_reloads() {
+    for (device, fire, reload) in [
+        (ControlDevice::Remote, Buttons::B, Buttons::MINUS),
+        (ControlDevice::Classic, Buttons::ZR, Buttons::TWO_Y),
+        (ControlDevice::GameCube, Buttons::R, Buttons::B),
+    ] {
+        let mut weapon = armed();
+        let mut press = |button| {
+            weapon
+                .step(0, Some((device, Buttons::NONE)), centred(), DT)
+                .unwrap();
+            weapon
+                .step(0, Some((device, button)), centred(), DT)
+                .unwrap()
+        };
+        assert!(press(fire).is_some(), "{device:?}");
+        assert!(press(reload).is_none());
+        assert_eq!(weapon.evidence().reloads, 1, "{device:?}");
+    }
+}
+
+#[test]
+fn impacts_are_counted_marked_and_fade() {
+    let mut weapon = armed();
+    let shot = weapon.step(0, FIRE, centred(), DT).unwrap().unwrap();
+    let body = Body {
+        feet: [1., 0., 12.],
+        ..ge_core::combat::STAND_IN_BODY
+    };
+    let end = weapon.land(&shot, Ok(Some(20.)), &[(1, body)]);
+    assert!(matches!(end, ShotEnd::Player(hit) if hit.target == 1));
+    assert!(matches!(
+        weapon.land(&shot, Ok(Some(5.)), &[(1, body)]),
+        ShotEnd::World { .. }
+    ));
+    let failed = weapon.land(&shot, Err(anyhow::anyhow!("authored failure")), &[]);
+    assert_eq!(failed, ShotEnd::Miss);
+    let evidence = weapon.evidence();
+    assert_eq!(
+        (
+            evidence.shots,
+            evidence.player_hits,
+            evidence.world_hits,
+            evidence.misses,
+            evidence.level_query_failures
+        ),
+        (1, 1, 1, 1, 1)
+    );
+    assert_eq!(weapon.impacts().points().count(), 2);
+    weapon.step(0, REST, centred(), 1.).unwrap();
+    assert_eq!(weapon.impacts().points().count(), 0);
+}

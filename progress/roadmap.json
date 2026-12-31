@@ -143,7 +143,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; an authored native reticle marks the aim point, and ammo and health readouts have no values to show. No original HUD art or draw rules."
+      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; an authored native reticle marks the aim point, ammo shows only for the stand-in weapon and health has no values. No original HUD art or draw rules."
     },
     {
       "id": "render.cinematics",

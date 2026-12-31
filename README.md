@@ -69,7 +69,8 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 - [x] Load Tutorial world data through New Game.
 - [x] Finish player initialization and pose setup.
 - [ ] Enable the gameplay camera and player controls. Walking and looking run;
-      aim, crouch, fire and other actions do not.
+      aim, crouch and other actions do not. Firing is a stand-in
+      (`--stand-in-weapon`).
 - [ ] Play and complete the Tutorial.
 
 These are checkpoints, not equal shares of the remaining effort. The

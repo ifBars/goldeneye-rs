@@ -8,16 +8,11 @@ use crate::{
     frontend::{BLUE, WHITE},
     menu::view::sprite,
 };
-use ge_core::versus::{MatchResult, VersusStatus};
+use ge_core::{
+    combat::Ammo,
+    versus::{MatchResult, VersusStatus},
+};
 use ge_render::frontend::Layer;
-
-/// Rounds of the current weapon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ammo {
-    pub magazine: u32,
-    /// `None` when the weapon has no counted reserve.
-    pub reserve: Option<u32>,
-}
 
 /// What the mission reports for the HUD. `None` means no producer, or nothing
 /// to show; the HUD never draws a made-up value.
@@ -57,10 +52,12 @@ fn shadowed(
 }
 
 /// One player's reticle and readouts for a view of `size` pixels, to draw
-/// with `ge_render::frontend::Fit::Fill`. `aim` is a fraction of the view.
+/// with `ge_render::frontend::Fit::Fill`. `aim` and
+/// `impacts`, where shots landed, are fractions of the view.
 pub fn layers(
     status: &PlayerStatus,
     aim: Option<[f32; 2]>,
+    impacts: &[[f32; 2]],
     size: [u32; 2],
     text: impl Text,
 ) -> Vec<Layer> {
@@ -70,8 +67,18 @@ pub fn layers(
     let scale = (width / 640.).min(height / 480.);
     let extent = [width / scale, height / scale];
     let mut out = Vec::new();
+    let units = |point: [f32; 2]| [point[0] * extent[0], point[1] * extent[1]];
+    for [x, y] in impacts.iter().copied().map(units) {
+        sprite(&mut out, 0, [x - 2.5, y - 2.5, 5., 5.], SHADOW);
+        sprite(
+            &mut out,
+            0,
+            [x - 1.5, y - 1.5, 3., 3.],
+            [1., 0.75, 0.3, 0.9],
+        );
+    }
     if let Some(point) = aim {
-        reticle(&mut out, [point[0] * extent[0], point[1] * extent[1]]);
+        reticle(&mut out, units(point));
     }
     readouts(&mut out, status, extent, &text);
     if let Some(versus) = &status.versus {
@@ -131,10 +138,7 @@ fn readouts(out: &mut Vec<Layer>, status: &PlayerStatus, extent: [f32; 2], text:
         y -= BAR[1] + 5.;
     }
     if let Some(ammo) = status.ammo {
-        let line = match ammo.reserve {
-            Some(reserve) => format!("{} / {reserve}", ammo.magazine),
-            None => ammo.magazine.to_string(),
-        };
+        let line = format!("{} / {}", ammo.magazine, ammo.reserve);
         let position = [extent[0] - MARGIN, baseline - 24.];
         shadowed(out, text, &line, 1., position, 24., WHITE);
     }

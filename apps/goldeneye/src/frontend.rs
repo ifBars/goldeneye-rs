@@ -94,6 +94,11 @@ pub struct PlayOptions {
     /// Mouse speed for the centred and free styles.
     #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: f64,
+    /// Start missions with a stand-in pistol. Its numbers are made up, not the
+    /// original's. Left mouse or the right trigger fires; R or the left face
+    /// button reloads.
+    #[arg(long)]
+    pub stand_in_weapon: bool,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -401,6 +406,12 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
+    let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
+    game.arm(
+        options
+            .stand_in_weapon
+            .then_some(ge_core::combat::STAND_IN_PISTOL),
+    );
     let result = super::frontend_window::run(
         &assets,
         &options.window,
@@ -418,7 +429,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
                 &options.dev_gameplay_input,
             )?,
             menu: session,
-            game: crate::game::Controller::new(path, profile).with_hud_probe(hud_probe),
+            game,
         },
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {

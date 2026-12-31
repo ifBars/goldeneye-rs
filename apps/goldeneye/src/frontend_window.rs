@@ -247,6 +247,7 @@ struct GameplayPresentation<'a> {
     /// Where to draw the reticle; `None` draws nothing.
     aim: Option<crate::game::presentation::AimPoint>,
     status: Option<crate::game::status::PlayerStatus>,
+    impacts: crate::game::live_weapon::Impacts,
 }
 
 impl Native {
@@ -321,6 +322,9 @@ impl Native {
             gameplay_frames_presented: 0,
             developer_render_probe_frames: 0,
         })
+    }
+    fn aspect(&self) -> f32 {
+        self.config.width.max(1) as f32 / self.config.height.max(1) as f32
     }
     fn upload_gameplay_world(&mut self, world: crate::game::presentation::World) -> Result<usize> {
         let mut scenes = Vec::with_capacity(world.scenes.len());
@@ -410,9 +414,14 @@ impl Native {
                         Some(aim) => aim.on_screen(&camera, aspect)?,
                         None => None,
                     };
+                    let mut impacts = Vec::new();
+                    for point in gameplay.impacts.points() {
+                        impacts.extend(camera.project(point, aspect)?);
+                    }
                     status_layers = crate::game::status::layers(
                         &gameplay.status.unwrap_or_default(),
                         point,
+                        &impacts,
                         size,
                         |out: &mut Vec<Layer>, text: &str, align, x, y, height, color| {
                             let x = x - align * assets.text_width(text, height);
@@ -711,6 +720,10 @@ impl App<'_> {
             mode: self.aim_mode,
             style: self.aim_style,
             motion: [x * gain, -y * gain],
+            aspect: self
+                .native
+                .as_ref()
+                .map_or(4. / 3., |native| native.aspect()),
         };
         let input = self
             .active_device
@@ -773,6 +786,7 @@ impl App<'_> {
                     hud: self.game.hud_layers(),
                     aim: self.game.aim_point(),
                     status: self.game.player_status(),
+                    impacts: self.game.impacts(),
                 },
             )?;
         if self.playback.stage() == Stage::Title && self.title.complete() {

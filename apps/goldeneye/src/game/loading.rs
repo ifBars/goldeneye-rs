@@ -64,6 +64,9 @@ pub(super) trait Retained {
     fn player_status(&self) -> Option<super::status::PlayerStatus> {
         None
     }
+    fn weapon(&self) -> Option<&super::live_weapon::LiveWeapon> {
+        None
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -89,6 +92,8 @@ struct LoadedMission {
         Option<[f32; 2]>,
         crate::gameplay_input::aim::AimInput,
     )>,
+    weapon: super::live_weapon::LiveWeapon,
+    weapon_spec: Option<ge_core::combat::WeaponSpec>,
     /// `None` when its assets did not load or it failed; the mission goes on.
     hud: Option<LiveHud>,
     hud_event: Option<super::live_hud::probe::Event>,
@@ -137,6 +142,30 @@ impl Drop for Admission {
     }
 }
 
+impl LoadedMission {
+    /// Shots leave from the camera this frame committed.
+    fn weapon_pass(&mut self, aspect: f32, dt: f32) -> Result<()> {
+        if let Some(spec) = self.weapon_spec
+            && !self.weapon.armed()
+        {
+            self.weapon.give(spec)?;
+        }
+        let view = self
+            .world
+            .camera_snapshot()
+            .map(|camera| super::live_weapon::View {
+                camera,
+                aim: self.movement.aim_point(),
+                aspect,
+            });
+        if let Some(shot) = self.weapon.step(0, self.movement.held(), view, dt)? {
+            // The mission has no other player to hit yet.
+            self.weapon.resolve(&self.context, &shot, &[]);
+        }
+        Ok(())
+    }
+}
+
 impl Retained for LoadedMission {
     fn counts(&self) -> Counts {
         Counts {
@@ -156,6 +185,7 @@ impl Retained for LoadedMission {
         // A paced-out request keeps its event for the next frame that runs.
         self.hud_event = request.hud_event.or(self.hud_event.take());
         self.frame_input = Some((request.input, request.movement_probe, request.aim));
+        self.weapon_spec = request.weapon;
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
         let (sample, probe, aim) = self
@@ -175,10 +205,19 @@ impl Retained for LoadedMission {
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
         self.hud_pass(sample.device, input.step.seconds_step);
-        Ok(())
+        self.weapon_pass(aim.aspect, input.step.seconds_step)
     }
     fn take_hud(&mut self) -> Option<frame::HudFrame> {
         self.hud_frame.take()
+    }
+    fn player_status(&self) -> Option<super::status::PlayerStatus> {
+        Some(super::status::PlayerStatus {
+            ammo: self.weapon.ammo(),
+            ..Default::default()
+        })
+    }
+    fn weapon(&self) -> Option<&super::live_weapon::LiveWeapon> {
+        Some(&self.weapon)
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -291,6 +330,8 @@ pub(super) fn spawn(
             hud,
             hud_event: None,
             hud_frame: None,
+            weapon: Default::default(),
+            weapon_spec: None,
         })
     })
 }
@@ -472,6 +513,10 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.camera = retained.camera_snapshot();
     receipt.aim = retained.aim_point();
     receipt.status = retained.player_status();
+    if let Some(weapon) = retained.weapon() {
+        receipt.impacts = weapon.impacts();
+        receipt.weapon = Some(weapon.evidence());
+    }
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
     receipt.hud = retained.take_hud();
