@@ -4,13 +4,16 @@ use super::*;
 const GROUP: usize = 6;
 const ROW_BYTES: usize = 0x68;
 const ROW_WORDS: usize = ROW_BYTES / 4;
+/// Resource class of a sound bank.
+const BANK_CLASS: u32 = 0x2d50;
 /// The source's "no sound" word.
 const NONE: u32 = u32::MAX;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WeaponSounds {
-    /// Played together when either player fires in split screen. These are in
-    /// banks every match loads; the single-player set needs the weapon's own.
+    /// The weapon's own bank, for sounds no level bank holds.
+    pub bank: Option<u32>,
+    /// Played together when either player fires in split screen.
     pub split_screen_shot: Vec<u32>,
     pub dry_fire: Option<u32>,
     /// One sound for a whole reload, which the source uses for enemies. A
@@ -18,6 +21,19 @@ pub struct WeaponSounds {
     pub simple_reload: Option<u32>,
     pub weapon_pickup: Option<u32>,
     pub ammunition_pickup: Option<u32>,
+}
+
+impl WeaponSounds {
+    pub fn all(&self) -> impl Iterator<Item = u32> + '_ {
+        let single = [
+            self.dry_fire,
+            self.simple_reload,
+            self.weapon_pickup,
+            self.ammunition_pickup,
+        ];
+        let shot = self.split_screen_shot.iter().copied();
+        shot.chain(single.into_iter().flatten())
+    }
 }
 
 /// Every weapon's sounds, by primary and by inventory key.
@@ -59,6 +75,7 @@ fn from_sheet(
         let words = sounds.words::<ROW_WORDS>(index)?;
         let at = |offset: usize| Some(words[offset / 4]).filter(|&sound| sound != NONE);
         let entry = WeaponSounds {
+            bank: at(0).filter(|bank| bank >> 16 == BANK_CLASS),
             split_screen_shot: [0x14, 0x18, 0x1c].into_iter().filter_map(at).collect(),
             dry_fire: at(0x2c),
             simple_reload: at(0x58),

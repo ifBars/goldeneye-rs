@@ -1,6 +1,6 @@
 //! Finds and decodes source sounds on a worker, from the supplied image only.
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
     thread::{self, JoinHandle},
@@ -89,11 +89,14 @@ impl Worker {
         let handle = thread::Builder::new()
             .name("game-sounds".into())
             .spawn(move || {
+                let mut source = Source::new(&disc, banks);
                 match weapons(&disc) {
-                    Ok(weapons) => drop(outgoing.send(Reply::Weapons(weapons))),
+                    Ok(weapons) => {
+                        source.weapon_banks = weapon_banks(&weapons);
+                        drop(outgoing.send(Reply::Weapons(weapons)));
+                    }
                     Err(error) => eprintln!("weapon sounds unavailable: {error:#}"),
                 }
-                let mut source = Source::new(&disc, banks);
                 while let Ok(request) = incoming.recv() {
                     match request {
                         Request::Banks(banks) => source.use_banks(banks),
@@ -139,9 +142,22 @@ fn weapons(disc: &Path) -> Result<BTreeMap<u32, WeaponSounds>> {
     weapon_metadata::weapon_sounds(&guns, GUNS_ROWS)
 }
 
+/// The banks of the weapons that name each sound.
+fn weapon_banks(weapons: &BTreeMap<u32, WeaponSounds>) -> BTreeMap<u32, BTreeSet<u32>> {
+    let mut banks = BTreeMap::<u32, BTreeSet<u32>>::new();
+    for weapon in weapons.values() {
+        for sound in weapon.all() {
+            banks.entry(sound).or_default().extend(weapon.bank);
+        }
+    }
+    banks
+}
+
 struct Source<'a> {
     disc: &'a Path,
     banks: Vec<u32>,
+    /// By sound. Searched after the level's, only for a weapon's own sounds.
+    weapon_banks: BTreeMap<u32, BTreeSet<u32>>,
     /// Whole banks: a level uses few, and most of their sounds are short.
     open: BTreeMap<u32, Vec<u8>>,
     info: Option<Vec<u8>>,
@@ -152,6 +168,7 @@ impl<'a> Source<'a> {
         Self {
             disc,
             banks,
+            weapon_banks: BTreeMap::new(),
             open: BTreeMap::new(),
             info: None,
         }
@@ -167,7 +184,13 @@ impl<'a> Source<'a> {
     fn decode(&mut self, sound: u32) -> Result<Program> {
         let ranges = self.ranges(sound)?;
         let mut reasons = Vec::new();
-        for hash in SHARED_BANKS.into_iter().chain(self.banks.clone()) {
+        let own = self.weapon_banks.get(&sound).into_iter().flatten();
+        let banks: Vec<u32> = SHARED_BANKS
+            .into_iter()
+            .chain(self.banks.iter().copied())
+            .chain(own.copied())
+            .collect();
+        for hash in banks {
             let result = self.bank(hash).and_then(|bytes| {
                 let bank = Bank::read(bytes, hash, sound_bank::Budget::default())?;
                 let sound = bank.find_sound(sound)?.context("not in this bank")?;
@@ -206,3 +229,7 @@ fn whole(disc: &Path, index: &'static str, hash: u32, limit: u64) -> Result<Vec<
     let bytes = usize::try_from(resource.origin.bytes)?;
     resource.read(0, bytes)
 }
+
+#[cfg(test)]
+#[path = "tests/library.rs"]
+mod tests;

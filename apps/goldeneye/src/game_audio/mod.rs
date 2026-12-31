@@ -66,6 +66,9 @@ pub struct SoundReport {
     pub loaded: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Layers left out because they could not be decoded, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped_layers: Vec<String>,
     /// Events that called for it, ready or not.
     pub triggered: u64,
 }
@@ -197,6 +200,7 @@ impl GameAudio {
                 Ok(program) => {
                     report.loaded = true;
                     report.error = None;
+                    report.skipped_layers.clone_from(&program.skipped);
                     self.cached_samples += program.samples();
                     self.arrivals.push_back(sound);
                     Slot::Ready(program)

@@ -28,6 +28,7 @@ fn fixture(sound_rows: u32) -> Vec<u8> {
             put(&mut bytes, SOUNDS + 4 + row * 0x68 + word * 4, sound);
         }
     }
+    put(&mut bytes, SOUNDS + 4, 0x2d50_0036);
     put(&mut bytes, SOUNDS + 4 + 0x18, NONE);
     put(&mut bytes, SOUNDS + 4 + 0x2c, NONE);
     bytes
@@ -40,6 +41,12 @@ fn named_columns_are_read_and_absent_sounds_skipped() {
     let weapons = from_sheet(&sheet, 8).unwrap();
     let first = &weapons[&0x4b00_0001];
     assert_eq!(first.split_screen_shot, [0x2d70_0014, 0x2d70_001c]);
+    assert_eq!(first.bank, Some(0x2d50_0036));
+    assert_eq!(weapons[&0x4b00_0002].bank, None);
+    assert_eq!(
+        first.all().collect::<Vec<_>>(),
+        [0x14, 0x1c, 0x58, 0x5c, 0x60].map(|word| 0x2d70_0000 + word)
+    );
     assert_eq!(first.dry_fire, None);
     assert_eq!(first.simple_reload, Some(0x2d70_0058));
     assert_eq!(first.weapon_pickup, Some(0x2d70_005c));

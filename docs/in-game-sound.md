@@ -58,7 +58,17 @@ player also hears the split-screen set for now. A weapon without a row sounds li
 the default pistol, as does the stand-in gun, which has no source key.
 
 Banks searched, in order: `0x2d500001`, `0x2d500014`, `0x2d500019`, then the level
-row's `+0x50`, `+0x54` and `+0x58`.
+row's `+0x50`, `+0x54` and `+0x58`. A gun's sounds are then looked for in the gun's
+own bank, the first word of its group 6 row.
+
+Two kinds of wave are read, and each is checked before it can be heard:
+
+- Codec `0x13` and `0x1b`: compressed. The header's halfword at `+0x2e` must repeat
+  the first byte of the data at `+0x40`. The words at `+4` and `+8` are play positions.
+- Codec `0x17` and `0x1f`: plain big-endian 16-bit samples, mono only, padded to 32
+  bytes. The size must fit, and the samples must be smoother than byte-swapped.
+
+A looping wave plays once. A layer that fails is left out, and the report says why.
 
 Footsteps and wall hits are those of the default surface, which most textures
 use. A texture's `game_flags` low five bits can name another surface; choosing by

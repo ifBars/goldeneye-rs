@@ -5,7 +5,7 @@ use ge_assets::{
 };
 use ge_core::sound::{Picker, Random, Range, band_level, pitch_ratio, volume_gain};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use crate::frontend_audio::Pcm;
 
@@ -25,6 +25,8 @@ pub(super) struct Program {
     chance: u8,
     layers: Vec<Layer>,
     picker: Picker,
+    /// Why each layer that could not be decoded was left out.
+    pub skipped: Vec<String>,
 }
 
 struct Layer {
@@ -75,6 +77,7 @@ impl Program {
                 source: Source::Wave(pcm),
             }],
             picker: Picker::default(),
+            skipped: Vec::new(),
         }
     }
 
@@ -104,13 +107,17 @@ impl Program {
             shape: f32::from(source.falloff_shape) / 100.,
         });
         let mut layers = Vec::new();
-        let mut failure = None;
+        let mut skipped = Vec::new();
         for layer in &source.layers {
             let decoded = match layer.source {
                 LayerSource::Wave(wave) => decode_wave(bank, wave, sound.hash()).map(Source::Wave),
                 LayerSource::Sound(nested) => {
-                    Self::decode_nested(bank, nested, [minimum, maximum], depth + 1)
-                        .map(|program| Source::Sound(Box::new(program)))
+                    Self::decode_nested(bank, nested, [minimum, maximum], depth + 1).map(
+                        |mut program| {
+                            skipped.append(&mut program.skipped);
+                            Source::Sound(Box::new(program))
+                        },
+                    )
                 }
             };
             match decoded {
@@ -125,11 +132,14 @@ impl Program {
                     channel_volumes: layer.channel_volumes.clone(),
                     source,
                 }),
-                Err(error) => failure = Some(error),
+                Err(error) => skipped.push(format!("{error:#}")),
             }
         }
         if layers.is_empty() {
-            return Err(failure.context("sound has no layers")?);
+            bail!(
+                "no layer can be played: {}",
+                skipped.first().map_or("sound has none", String::as_str)
+            );
         }
         Ok(Self {
             range,
@@ -138,6 +148,7 @@ impl Program {
             chance: source.chance,
             layers,
             picker: Picker::default(),
+            skipped,
         })
     }
 
@@ -220,11 +231,24 @@ fn decode_wave(bank: sound_bank::View<'_>, wave: sound_bank::Wave<'_>, sound: u3
         wave.hash() & 0xfff0_0000 == RESIDENT_WAVE,
         "layer is a stream outside the bank"
     );
+    let short = |frames: u64, rate: u32| {
+        ensure!(
+            frames <= u64::from(rate) * LONGEST_SECONDS,
+            "sound is longer than an in-game effect"
+        );
+        Ok(())
+    };
+    if frontend_stream::is_pcm_wave(wave) {
+        let plain = frontend_stream::read_pcm_wave(wave, bank)?;
+        short(plain.frame_count as u64, plain.sample_rate)?;
+        return Ok(Pcm {
+            samples: plain.samples.into(),
+            rate: plain.sample_rate,
+            channels: plain.channels,
+        });
+    }
     let info = frontend_stream::read_resident_wave(wave, bank, sound)?;
-    ensure!(
-        info.sample_frames <= u64::from(info.sample_rate) * LONGEST_SECONDS,
-        "sound is longer than an in-game effect"
-    );
+    short(info.sample_frames, info.sample_rate)?;
     let mut read = |at: u64, count: usize| -> Result<Vec<u8>> {
         let at = usize::try_from(at)?;
         Ok(bank
