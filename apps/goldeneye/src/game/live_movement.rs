@@ -10,6 +10,7 @@ use ge_assets::edge_lines::EdgeLine;
 use ge_core::{
     animation::rotation::euler_order4_matrix,
     camera::{BobGlobals, BobPosture, BobPresets, BobState, update_bob_state},
+    combat::Board,
     input::{
         Buttons, ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep,
         PlayerTurnSets, ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings,
@@ -17,14 +18,16 @@ use ge_core::{
         yaw_input,
     },
     movement::{
+        barrier,
         body::{CONTACT_GROUND, CONTACT_TOUCH, FrameTiming, ItemPose, PathBody},
         commit::{self, PlayerMotion},
         contact::{
             pass::{self, ItemComponent, PassEnvironment},
             record::{ContactRecord, RecordTriangle, TriangleSource},
             request::ContactRequest,
+            shape::{BODY_SHAPE_OFFSET, PhysicsShape},
         },
-        crouch::Crouch,
+        crouch::{CROUCHED_BODY, Crouch, STANDING_ROOM},
         locomotion,
         math::{Vec4, ZERO},
         stick::{self, Intake},
@@ -56,6 +59,8 @@ pub(in crate::game) const STAND_SPEED: f32 = 4.2;
 pub(in crate::game) const AIM_SPEED: f32 = f32::from_bits(0x4026_6666);
 pub(in crate::game) const CROUCH_SPEED: f32 = f32::from_bits(0x400c_cccd);
 pub(in crate::game) const CROUCH_AIM_SPEED: f32 = f32::from_bits(0x3ff3_3333);
+/// The standing body, for closed doors.
+const BODY_HEIGHT: f32 = 1.65;
 /// Aim entry, weapons and the other command actions; the third-person pose
 /// writes; the first-person bone bob and height offsets.
 const UNBOUND: [&str; 3] = [
@@ -82,6 +87,8 @@ pub(crate) struct Evidence {
     pub floor_stable_frames: u64,
     pub wall_contact_frames: u64,
     pub wall_stopped_frames: u64,
+    /// Frames a closed door held the player back.
+    pub door_stopped_frames: u64,
     pub retained_actor_items: usize,
     pub other_physics_actor_items: usize,
     pub actor_contact_items: usize,
@@ -165,6 +172,25 @@ impl StaticCollisionWorld {
             );
         }
         Ok(())
+    }
+
+    /// Whether nothing in the level is right above a player's feet for as far
+    /// as standing up needs. The original's probe is not reconstructed.
+    fn room_to_stand(
+        &self,
+        context: &crate::mission::MissionContext,
+        feet: [f32; 3],
+    ) -> Result<bool> {
+        // Starts a little up so the floor itself does not count.
+        const LIFT: f32 = 0.2;
+        let [x, y, z] = feet;
+        let above = super::live_weapon::level_distance(
+            context,
+            [x, y + LIFT, z],
+            [0., 1., 0.],
+            STANDING_ROOM - LIFT,
+        )?;
+        Ok(above.is_none())
     }
 
     fn collect(
@@ -305,6 +331,8 @@ pub(super) struct LiveMovement {
     use_pressed: bool,
     presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
+    /// Closed doors.
+    barriers: Vec<Board>,
     /// Where the other local player's feet are, while they are alive.
     neighbour: Option<[f32; 3]>,
     /// Whether this player is the one to step off a spot both stand on.
@@ -341,10 +369,16 @@ impl LiveMovement {
                 ..Evidence::default()
             },
             pending: BTreeSet::new(),
+            barriers: Vec::new(),
             neighbour: None,
             yields: false,
             collision,
         })
+    }
+
+    /// The closed doors the next steps cannot pass.
+    pub fn set_barriers(&mut self, barriers: Vec<Board>) {
+        self.barriers = barriers;
     }
 
     pub fn evidence(&self) -> &Evidence {
@@ -429,6 +463,10 @@ impl LiveMovement {
     pub fn push(&self) -> f32 {
         let [x, y] = self.evidence.last_move;
         x.hypot(y).min(1.)
+    }
+
+    pub fn lower(&mut self) {
+        self.crouch.lower();
     }
 
     pub fn crouch(&self) -> Crouch {
@@ -573,14 +611,13 @@ impl LiveMovement {
             dt,
         )?;
         self.held = Some((input.device, frame.held));
-        // The body keeps its standing collision shape, so wherever the player
-        // is there is room to stand up.
-        self.crouch.step(
-            self.presses.pressed(self.held, crouch_button(input.device)),
-            !self.fall.falling(),
-            || true,
-            dt,
-        );
+        let toggles = self.presses.pressed(self.held, crouch_button(input.device));
+        let room = !toggles
+            || !self.crouch.crouched()
+            || self
+                .collision
+                .room_to_stand(context, item_pose(owners.item).position)?;
+        self.crouch.step(toggles, !self.fall.falling(), || room, dt);
         // The GameCube's A does something else while Z is held.
         let shifted = input.device == ControlDevice::GameCube && frame.held.contains(Buttons::ZR);
         self.use_pressed = !shifted && self.presses.pressed(self.held, use_button(input.device));
@@ -831,10 +868,13 @@ impl LiveMovement {
             None,
             &euler_order4_matrix,
         )?;
-        let shape = ge_core::movement::contact::shape::PhysicsShape::from_physics_owner(
-            owners.physics,
-            ge_core::movement::contact::shape::BODY_SHAPE_OFFSET,
-        )?;
+        let (shape, height) = if self.crouch.crouched() {
+            let [height, width] = CROUCHED_BODY;
+            (PhysicsShape::upright(height, width), height)
+        } else {
+            let shape = PhysicsShape::from_physics_owner(owners.physics, BODY_SHAPE_OFFSET)?;
+            (shape, BODY_HEIGHT)
+        };
         let outcome = body.step(
             &mut pose,
             FrameTiming {
@@ -875,6 +915,14 @@ impl LiveMovement {
             &mut environment,
             &mut LiveTriangleProvider(&triangle_source),
         )?;
+        for barrier in &self.barriers {
+            let [from, to] = [before4, pose.position].map(|[x, y, z, _]| [x, y, z]);
+            let held = barrier::hold(barrier, shape.extent(), height, from, to);
+            if held != to {
+                self.evidence.door_stopped_frames += 1;
+                pose.position[..3].copy_from_slice(&held);
+            }
+        }
         self.evidence.static_contact_queries += 1;
         self.evidence.static_contact_candidates = environment.static_candidates;
         self.evidence.resolved_contact_passes += 1;

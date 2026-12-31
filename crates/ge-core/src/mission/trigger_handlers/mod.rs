@@ -21,6 +21,7 @@ pub mod radius06;
 pub mod radius1b;
 pub mod range;
 pub mod range27;
+pub mod range_use;
 pub mod relay;
 pub mod resource08;
 pub mod sequence;

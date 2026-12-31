@@ -1,5 +1,6 @@
 //! Synthetic fixtures only: hand-chosen numbers and analytic frames, no
 //! extracted game data.
+mod barrier;
 mod body;
 mod commit;
 mod contact;

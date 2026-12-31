@@ -50,6 +50,17 @@ fn vector(owner: &PhysicsOwner, offset: usize) -> Result<Vec4> {
 }
 
 impl PhysicsShape {
+    /// The capsule `800ef760` stores for a body taller than wide, standing on
+    /// the item's position.
+    pub fn upright(height: f32, width: f32) -> Self {
+        let radius = width * 0.5;
+        Self::Capsule {
+            point: [0., radius, 0., 0.],
+            segment: [0., height - width, 0., 0.],
+            radius,
+        }
+    }
+
     pub fn kind(&self) -> u32 {
         match self {
             Self::Sphere { .. } => 0,

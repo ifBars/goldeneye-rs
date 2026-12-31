@@ -29,6 +29,7 @@ mod sounds;
 pub(crate) mod split;
 pub(crate) mod status;
 mod stick_aim;
+pub(crate) mod tour;
 pub(crate) mod versus;
 pub mod view;
 mod world;
@@ -81,6 +82,8 @@ pub struct Controller {
     versus_level: Option<u32>,
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
+    visits: tour::Visits,
+    aim_targets: bool,
     /// The guns players start with; a single player goes without by default.
     guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// The guns split-screen players carry when no others are chosen.
@@ -115,6 +118,8 @@ impl Controller {
             players: 1,
             hud: Vec::new(),
             hud_probe: Default::default(),
+            visits: Default::default(),
+            aim_targets: false,
             guns: None,
             versus_guns: None,
             loadouts: Default::default(),
@@ -483,6 +488,7 @@ impl Controller {
             return Ok(false);
         };
         let hud_event = self.hud_probe.due(self.frame.ran);
+        let visit = self.visits.due(self.frame.ran);
         match worker.frames.try_send(frame::Request {
             requested_at,
             players,
@@ -491,10 +497,15 @@ impl Controller {
             duel_probe: self.duel_probe,
             duel_collect: self.duel_collect,
             hud_event,
+            visit,
+            aim_targets: self.aim_targets,
         }) {
             Ok(()) => {
                 if hud_event.is_some() {
                     self.hud_probe.sent();
+                }
+                if visit.is_some() {
+                    self.visits.sent();
                 }
                 self.frame.requested();
                 Ok(true)
@@ -547,6 +558,12 @@ impl Controller {
     /// Lets split-screen matches play themselves for a hidden check.
     pub fn set_duel_probe(&mut self, probe: Option<duel::DuelProbe>) {
         self.duel_probe = probe;
+    }
+
+    /// Stands the first player at triggers and shoots the range's targets.
+    pub fn set_tour(&mut self, visits: tour::Visits, aim_targets: bool) {
+        self.visits = visits;
+        self.aim_targets = aim_targets;
     }
 
     /// Sends the duel's first player to the guns the second one drops.

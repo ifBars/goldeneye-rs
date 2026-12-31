@@ -176,6 +176,7 @@ fn level() -> LiveTriggers {
             start_points: HashMap::new(),
             sequences: HashMap::from([(id(CUE), sequence)]),
             guns: HashMap::new(),
+            doors: HashMap::new(),
             default_guns: Vec::new(),
         },
         Some(objectives),
@@ -186,6 +187,7 @@ fn at(x: f32) -> Frame {
     Frame {
         player: Player {
             position: [x, 0.0, 0.0],
+            yaw: 0.0,
             state_704: 0,
             word_3a8: 100.0,
             byte_5e4: false,
@@ -527,6 +529,7 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
                 ground: &mut ground,
                 use_pressed: false,
                 taken: Taken::Nothing,
+                offer: None,
             };
             level.pass(&at(x), &mut values, Some(&mut hands));
             let holds = hands.holds(&level.level.default_guns);
@@ -568,6 +571,7 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
         ground: &mut ground,
         use_pressed: false,
         taken: Taken::Nothing,
+        offer: None,
     };
     level.pass(&at(0.0), &mut values, Some(&mut hands));
     assert_eq!(guns.guns().len(), 1);
@@ -702,4 +706,165 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
     run(&mut level, 50.0, 20);
     let orders = level.take_character_orders();
     assert_eq!(orders, [CharacterOrder::Remove(id(GOAL))]);
+}
+
+/// A locked door across the way at z = 0, and a button beside it that unlocks
+/// it through its script and turns itself off.
+fn doorway() -> LiveTriggers {
+    let mut level = level();
+    let mut button = seed(GOAL, TriggerKind::Range0c, 0.0);
+    button.property_mask = property::ANIMATOR;
+    button.animator_index_raw = 0;
+    button.numeric[..4].copy_from_slice(&[0, 0x4107_00ab, 1.0f32.to_bits(), 0x210]);
+    button.links[0] = Link::Trigger(id(CUE));
+    let mut door = seed(CUE, TriggerKind::Range82, 2.0);
+    door.radius_squared_bits = Some(f32::MAX.to_bits());
+    door.numeric[2] = 1.5f32.to_bits();
+    door.numeric[3] = 0x4;
+    door.numeric[5] = 5.0f32.to_bits();
+    door.numeric[6] = 0x1;
+    level.runtime = Runtime::new(Graph::new(vec![button, door]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    let mut program = (*goal_program()).clone();
+    program.event_states = [0xff; EVENT_SLOTS];
+    program.event_states[6] = 0; // 0x105
+    program.instructions = vec![
+        Instruction::new(0xb7, 0, 0, 0x0f, 2, GOAL_KEY),
+        Instruction::new(0x43, 0, 0, 0x0f, 0x4108_00a5, 1),
+        Instruction::new(0x17, 0, 0, 0, 0, 0),
+    ];
+    level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+    // The button is used from the door's side.
+    level.level.volumes.get_mut(&id(GOAL)).unwrap().yaw = -1.5;
+    let volume = level.level.volumes.get_mut(&id(CUE)).unwrap();
+    volume.position = [2.0, 0.0, 0.0];
+    volume.radius_squared = Some(f32::MAX);
+    let closed = door::Kind::Door.closed([2.0, 0.0, 0.0], 0.0);
+    level.level.doors = HashMap::from([(id(CUE), closed)]);
+    level
+}
+
+/// One pass with a gun-less player; says what is on offer afterwards.
+fn reach(level: &mut LiveTriggers, x: f32, use_pressed: bool) -> (Option<Offer>, bool) {
+    use ge_core::combat::{Arsenal, Ground, Taken};
+    let (mut guns, mut ground) = (Arsenal::default(), Ground::default());
+    let mut hands = Hands {
+        guns: &mut guns,
+        ground: &mut ground,
+        use_pressed,
+        taken: Taken::Nothing,
+        offer: None,
+    };
+    level.pass(&at(x), &mut Values::default(), Some(&mut hands));
+    (hands.offer, hands.use_pressed)
+}
+
+#[test]
+fn a_button_unlocks_a_door_that_opens_and_closes_behind_the_player() {
+    let mut level = doorway();
+    let nothing = (None, false);
+    assert_eq!(reach(&mut level, 20.0, false), nothing);
+    assert_eq!(reach(&mut level, 2.0, false), nothing, "the door is locked");
+    assert_eq!(
+        level.barriers(),
+        [door::Kind::Door.closed([2.0, 0.0, 0.0], 0.0).closed]
+    );
+
+    // A press that comes before the offer stays free for a gun.
+    reach(&mut level, 20.0, false);
+    assert!(reach(&mut level, 0.0, true).1);
+    let mut level = doorway();
+    for _ in 0..3 {
+        reach(&mut level, 0.0, false);
+    }
+    assert_eq!(reach(&mut level, 0.0, false).0, Some(Offer::Use));
+    assert_eq!(reach(&mut level, 0.0, true), nothing, "the press is taken");
+    let evidence = level.evidence();
+    assert_eq!(evidence.objectives_by_state, BTreeMap::from([(2, 1)]));
+    assert_eq!((evidence.ranges_used, evidence.doors_open), (1, 0));
+
+    // Both are in reach at 0.9, and the button is nearer. At 1.1 it is out.
+    assert_eq!(reach(&mut level, 0.9, false).0, Some(Offer::Use));
+    assert_eq!(reach(&mut level, 1.1, false).0, Some(Offer::Open));
+    assert_eq!(reach(&mut level, 1.1, true), nothing);
+    assert!(level.barriers().is_empty());
+    assert_eq!(reach(&mut level, 1.1, false), nothing, "it is open");
+    reach(&mut level, 6.9, false);
+    assert!(level.barriers().is_empty());
+    reach(&mut level, 7.1, false);
+    assert_eq!(level.barriers().len(), 1);
+    assert_eq!(reach(&mut level, 1.5, false).0, Some(Offer::Open));
+    let stalls = level.evidence().stalls;
+    assert!(stalls.is_empty(), "{stalls:?}");
+}
+
+#[test]
+fn an_enemy_opens_its_own_door_and_the_player_cannot() {
+    let mut level = doorway();
+    let mut door = seed(CUE, TriggerKind::Range82, 2.0);
+    door.radius_squared_bits = Some(f32::MAX.to_bits());
+    door.numeric[2] = 1.0f32.to_bits();
+    door.numeric[5] = 30.0f32.to_bits();
+    door.numeric[6] = 0xc;
+    level.runtime = Runtime::new(Graph::new(vec![door]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    for _ in 0..3 {
+        assert_eq!(reach(&mut level, 2.0, false).0, None);
+    }
+    let enemy = character::Character {
+        item: ge_core::mission::triggers::runtime::ItemHandle(9),
+        position: [2.5, 0.0, 0.0],
+        fade: 1.0,
+    };
+    level.state.characters.living.insert(id(GOAL), enemy);
+    reach(&mut level, 2.0, false);
+    assert!(level.barriers().is_empty());
+    // The player's distance closes it, but never on an enemy.
+    reach(&mut level, 90.0, false);
+    assert!(level.barriers().is_empty());
+    level.state.characters.living.clear();
+    reach(&mut level, 90.0, false);
+    assert_eq!(level.barriers().len(), 1);
+}
+
+#[test]
+fn barriers_have_the_original_size_and_turn_with_their_trigger() {
+    use door::Kind;
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3);
+    let door = Kind::Door.closed([1.0, 2.0, 3.0], std::f32::consts::FRAC_PI_2);
+    assert!(near(door.closed.low, [0.97, 2.0, 1.75]), "{door:?}");
+    assert!(near(door.closed.high, [1.03, 4.25, 4.25]), "{door:?}");
+    let cover = Kind::Cover.closed([1.0, 2.0, 3.0], std::f32::consts::PI);
+    assert!(near(cover.closed.low, [0.45, 1.45, 2.93]), "{cover:?}");
+    assert!(near(cover.closed.high, [1.55, 2.55, 3.07]), "{cover:?}");
+
+    let tutorial = |kind, definition| Kind::of(0x0181_016b, kind, definition);
+    assert_eq!(
+        tutorial(TriggerKind::Generic, 0x8400_000f),
+        Some(Kind::Door)
+    );
+    assert_eq!(
+        tutorial(TriggerKind::Generic, 0x8400_0000),
+        Some(Kind::Cover)
+    );
+    assert_eq!(tutorial(TriggerKind::Generic, 0x8400_0001), None);
+    assert_eq!(Kind::of(LEVEL, TriggerKind::Generic, 0x8400_0000), None);
+    assert_eq!(Kind::of(LEVEL, TriggerKind::Range0c, 0x8400_0005), None);
+}
+
+#[test]
+fn a_cover_comes_off_once_and_leaves_the_player_crouched() {
+    use ge_core::mission::triggers::runtime::Message;
+    let mut level = level();
+    let cover = door::Kind::Cover;
+    level.level.doors = HashMap::from([(id(CUE), cover.closed([0.0; 3], 0.0))]);
+    let mut hear = |code: u32| {
+        let doors = &mut level.state.doors;
+        doors.heard(id(CUE), cover, Message::new(0x4108_0000 | code));
+        (level.barriers().len(), level.take_crouch())
+    };
+    assert_eq!(hear(0x76), (1, false));
+    assert_eq!(hear(0x11), (0, true));
+    assert_eq!(hear(0x10), (0, false));
+    assert_eq!(hear(0x11), (0, false), "it does not come back");
 }

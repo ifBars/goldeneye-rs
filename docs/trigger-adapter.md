@@ -55,6 +55,7 @@ to 5 with authored identities, positions, keys and programs.
 | A sequence reaches command `0x16000060` | `sequence_message(owner, message, selector)` |
 | A sequence ends or is destroyed | `sequence_finished(owner)`, then `item_gone` |
 | The host creates an item for a `RangeSpawn` request | `attach_item` |
+| Use is pressed at a button, or a character reports an event | `script_event` |
 | Each application update | `take_level_change`, then run the level change |
 
 Sequence commands are not issued once the owning item is marked for deletion.
@@ -115,7 +116,7 @@ A host that answers `resource_query` should perform `ResourceNotify` in
 | Variant | Meaning |
 | --- | --- |
 | `Trigger(Request)` | Player hold, sequence busy byte, prompt fade, item delete and skip, level bookkeeping, teleport, level change |
-| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, pickup list removal, actor mark and fade write, checkpoint store, shape set, aux and Common8a actions |
+| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, door moves, pickup list removal, actor mark and fade write, checkpoint store, shape set, aux and Common8a actions |
 | `RefreshShape` | Shape payload refresh |
 | `ResourceNotify` | Resource-state write |
 | `MarkOccupant` | Occupant flag 0x10 |
@@ -162,6 +163,31 @@ for a shot; the original swings the model up and down on a hinge. A player's
 bullet that meets it before the level or a body opens the wait. Scripts read
 crouching and aiming down the sights from the live player.
 
+Buttons and doors work by Use (`live_triggers/door.rs`). `Range0c` and `Range82`
+triggers refresh each frame while active; the nearest one that offers Use puts a
+prompt on the first player's half, and a fresh press then goes to it before any gun
+on the ground, vault or climb. The press sends the trigger its side message and 0x10, posts event
+0x105 to its script, or both, as numeric 3 says. A door answers 0x10 (open), 0x11
+(close), 0xa5 (unlock), 0xa9 (both) and 0xa6 (no more Use). It closes once the
+player is as far away as numeric 5 says, and some doors open for a living enemy in
+reach instead of a press. The Tutorial's exit doors belong to a `Generic`'s
+sequence and follow the same 0x10 and 0x11. So do the two covers of its vent, which
+come off for good near the end of the sequence their button starts, and leave the
+player crouched. The original crouches at frame 50 of the first sequence and shows
+the player pulling the cover away.
+
+A closed door is an upright box of the original doors' size that stops both
+players (`ge_core::movement::barrier`) and shots, and is drawn as a plain board.
+It goes at once; the original's two panels slide apart for 21 frames. Grenades and
+rockets do not meet closed doors yet.
+
+Hidden runs can visit the level: `play --dev-visit FRAME:ROW` (repeatable) stands
+the first player just before the trigger of that map row, looking along it,
+`--dev-aim-targets` shoots the range targets in turn while they are up, and
+`--dev-gameplay-input` presses the keys. `triggers.ranges_used`, `doors_open` and
+`targets_shot`, and `door_stopped_frames` in the movement evidence, show what
+happened.
+
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
 `unread_sequences` each sequence with its reason, `objective_changes` every
@@ -191,17 +217,20 @@ These answers are host choices or inferences, not reconstructed behaviour:
 - A sequence file the level did not retain is read once at load.
 - Actor12's frame test counts tree passes, and its room test always passes.
 - A Generic whose sequence cannot be read goes on without it.
+- Scripts are told that the attempt began at New Game's start point, because no
+  checkpoint is stored.
+- Message 0xa6 is read as "held shut", and which side of a door sends 0x03 is not
+  known; it only chooses the panels' motion.
+- The prompts for Use are authored, not the trigger's own text.
 
 Sounds, item spawns, HUD markers, the map overlay and checkpoint stores are reached and counted
-as omitted. Pickups, enemies, line of sight, Radius74 and the default-weapon
-query have no provider, so triggers that need them stall, and the evidence names
-the missing input.
+as omitted. Enemies and line of sight have no provider yet, so triggers that need
+them stall, and the evidence names the missing input.
 
 ## Still pending
 
-Every slot of the Tutorial kinds now has a
-rule except Range82's item-control messages (0x10, 0x11, 0xa5, 0xa6, 0xa9 at
-`80032220`). Other halts come from providers the host has not supplied.
+Every slot of the Tutorial kinds now has a rule. Halts come from providers the
+host has not supplied.
 
 Range27's three slots are reconstructed. Its item spawn (`800c7d20`) and take
 routine (`800c8270`) are host operations. A host that has not provided the take

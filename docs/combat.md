@@ -86,7 +86,8 @@ small box in both views, and stays until it is taken or the match ends. The
 prompt, the notes and the box are authored. Use is E, a pad's bottom face button
 or the GameCube's A. Both players spawn with the same two guns, so a
 swap is offered only to a player who has already swapped one away. In the Tutorial the
-same code offers the guns that `Range27` triggers hold to the first player.
+same code offers the guns that `Range27` triggers hold to the first player, and a
+[button or door](trigger-adapter.md#in-the-live-level) in reach has Use first.
 
 ## In the mission
 

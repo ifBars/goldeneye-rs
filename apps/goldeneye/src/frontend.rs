@@ -89,6 +89,15 @@ pub struct PlayOptions {
     /// so drops give ammunition and ask for swaps in turn.
     #[arg(long, requires = "dev_versus_duel")]
     pub dev_duel_collect: bool,
+    /// Developer-only Tutorial placement, counted in completed mission frames:
+    /// FRAME:ROW stands the first player before the trigger of that map row,
+    /// looking along it.
+    #[arg(long, value_name = "VISIT", requires_all = ["frames", "mute", "hidden"])]
+    pub dev_visit: Vec<String>,
+    /// Developer-only: the first player aims at the Tutorial's range targets in
+    /// turn while they are up, and shoots.
+    #[arg(long, requires_all = ["frames", "mute", "hidden"])]
+    pub dev_aim_targets: bool,
     /// Developer-only HUD events, counted in completed mission frames:
     /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
     /// token). They bypass the mission's own triggers.
@@ -411,6 +420,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let movement_probe = (!options.dev_movement_stick.is_empty())
         .then(|| [options.dev_movement_stick[0], options.dev_movement_stick[1]]);
     let hud_probe = crate::game::live_hud::probe::Script::parse(&options.dev_hud)?;
+    let visits = crate::game::tour::Visits::parse(&options.dev_visit)?;
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let interactive = !options.window.hidden && options.window.frames.is_none();
@@ -498,6 +508,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
             }),
     );
     game.set_duel_collect(options.dev_duel_collect);
+    game.set_tour(visits, options.dev_aim_targets);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
     }

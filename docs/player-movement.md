@@ -35,10 +35,12 @@ a lost pointer levels it. The fresh profile stores option 1 (`play --aim-mode
 
 Crouch toggles on each press (Space or left Ctrl, a pad's right face button),
 with the original's 0.25 second wait, walking speed and view drop
-(`movement::crouch`). It is refused in a fall. The host keeps the standing
-collision shape, so a crouched player cannot pass under anything a standing one
-could not, and needs no check for headroom. The body that shots hit does get
-lower. The crouched walking mode and view bob are not bound.
+(`movement::crouch`). It is refused in a fall. The body is then 1.0 high and 0.85
+wide instead of 1.65 and 1.0, so a crouched player fits through the Tutorial's
+vent. Standing up is refused while the level is within 1.9 above the feet; the
+host tests one line up from the player's middle, and the original's test is not
+reconstructed. The body that shots hit gets lower too. The
+crouched walking mode and view bob are not bound.
 
 A drop of more than 1.25 units is a fall: the player keeps its horizontal
 velocity and cannot steer until it lands. The original decides this with a ground

@@ -6,7 +6,7 @@ mod versus;
 
 use crate::{
     frontend::{BLUE, WHITE},
-    game::pickups::Note,
+    game::{live_triggers::Offer, pickups::Note},
     hud::{Face, Words},
     menu::view::sprite,
 };
@@ -140,6 +140,8 @@ fn solo(status: &PlayerStatus, scene: &Scene, text: &impl Text) -> Vec<Layer> {
     if let Some(note) = status.pickup {
         let line = match note {
             Note::Swap(button) => format!("{button}  Swap weapon"),
+            Note::Offer(button, Offer::Use) => format!("{button}  Use"),
+            Note::Offer(button, Offer::Open) => format!("{button}  Open door"),
             Note::Ammunition => "Ammo picked up".to_owned(),
             Note::Swapped => "Weapon swapped".to_owned(),
         };

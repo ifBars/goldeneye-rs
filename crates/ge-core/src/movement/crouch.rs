@@ -7,6 +7,8 @@ const VIEW_DROP: f32 = 0.66;
 /// Share of the remaining way left after a tenth of a second.
 const DOWN_REMAINDER: f32 = 1. / 6.;
 const UP_REMAINDER: f32 = 0.5;
+/// Height and width of a crouched body. Standing it is 1.65 by 1.
+pub const CROUCHED_BODY: [f32; 2] = [1., 0.85];
 /// Clear height the player needs above the feet to stand up.
 pub const STANDING_ROOM: f32 = 1.9;
 
@@ -34,6 +36,11 @@ impl Crouch {
             (0., UP_REMAINDER)
         };
         self.amount = target + (self.amount - target) * remainder.powf(dt * 10.);
+    }
+
+    /// Puts the player down without a button, as a scripted scene does.
+    pub fn lower(&mut self) {
+        self.crouched = true;
     }
 
     pub fn crouched(&self) -> bool {

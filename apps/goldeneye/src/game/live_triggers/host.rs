@@ -207,6 +207,12 @@ impl Effects for Host<'_, '_> {
         item: Option<ItemHandle>,
         op: AttachedOp,
     ) -> AttachedOutcome {
+        // Some doors and covers belong to a sequence and hear its messages.
+        if let AttachedOp::Message(message) = op
+            && let Some(door) = self.level.doors.get(&trigger)
+        {
+            self.state.doors.heard(trigger, door.kind, message);
+        }
         match op {
             AttachedOp::Spawn { .. } => {
                 if let Some(item) = self.start_sequence(trigger) {
@@ -280,6 +286,18 @@ impl Services for Host<'_, '_> {
                 if !self.state.lying.contains(&trigger) {
                     self.state.lying.push(trigger);
                 }
+            }
+            // Doors stand from the start.
+            Work::Kind(KindEffect::RangeSpawn) if self.level.doors.contains_key(&trigger) => {}
+            Work::Kind(KindEffect::RangeRefresh) => self.state.doors.ranges.push(trigger),
+            Work::Kind(KindEffect::DoorOpen) => {
+                self.state.doors.open.insert(trigger);
+            }
+            Work::Kind(KindEffect::DoorClose) => {
+                self.state.doors.open.remove(&trigger);
+            }
+            Work::Kind(KindEffect::DoorHold) => {
+                self.state.doors.held.insert(trigger);
             }
             Work::Kind(KindEffect::PickupUnregister) => {
                 self.state.lying.retain(|lying| *lying != trigger);

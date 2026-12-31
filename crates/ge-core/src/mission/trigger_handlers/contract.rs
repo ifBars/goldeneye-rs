@@ -453,6 +453,13 @@ pub enum KindEffect {
     },
     /// Range vt+0x2c (`80031730` Range0c, `800324c0` Range82).
     RangeRefresh,
+    /// Range82 messages 0x10 and 0xa9 (`80032220`): open the door.
+    DoorOpen,
+    /// Range82 message 0x11: close it.
+    DoorClose,
+    /// Range82 message 0xa6: Use is no longer offered. The door's first
+    /// segment plays, which is taken to mean that it is held shut.
+    DoorHold,
     /// Range item activation `80286b50` when header bit5 and the item
     /// controller's +0x7d byte is zero.
     RangeItemActivate,

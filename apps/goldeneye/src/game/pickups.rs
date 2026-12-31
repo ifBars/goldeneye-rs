@@ -8,7 +8,7 @@ use ge_core::{
 use serde::Serialize;
 
 use super::{
-    live_triggers::Hands,
+    live_triggers::{Hands, Offer},
     live_weapon::LiveWeapon,
     split::{MAX_PLAYERS, PlayerPose},
 };
@@ -23,6 +23,8 @@ const NOTE_SECONDS: f32 = 1.5;
 pub(crate) enum Note {
     /// The button that would swap.
     Swap(&'static str),
+    /// The button that would work a button or a door in the level.
+    Offer(&'static str, Offer),
     Ammunition,
     Swapped,
 }
@@ -46,6 +48,8 @@ struct Hand {
     pressed: bool,
     /// What the level's triggers gave since then.
     placed: Taken,
+    /// The button or door that has Use before any gun.
+    offer: Option<Offer>,
 }
 
 #[derive(Default)]
@@ -78,11 +82,18 @@ impl Pickups {
             ground: &mut self.ground,
             use_pressed: self.hands[slot].pressed,
             taken: Taken::Nothing,
+            offer: None,
         }
     }
 
-    pub fn placed(&mut self, slot: usize, taken: Taken) {
+    pub fn placed(&mut self, slot: usize, taken: Taken, offer: Option<Offer>) {
         self.hands[slot].placed = taken;
+        self.hands[slot].offer = offer;
+    }
+
+    /// A button or a door in the level has this player's Use.
+    pub fn offers_use(&self, slot: usize) -> bool {
+        self.hands[slot].offer.is_some()
     }
 
     /// One frame for a player. `pose` is `None` for a player who cannot act.
@@ -102,24 +113,24 @@ impl Pickups {
         hand.note = hand
             .note
             .map(|(note, left)| (note, left - dt))
-            .filter(|(note, left)| *left > 0. && !matches!(note, Note::Swap(_)));
+            .filter(|(note, left)| *left > 0. && !matches!(note, Note::Swap(_) | Note::Offer(..)));
         let Some(pose) = pose else {
             return Taken::Nothing;
         };
         let taken = if placed == Taken::Nothing {
             let reach = Reach {
                 position: pose.position,
-                use_pressed,
+                use_pressed: use_pressed && hand.offer.is_none(),
             };
             self.ground.reach(weapon.guns_mut(), reach)
         } else {
             placed
         };
+        let device = held.map_or(ControlDevice::Remote, |(device, _)| device);
         match taken {
             Taken::Nothing => {}
             Taken::Added(_) => self.evidence.added[slot] += 1,
             Taken::Prompt(_) => {
-                let device = held.map_or(ControlDevice::Remote, |(device, _)| device);
                 hand.note = Some((Note::Swap(use_label(device)), f32::INFINITY));
             }
             Taken::Ammunition(_) => {
@@ -130,6 +141,9 @@ impl Pickups {
                 hand.note = Some((Note::Swapped, NOTE_SECONDS));
                 self.evidence.swaps[slot] += 1;
             }
+        }
+        if let Some(offer) = hand.offer {
+            hand.note = Some((Note::Offer(use_label(device), offer), f32::INFINITY));
         }
         taken
     }
