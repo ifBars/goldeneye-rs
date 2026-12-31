@@ -20,7 +20,7 @@ fn defaults_read_as_the_players_would_name_them() {
         bound(&bindings, Control::Aim),
         ["Right Click", "Left Trigger"]
     );
-    assert_eq!(bound(&bindings, Control::Crouch), ["Space", "B"]);
+    assert_eq!(bound(&bindings, Control::Crouch), ["Space / Left Ctrl", "B"]);
     assert_eq!(bound(&bindings, Control::SwitchWeapon), ["1", "Y"]);
     assert_eq!(bound(&bindings, Control::Forward)[0], "W");
     for device in [Device::KeyboardMouse, Device::Gamepad] {

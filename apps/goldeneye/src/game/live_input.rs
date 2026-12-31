@@ -25,6 +25,8 @@ pub(super) struct Actor {
     pub aiming: bool,
     /// Byte +0xf58.
     pub look_lock: bool,
+    /// Pushing the look stick up looks down.
+    pub invert_y: bool,
     /// The ramp the reset stored; used by the first pointer frame.
     pub turn_ramp: TurnRamp,
 }
@@ -146,7 +148,7 @@ impl LiveInput {
                 restricted: false,
                 aim_mode: pointer_aim,
                 layout,
-                invert_y: false,
+                invert_y: dual && actor.invert_y,
                 actor: LookActor::Player {
                     aiming: actor.aiming,
                 },
@@ -213,6 +215,28 @@ impl LiveInput {
             pointer_valid: !dual && state.pointer.valid,
             held: state.held[0],
         })
+    }
+}
+
+/// Finds fresh presses between the frames that ran.
+#[derive(Default)]
+pub(super) struct Presses {
+    /// The device and its buttons down in the last frame. `None` after a pause:
+    /// whatever is down then was pressed for something else.
+    previous: Option<(ControlDevice, Buttons)>,
+}
+
+impl Presses {
+    pub fn pressed(&self, held: Option<(ControlDevice, Buttons)>, button: Buttons) -> bool {
+        let (Some((device, held)), Some((last, before))) = (held, self.previous) else {
+            return false;
+        };
+        // One device's buttons say nothing about another's.
+        held.contains(button) && !(device == last && before.contains(button))
+    }
+
+    pub fn end_frame(&mut self, held: Option<(ControlDevice, Buttons)>) {
+        self.previous = held;
     }
 }
 

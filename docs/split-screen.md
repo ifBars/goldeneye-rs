@@ -23,8 +23,9 @@ the reason is printed. See `docs/versus-match.md` for the rules.
 - A second gamepad takes player one over from the keyboard.
 - A gamepad that drops out leaves its player standing still until it returns.
 
-Both players start with centred aim, because one mouse cursor cannot point
-inside half of a window. F6 and F7 change player one's and player two's style
+Both players start with the chosen aiming style. The window holds the mouse, and
+the original style's pointer stays inside its player's half. F6 and F7 change
+player one's and player two's style
 (`docs/aiming.md`).
 
 ## Players
@@ -44,8 +45,8 @@ rules. Movement, zones and scenes only read the `MissionContext` they are given.
 
 ## Shooting
 
-Each spawn hands out a full gun: the Sigmus 9, or the one `--stand-in-weapon`
-names. After both players have moved, `LoadedMission::weapon_pass` steps both
+Each spawn hands out full guns: the default multiplayer loadout's main gun and
+sidearm, or the ones `--stand-in-weapon` names. After both players have moved, `LoadedMission::weapon_pass` steps both
 weapons, tests every shot against the match map and the same two bodies, and
 passes the frame's damage to the match at once. A dead player neither shoots nor
 gets hit. Fire is left mouse or the right trigger; reload is R or the left face

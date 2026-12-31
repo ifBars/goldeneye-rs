@@ -2,6 +2,8 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
+use super::Steadiness;
+
 /// Damage by distance, as fractions of full health: flat up to the near
 /// distance, linear to the far one and flat beyond.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -55,10 +57,32 @@ pub struct WeaponSpec {
     pub reserve: u32,
     /// Shortest time between two shots.
     pub shot_interval: f32,
-    pub reload_time: f32,
+    pub handling: Handling,
     pub range: f32,
     pub mode: FireMode,
+    /// View angle while aiming, top to bottom, in degrees.
+    pub aimed_view: f32,
+    pub hip: Steadiness,
+    pub aimed: Steadiness,
+    /// Times the still and moving accuracy of a crouched player.
+    pub crouched_accuracy: f32,
 }
+
+/// How long the arms take, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Handling {
+    /// From the start of a reload until the rounds are in the magazine.
+    pub load: f32,
+    /// From the start of a reload until the gun can fire.
+    pub reload: f32,
+    /// Putting the gun away.
+    pub lower: f32,
+    /// Taking the gun out until it can fire.
+    pub raise: f32,
+}
+
+/// Seconds of summed frame times that may be missing when a wait ends.
+const ROUNDING: f32 = 1e-4;
 
 /// A made-up pistol, not the original's numbers.
 pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
@@ -66,9 +90,31 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     magazine: 7,
     reserve: 70,
     shot_interval: 0.2,
-    reload_time: 1.5,
+    handling: Handling {
+        load: 1.,
+        reload: 1.5,
+        lower: 0.25,
+        raise: 0.25,
+    },
     range: 200.,
     mode: FireMode::Semi,
+    aimed_view: 35.,
+    hip: STAND_IN_STEADINESS,
+    aimed: Steadiness {
+        still: 1.,
+        moving: 0.9,
+        ..STAND_IN_STEADINESS
+    },
+    crouched_accuracy: 1.05,
+};
+
+/// Authored, like the pistol.
+pub const STAND_IN_STEADINESS: Steadiness = Steadiness {
+    still: 0.9,
+    moving: 0.7,
+    kick: 0.5,
+    recovery_seconds: 0.8,
+    settle_seconds: 0.6,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -100,13 +146,19 @@ pub struct StepEvents {
     pub reload_finished: bool,
 }
 
+/// A running reload.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Reload {
+    elapsed: f32,
+    loaded: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Weapon {
     spec: WeaponSpec,
     ammo: Ammo,
     cooldown: f32,
-    /// Seconds left of a running reload.
-    reload: Option<f32>,
+    reload: Option<Reload>,
     /// Rounds still owed by a running burst.
     burst: u32,
 }
@@ -121,12 +173,24 @@ impl Weapon {
                 spec.damage.far_distance,
                 spec.damage.far,
                 spec.shot_interval,
-                spec.reload_time,
-                spec.range
+                spec.handling.load,
+                spec.handling.reload,
+                spec.handling.lower,
+                spec.handling.raise,
+                spec.range,
+                spec.crouched_accuracy
             ]
             .iter()
             .all(|value| value.is_finite() && *value >= 0.),
             "weapon numbers must be finite and not negative"
+        );
+        ensure!(
+            spec.aimed_view > 0. && spec.aimed_view < 180.,
+            "weapon aimed view is not an angle"
+        );
+        ensure!(
+            spec.hip.usable() && spec.aimed.usable(),
+            "weapon accuracy numbers must be finite and not negative"
         );
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
         ensure!(
@@ -168,7 +232,8 @@ impl Weapon {
         taken
     }
 
-    /// Puts the weapon away: an unfinished reload or burst is lost.
+    /// Puts the weapon away. An unfinished reload or burst is lost, but rounds
+    /// already loaded stay.
     pub fn stow(&mut self) {
         self.reload = None;
         self.burst = 0;
@@ -179,29 +244,41 @@ impl Weapon {
     }
 
     /// Advances one frame. At most one shot leaves per frame. An empty magazine
-    /// reloads on the next trigger pull; firing never interrupts a reload.
+    /// reloads by itself once the last shot is over; firing never interrupts a
+    /// reload.
     pub fn step(&mut self, controls: Controls, dt: f32) -> StepEvents {
         let mut events = StepEvents::default();
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
-        self.cooldown = (self.cooldown - dt).max(0.);
-        if let Some(left) = self.reload {
-            let left = left - dt;
-            if left > 0. {
-                self.reload = Some(left);
+        // The part of a frame past the end of the wait counts toward the next.
+        self.cooldown = (self.cooldown - dt).max(-dt);
+        if let Some(mut reload) = self.reload {
+            let times = self.spec.handling;
+            reload.elapsed += dt;
+            let over = reload.elapsed + ROUNDING >= times.reload;
+            if !reload.loaded && (over || reload.elapsed + ROUNDING >= times.load) {
+                let moved = (self.spec.magazine - self.ammo.magazine).min(self.ammo.reserve);
+                self.ammo.magazine += moved;
+                self.ammo.reserve -= moved;
+                reload.loaded = true;
+            }
+            if !over {
+                self.reload = Some(reload);
                 return events;
             }
             self.reload = None;
-            let moved = (self.spec.magazine - self.ammo.magazine).min(self.ammo.reserve);
-            self.ammo.magazine += moved;
-            self.ammo.reserve -= moved;
             events.reload_finished = true;
         }
         let held = self.spec.mode == FireMode::Automatic && controls.fire_held;
         let trigger = controls.fire_pressed || held || self.burst > 0;
         if trigger && self.ammo.magazine > 0 {
-            if self.cooldown <= 0. {
+            if self.cooldown <= ROUNDING {
                 self.ammo.magazine -= 1;
-                self.cooldown = self.spec.shot_interval;
+                let carried = if controls.fire_pressed {
+                    0.
+                } else {
+                    self.cooldown.min(0.)
+                };
+                self.cooldown = self.spec.shot_interval + carried;
                 self.burst = match self.spec.mode {
                     // The magazine running out ends a burst.
                     _ if self.ammo.magazine == 0 => 0,
@@ -212,14 +289,20 @@ impl Weapon {
             }
             return events;
         }
-        let empty_pull = trigger && self.ammo.magazine == 0;
-        if (controls.reload_pressed || empty_pull)
+        // The original starts this reload from an event late in the shot's
+        // animation; here it waits for the time between two shots.
+        let empty = self.ammo.magazine == 0 && self.cooldown <= ROUNDING;
+        if (controls.reload_pressed || empty)
             && self.ammo.magazine < self.spec.magazine
             && self.ammo.reserve > 0
         {
-            self.reload = Some(self.spec.reload_time);
+            self.reload = Some(Reload {
+                elapsed: 0.,
+                loaded: false,
+            });
+            self.burst = 0;
             events.reload_started = true;
-        } else if empty_pull {
+        } else if trigger && self.ammo.total() == 0 {
             events.dry = true;
         }
         events

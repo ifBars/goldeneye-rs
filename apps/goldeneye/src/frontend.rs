@@ -68,7 +68,8 @@ pub struct PlayOptions {
     pub dev_movement_stick: Vec<f32>,
     /// Developer-only authored keyboard and mouse events for the ordinary
     /// input path, counted from the first gameplay view:
-    /// FRAME:down:KEY, FRAME:up:KEY or FRAME:cursor:X,Y (window fractions).
+    /// FRAME:down:KEY, FRAME:up:KEY, FRAME:cursor:X,Y (window fractions) or
+    /// FRAME:mouse:X,Y (raw counts, y down, as from a held mouse).
     #[arg(
         long,
         value_name = "EVENT",
@@ -79,6 +80,10 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Makes the first player of `--dev-versus-duel` a gamepad that aims down
+    /// the sights and sidesteps, with aim assist `on` or `off`.
+    #[arg(long, value_name = "ASSIST", requires = "dev_versus_duel", value_parser = ["on", "off"])]
+    pub dev_duel_pad: Option<String>,
     /// Developer-only HUD events, counted in completed mission frames:
     /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
     /// token). They bypass the mission's own triggers.
@@ -100,18 +105,20 @@ pub struct PlayOptions {
     /// Multiplayer level resource the split screen plays on, in place of the menu's choice.
     #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
     pub versus_level: Option<u32>,
-    /// Start missions with a gun, the P99 unless another is named. Its numbers
-    /// come from the disc, except the reload time. Left mouse or the right
-    /// trigger fires; R or the left face button reloads.
+    /// Start missions with a gun, the P99 unless another is named, or with the
+    /// default multiplayer loadout's two. Their numbers come from the disc,
+    /// except the reload time. Left mouse or the right trigger fires; R or the
+    /// left face button reloads; 1 or the top face button switches. A split
+    /// screen uses the loadout unless told otherwise.
     #[arg(
         long,
         value_enum,
-        value_name = "GUN",
+        value_name = "GUNS",
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "p99"
     )]
-    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
+    pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
     #[command(flatten)]
     pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
@@ -423,14 +430,15 @@ pub fn run(options: PlayOptions) -> Result<()> {
     };
     let weapon = options
         .stand_in_weapon
-        .map(|gun| gun.load(&mut source))
+        .map(|guns| guns.load(&mut source))
         .transpose()?;
-    let versus_weapon = crate::game::original_gun::Gun::Sigmus9
-        .load(&mut source)
-        .unwrap_or_else(|error| {
+    let versus_guns = match crate::game::original_gun::StartingGuns::Loadout.load(&mut source) {
+        Ok(guns) => guns,
+        Err(error) => {
             eprintln!("the split screen uses a made-up pistol: {error:#}");
-            ge_core::combat::STAND_IN_PISTOL
-        });
+            crate::game::original_gun::stand_in()?
+        }
+    };
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -442,8 +450,17 @@ pub fn run(options: PlayOptions) -> Result<()> {
     playback.set_settings(*session.state.settings())?;
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
-    game.arm_versus(versus_weapon);
-    game.set_duel_probe(options.dev_versus_duel);
+    game.arm_versus(versus_guns);
+    game.set_duel_probe(
+        options
+            .dev_versus_duel
+            .then_some(match options.dev_duel_pad.as_deref() {
+                Some(assist) => crate::game::duel::DuelProbe::Pad {
+                    assist: assist == "on",
+                },
+                None => crate::game::duel::DuelProbe::Pointer,
+            }),
+    );
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
     }

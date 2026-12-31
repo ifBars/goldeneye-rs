@@ -23,6 +23,7 @@ use ge_core::{
             record::{ContactRecord, RecordTriangle, TriangleSource},
             request::ContactRequest,
         },
+        crouch::Crouch,
         locomotion,
         math::{Vec4, ZERO},
         stick::{self, Intake},
@@ -32,10 +33,11 @@ use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
 use super::{
-    host_aim::{self, Drive, HostAim},
+    host_aim::{self, HostAim},
     live_input::{Actor, LiveInput, dual_analog},
     presentation::AimPoint,
     split::PlayerPose,
+    stick_aim::{self, Stick, StickAim},
 };
 use crate::{
     game::player::MovementOwners,
@@ -94,6 +96,9 @@ pub(crate) struct Evidence {
     pub pointer_frames: u64,
     /// Frames whose pointer rate turned the item.
     pub turn_frames: u64,
+    /// Dual-analog frames an enemy slowed the turn, and pulled the view.
+    pub assist_slow_frames: u64,
+    pub assist_pull_frames: u64,
     pub last_cursor: [f32; 2],
     pub last_look: [f32; 2],
     /// Item Euler y before the first commit and after the latest one.
@@ -248,6 +253,7 @@ struct Look {
 pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
+    stick_aim: StickAim,
     aim_point: Option<AimPoint>,
     /// The latest aim settings, kept while the player has no device.
     last_aim: AimInput,
@@ -257,6 +263,9 @@ pub(super) struct LiveMovement {
     look: Option<Look>,
     body: Option<PathBody>,
     motion: PlayerMotion,
+    fall: super::live_fall::LiveFall,
+    crouch: Crouch,
+    presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
     evidence: Evidence,
     pending: BTreeSet<&'static str>,
@@ -268,6 +277,7 @@ impl LiveMovement {
         Ok(Self {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
+            stick_aim: StickAim::default(),
             aim_point: None,
             last_aim: AimInput::default(),
             frozen: false,
@@ -276,6 +286,9 @@ impl LiveMovement {
             look: None,
             body: None,
             motion: standing_motion(),
+            fall: Default::default(),
+            crouch: Crouch::default(),
+            presses: Default::default(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
                 pending: UNBOUND.to_vec(),
@@ -330,6 +343,8 @@ impl LiveMovement {
         // The next step rebuilds the body from its constructor state.
         self.body = None;
         self.motion = standing_motion();
+        self.fall = Default::default();
+        self.crouch = Crouch::default();
         self.locomotion = standing_locomotion();
         Ok(())
     }
@@ -337,6 +352,26 @@ impl LiveMovement {
     /// The device and buttons of the latest frame that read input.
     pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
         self.held
+    }
+
+    /// How far the move stick was pushed in the last frame, from 0 to 1.
+    pub fn push(&self) -> f32 {
+        let [x, y] = self.evidence.last_move;
+        x.hypot(y).min(1.)
+    }
+
+    pub fn crouch(&self) -> Crouch {
+        self.crouch
+    }
+
+    /// The player left the ground in a fall and cannot aim.
+    pub fn falling(&self) -> bool {
+        self.fall.falling()
+    }
+
+    /// Damage from falls since the last call, as a fraction of full health.
+    pub fn take_fall_damage(&mut self) -> Option<f32> {
+        self.fall.take_damage()
     }
 
     pub fn step(
@@ -361,7 +396,11 @@ impl LiveMovement {
             "aim option {} is not reconstructed",
             aim.mode
         );
-        let mut motion = self.host_aim.take_motion(aim.motion);
+        let zoom = aim.sights.zoom;
+        let mut motion = self
+            .host_aim
+            .take_motion(aim.motion)
+            .map(|angle| angle * zoom);
         if self.frozen {
             motion = [0.; 2];
         }
@@ -385,13 +424,17 @@ impl LiveMovement {
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
         let centred = aim.style == AimStyle::Centred;
+        let mouse_look = centred && !dual;
         let aim_mode = if dual || centred { 0 } else { aim.mode };
         if centred && let ChannelInput::Remote(remote) = &mut input.sample {
             // Mouse motion replaces the pointer, which rests at the centre.
             remote.pointer = [0.; 2];
             remote.pointer_valid = 1;
         }
-        let settings = player_turn_settings(&facts, aim_mode, dual)?;
+        let mut settings = player_turn_settings(&facts, aim_mode, dual)?;
+        if dual {
+            settings = stick_aim::with_speeds(settings, &aim);
+        }
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
                 || format!("player word {offset:#x} is unknown"),
@@ -409,6 +452,7 @@ impl LiveMovement {
             Actor {
                 aiming: facts.aiming,
                 look_lock: facts.look_lock,
+                invert_y: aim.stick.invert,
                 turn_ramp: facts.turn_ramp,
             },
             settings,
@@ -416,6 +460,15 @@ impl LiveMovement {
             dt,
         )?;
         self.held = Some((input.device, frame.held));
+        // The body keeps its standing collision shape, so wherever the player
+        // is there is room to stand up.
+        self.crouch.step(
+            self.presses.pressed(self.held, crouch_button(input.device)),
+            !self.fall.falling(),
+            || true,
+            dt,
+        );
+        self.presses.end_frame(self.held);
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
         }
@@ -437,10 +490,12 @@ impl LiveMovement {
         let intake = movement_intake(command.raw_move, command.movement)?;
 
         // 8010c880: velocity, then the turn and pitch rates.
-        let rates = turn_rate(settings, facts.look_lock, aim_mode);
+        // A stick has its own aimed speeds instead of the zoom.
+        let rates = turn_rate(settings, facts.look_lock, aim_mode)
+            .map(|rate| if dual { rate } else { rate * zoom });
         let mut ctx = locomotion::Context {
             dt,
-            speed_factor: facts.speed_factor(),
+            speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming),
             yaw_velocity: 0.,
             turn_rate: rates[0],
             unclamped_move: false,
@@ -453,26 +508,40 @@ impl LiveMovement {
         let velocity = locomotion::velocity(self.locomotion.approached_magnitude, &intake, ctx)?;
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
-        if centred {
-            let drive = if dual {
-                Drive::Stick { look: turn, rates }
-            } else {
-                Drive::Mouse(motion)
-            };
+        if mouse_look {
             if !facts.turn_blocked
                 && !facts.look_lock
-                && let Some((yaw_velocity, next)) = host_aim::turn(aim, drive, pitch, dt)
+                && let Some((yaw_velocity, next)) = host_aim::turn(motion, pitch, dt)
             {
                 ctx.yaw_velocity = yaw_velocity;
                 pitch = next;
             }
         } else if !facts.turn_blocked {
-            ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
+            let mut pitch_rate = rates[1];
+            if dual {
+                let item = &owners.item;
+                let [x, y, z, _] = item.position_bits().map(f32::from_bits);
+                let [move_x, move_y] = command.movement;
+                let stick = Stick {
+                    look: turn,
+                    rates,
+                    push: move_x.hypot(move_y).min(1.),
+                    position: [x, y, z],
+                    yaw: f32::from_bits(item.rotation_bits()[1]),
+                };
+                let turned = self.stick_aim.turn(&stick, &aim, dt);
+                ctx.yaw_velocity = turned.yaw_velocity;
+                pitch_rate = turned.pitch_rate;
+                self.evidence.assist_slow_frames += u64::from(turned.slowed);
+                self.evidence.assist_pull_frames += u64::from(turned.pulled);
+            } else {
+                ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
+            }
             if !frame.auto_centred {
                 pitch = step_pitch(PitchStep {
                     pitch,
                     look_y: turn[1],
-                    rate_y: rates[1],
+                    rate_y: pitch_rate,
                     gain: LOOK_GAIN,
                     actor_scale: dt,
                     gated: false,
@@ -509,7 +578,7 @@ impl LiveMovement {
         let yaw_velocity = ctx.yaw_velocity;
         let gait_yaw = |velocity: f32| {
             let top = LOOK_GAIN * rates[0];
-            if centred {
+            if mouse_look {
                 velocity.clamp(-top, top)
             } else {
                 velocity
@@ -589,6 +658,11 @@ impl LiveMovement {
         // 8012a1d0 with +0x57c clear.
         self.motion.dt = dt;
         self.motion.local_velocity = velocity.local_velocity;
+        if let Some(displacement) = self.fall.displacement(dt) {
+            // 80121500 replaces the steered velocity while airborne.
+            self.motion.local_velocity = ZERO;
+            self.motion.world_displacement = displacement;
+        }
         self.motion.angular_velocity = [0., yaw_velocity, 0., 0.];
         self.motion.mode_hash = facts.primary_mode;
         let item = owners.item;
@@ -663,6 +737,10 @@ impl LiveMovement {
             pose.position[1] - before4[1],
             pose.position[2] - before4[2],
         ];
+        if dt > 0. {
+            let velocity = std::array::from_fn(|i| (pose.position[i] - before4[i]) / dt);
+            self.fall.observe(body, velocity, dt);
+        }
         if body.contact & CONTACT_GROUND != 0 {
             self.evidence.grounded_frames += 1;
             if self.evidence.last_step[1].abs() <= 1e-4 {
@@ -782,6 +860,15 @@ fn standing_locomotion() -> locomotion::State {
         low_speed_turn: 0.,
         direction_coordinate: 0.,
         direction_latch: 1,
+    }
+}
+
+/// Crouch in the fresh profile's preset for each device.
+const fn crouch_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote => Buttons::C,
+        ControlDevice::Classic => Buttons::A,
+        ControlDevice::GameCube => Buttons::ONE_X,
     }
 }
 
