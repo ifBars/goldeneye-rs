@@ -23,6 +23,7 @@ pub(crate) mod presentation;
 pub(crate) mod profile;
 mod resource_states;
 mod second;
+mod sounds;
 pub(crate) mod split;
 pub(crate) mod status;
 pub(crate) mod versus;
@@ -65,6 +66,7 @@ pub struct Controller {
     retired: Vec<JoinHandle<()>>,
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
+    sounds: sounds::Pending,
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
@@ -101,6 +103,7 @@ impl Controller {
             retired: Vec::new(),
             snapshot: None,
             render_world: None,
+            sounds: Default::default(),
             views: Default::default(),
             players: 1,
             hud: Vec::new(),
@@ -208,6 +211,7 @@ impl Controller {
             "a game session attempt is already active"
         );
         self.render_world = None;
+        self.sounds = Default::default();
         self.views = Default::default();
         self.hud.clear();
         self.frame.cancelled();
@@ -265,6 +269,7 @@ impl Controller {
                         snapshot.static_render_scenes =
                             render_world.as_ref().map_or(0, |world| world.scenes.len());
                         snapshot.world_initialization = counts.world;
+                        self.sounds.banks = Some(counts.sound_banks);
                         self.render_world = render_world;
                         self.loaded += 1;
                     } else {
@@ -304,6 +309,7 @@ impl Controller {
                         continue;
                     }
                     self.frame.completed(&receipt);
+                    self.sounds.receive(receipt.sounds);
                     // Paced-out requests keep the previous frame's layers.
                     if let Some(hud) = receipt.hud.take() {
                         self.hud = hud.layers;
@@ -373,6 +379,7 @@ impl Controller {
             snapshot.user_ready_flags_raw = 0;
         }
         self.render_world = None;
+        self.sounds = Default::default();
         self.views = Default::default();
         self.hud.clear();
         self.frame.cancelled();
@@ -386,6 +393,7 @@ impl Controller {
         }
         self.world_hooks.invalidate();
         self.render_world = None;
+        self.sounds = Default::default();
         self.views = Default::default();
         self.hud.clear();
         self.frame.cancelled();
@@ -475,6 +483,26 @@ impl Controller {
     /// One view per local player.
     pub(crate) fn views(&self) -> &[split::PlayerView] {
         &self.views[..self.players]
+    }
+
+    /// Once per loaded level: the sound banks it names.
+    pub(crate) fn take_sound_banks(&mut self) -> Option<Vec<u32>> {
+        self.sounds.banks.take()
+    }
+
+    pub(crate) fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
+        std::mem::take(&mut self.sounds.events)
+    }
+
+    /// Each local player's ears, from the view they play in.
+    pub(crate) fn listeners(&self) -> Vec<ge_core::sound::Listener> {
+        self.views()
+            .iter()
+            .enumerate()
+            .filter_map(|(player, view)| {
+                sounds::listener(u8::try_from(player).ok()?, &view.camera?.view)
+            })
+            .collect()
     }
 
     /// Lets split-screen matches play themselves for a hidden check.
