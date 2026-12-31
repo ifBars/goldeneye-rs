@@ -14,7 +14,9 @@ use ge_core::frame::{
 use serde::Serialize;
 
 use super::{
-    player::update::Progress, presentation::CameraSnapshot, world_hooks::loader::LateStatus,
+    player::update::Progress,
+    presentation::{AimPoint, CameraSnapshot},
+    world_hooks::loader::LateStatus,
 };
 
 const TICKS_PER_SECOND: u64 = 1_000_000_000;
@@ -24,8 +26,7 @@ pub(super) struct Request {
     pub requested_at: Instant,
     pub input: crate::gameplay_input::player::PlayerInput,
     pub movement_probe: Option<[f32; 2]>,
-    /// The aim option value the pointer turn settings use.
-    pub aim_mode: u8,
+    pub aim: crate::gameplay_input::aim::AimInput,
     /// A bounded developer probe's HUD event.
     pub hud_event: Option<super::live_hud::probe::Event>,
 }
@@ -42,6 +43,10 @@ pub(super) struct Receipt {
     pub iteration: Iteration,
     /// The view the latest reconstructed camera update committed.
     pub camera: Option<CameraSnapshot>,
+    /// Where the player aims in that view.
+    pub aim: Option<AimPoint>,
+    /// The ammunition, health and armor this frame left.
+    pub status: Option<super::status::PlayerStatus>,
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
@@ -112,6 +117,8 @@ impl<C> WorkerLoop<C> {
         Receipt {
             iteration,
             camera: None,
+            aim: None,
+            status: None,
             loader: None,
             movement: None,
             player: None,

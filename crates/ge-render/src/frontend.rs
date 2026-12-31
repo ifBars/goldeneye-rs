@@ -68,6 +68,22 @@ impl From<Mesh> for Layer {
         Self::Mesh(value)
     }
 }
+impl<'a> From<&'a Layer> for LayerRef<'a> {
+    fn from(layer: &'a Layer) -> Self {
+        match layer {
+            Layer::Quad(quad) => Self::Quad(quad),
+            Layer::Mesh(mesh) => Self::Mesh(mesh),
+        }
+    }
+}
+/// How the reference canvas covers a view rectangle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// Centred at the largest size that keeps the canvas aspect.
+    Letterbox,
+    /// Stretched over the whole view. The caller corrects for its aspect.
+    Fill,
+}
 #[derive(Clone, Copy)]
 enum LayerRef<'a> {
     Quad(&'a Quad),
@@ -308,7 +324,8 @@ impl Frontend {
             device,
             encoder,
             target,
-            size,
+            [0, 0, size[0], size[1]],
+            Fit::Letterbox,
             quads.iter().map(LayerRef::Quad),
             true,
         )
@@ -326,11 +343,9 @@ impl Frontend {
             device,
             encoder,
             target,
-            size,
-            layers.iter().map(|layer| match layer {
-                Layer::Quad(quad) => LayerRef::Quad(quad),
-                Layer::Mesh(mesh) => LayerRef::Mesh(mesh),
-            }),
+            [0, 0, size[0], size[1]],
+            Fit::Letterbox,
+            layers.iter().map(LayerRef::from),
             true,
         )
     }
@@ -348,24 +363,46 @@ impl Frontend {
             device,
             encoder,
             target,
-            size,
-            layers.iter().map(|layer| match layer {
-                Layer::Quad(quad) => LayerRef::Quad(quad),
-                Layer::Mesh(mesh) => LayerRef::Mesh(mesh),
-            }),
+            [0, 0, size[0], size[1]],
+            Fit::Letterbox,
+            layers.iter().map(LayerRef::from),
             false,
         )
     }
+    /// Composite layers over one view of an initialized color target, such as
+    /// one player's part of a split screen. `view` is x, y, width and height
+    /// in pixels and must lie inside the target. Nothing is drawn outside it.
+    pub fn encode_view_layers(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        view: [u32; 4],
+        fit: Fit,
+        layers: &[Layer],
+    ) -> Result<()> {
+        self.encode_iter(
+            device,
+            encoder,
+            target,
+            view,
+            fit,
+            layers.iter().map(LayerRef::from),
+            false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
     fn encode_iter<'a>(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
-        size: [u32; 2],
+        view: [u32; 4],
+        fit: Fit,
         layers: impl IntoIterator<Item = LayerRef<'a>>,
         clear: bool,
     ) -> Result<()> {
-        ensure!(size[0] > 0 && size[1] > 0, "empty frontend target");
+        ensure!(view[2] > 0 && view[3] > 0, "empty frontend target");
         let mut bytes = Vec::new();
         let mut draws = Vec::new();
         for layer in layers {
@@ -459,16 +496,15 @@ impl Frontend {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let scale = (size[0] as f32 / 640.).min(size[1] as f32 / 480.);
-        let (w, h) = (640. * scale, 480. * scale);
-        pass.set_viewport(
-            (size[0] as f32 - w) * 0.5,
-            (size[1] as f32 - h) * 0.5,
-            w,
-            h,
-            0.,
-            1.,
-        );
+        let [x, y, width, height] = view.map(|value| value as f32);
+        let (w, h) = match fit {
+            Fit::Letterbox => {
+                let scale = (width / 640.).min(height / 480.);
+                (640. * scale, 480. * scale)
+            }
+            Fit::Fill => (width, height),
+        };
+        pass.set_viewport(x + (width - w) * 0.5, y + (height - h) * 0.5, w, h, 0., 1.);
         pass.set_vertex_buffer(0, vertices.slice(..));
         for (texture, range, blend) in draws {
             pass.set_pipeline(match blend {

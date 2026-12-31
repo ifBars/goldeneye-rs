@@ -784,3 +784,49 @@ fn projected_mesh_w_preserves_screen_coverage_and_perspective_correct_uv_and_col
         assert!(validation.pop().await.is_none());
     });
 }
+
+#[test]
+#[ignore = "requires a native graphics adapter; run explicitly on a local graphics host"]
+fn view_layers_stay_inside_their_view_and_keep_the_other_one() {
+    pollster::block_on(async {
+        let (device, queue) = device().await;
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let gpu = Frontend::upload(&device, &queue, &images(), format).unwrap();
+        let size = [160, 120];
+        // Oversized on purpose: the view clips it.
+        let full = [quad(RED, [-640., -480., 1920., 1440.], 1.).into()];
+        let target = target(&device, format, size);
+        let view = target.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        gpu.encode(&device, &mut encoder, &view, size, &[]).unwrap();
+        for (rect, fit) in [
+            ([0, 60, 160, 60], Fit::Letterbox),
+            ([80, 0, 80, 60], Fit::Fill),
+        ] {
+            gpu.encode_view_layers(&device, &mut encoder, &view, rect, fit, &full)
+                .unwrap();
+        }
+        assert!(
+            gpu.encode_view_layers(
+                &device,
+                &mut encoder,
+                &view,
+                [0, 0, 0, 60],
+                Fit::Fill,
+                &full
+            )
+            .is_err()
+        );
+        queue.submit(Some(encoder.finish()));
+        let image = crate::readback(&device, &queue, &target).unwrap();
+        for (x, y) in [(81, 1), (158, 58), (41, 61), (118, 118)] {
+            assert_eq!(pixel(&image, x, y), [255, 0, 0, 255], "{x},{y}");
+        }
+        // The other view, and the letterbox margins of the lower one.
+        for (x, y) in [(1, 1), (78, 58), (38, 90), (122, 90)] {
+            assert_eq!(pixel(&image, x, y), BLACK, "{x},{y}");
+        }
+        assert!(validation.pop().await.is_none());
+    });
+}
