@@ -19,7 +19,7 @@ use ge_core::{
         read_view_cache, root_item_matrix, update_camera_frame,
     },
     mission::{
-        player::{identity::ItemId, world::World},
+        player::{constructor::PendingReset, identity::ItemId, item::Item, world::World},
         source_rng::{self, SourceRngOwner},
     },
 };
@@ -44,8 +44,45 @@ fn word(value: Option<u32>, what: &'static str) -> Result<f32> {
 /// The eye producer's bone: component 0x01020016 on the item, its skeleton, the
 /// tag binding and the matrix from a freshly invalidated actor cache.
 fn camera_bone(player: &Owned, world: &World, item: ItemId) -> Result<(CameraBone, Option<u16>)> {
+    let bones = match view_bones(player, world, item)? {
+        Ok(bones) => bones,
+        Err(missing) => return Ok((missing, None)),
+    };
+    let index = u16::try_from(bones.camera)?;
+    Ok((bones.camera_bone(aim_angles(&player.reset)?)?, Some(index)))
+}
+
+/// The posed first-person skeleton with the two bones a view reads.
+pub(in crate::game::player) struct ViewBones<'a> {
+    pub skeleton: &'a Skeleton,
+    pub camera: usize,
+    pub aim: Option<usize>,
+}
+
+impl ViewBones<'_> {
+    pub fn camera_bone(&self, aim: [f32; 2]) -> Result<CameraBone> {
+        let aimed;
+        let mut skeleton = self.skeleton;
+        if aim != [0.0; 2]
+            && let Some(index) = self.aim
+        {
+            aimed = aimed_skeleton(skeleton, index, aim)?;
+            skeleton = &aimed;
+        }
+        Ok(CameraBone::Resolved {
+            full_bits: model_bone(skeleton, self.camera)?.full_bits,
+        })
+    }
+}
+
+/// `Err` holds what the source's bone lookup would report instead.
+pub(in crate::game::player) fn view_bones<'a>(
+    player: &'a Owned,
+    world: &World,
+    item: ItemId,
+) -> Result<std::result::Result<ViewBones<'a>, CameraBone>> {
     let Some(first_person) = player.components.preparation.first_person() else {
-        return Ok((CameraBone::ComponentAbsent, None));
+        return Ok(Err(CameraBone::ComponentAbsent));
     };
     let animator = first_person.animator();
     if !world
@@ -53,10 +90,10 @@ fn camera_bone(player: &Owned, world: &World, item: ItemId) -> Result<(CameraBon
         .components()
         .contains(&animator.identity().id())
     {
-        return Ok((CameraBone::ComponentAbsent, None));
+        return Ok(Err(CameraBone::ComponentAbsent));
     }
     let Some(runtime) = animator.skeleton() else {
-        return Ok((CameraBone::SkeletonAbsent, None));
+        return Ok(Err(CameraBone::SkeletonAbsent));
     };
     let primary = runtime.primary();
     let skin = player
@@ -70,30 +107,22 @@ fn camera_bone(player: &Owned, world: &World, item: ItemId) -> Result<(CameraBon
         "first-person skeleton skin belongs to another file"
     );
     let Some(tag) = skin.skin_tag(primary.reference, CAMERA_TAG)? else {
-        return Ok((CameraBone::TagUnresolved, None));
+        return Ok(Err(CameraBone::TagUnresolved));
     };
-    let aim = aim_angles(player)?;
-    let aimed;
-    let mut skeleton = runtime.skeleton();
-    if aim != [0.0; 2]
-        && let Some(aim_tag) = skin.skin_tag(primary.reference, FIRST_PERSON_AIM_TAG)?
-    {
-        aimed = aimed_skeleton(skeleton, usize::from(aim_tag.bone_index), aim)?;
-        skeleton = &aimed;
-    }
-    let bone = model_bone(skeleton, usize::from(tag.bone_index))?;
-    Ok((
-        CameraBone::Resolved {
-            full_bits: bone.full_bits,
-        },
-        Some(tag.bone_index),
-    ))
+    let aim = skin
+        .skin_tag(primary.reference, FIRST_PERSON_AIM_TAG)?
+        .map(|tag| usize::from(tag.bone_index));
+    Ok(Ok(ViewBones {
+        skeleton: runtime.skeleton(),
+        camera: usize::from(tag.bone_index),
+        aim,
+    }))
 }
 
 /// Player +0xc60 (yaw) and +0xc5c (pitch), the aim offsets `800f86b0` turns
 /// the first-person aim bone by.
-fn aim_angles(player: &Owned) -> Result<[f32; 2]> {
-    let angle = |offset| word(player.reset.word(offset), "player aim offset is unknown");
+pub(in crate::game::player) fn aim_angles(reset: &PendingReset) -> Result<[f32; 2]> {
+    let angle = |offset| word(reset.word(offset), "player aim offset is unknown");
     Ok([angle(0xc60)?, angle(0xc5c)?])
 }
 
@@ -135,8 +164,7 @@ fn aimed_skeleton(skeleton: &Skeleton, index: usize, [yaw, pitch]: [f32; 2]) -> 
 }
 
 /// Player +0x99c and +0xeb0..+0xecc with the initialized globals.
-fn view_bob(player: &Owned) -> Result<ViewBob> {
-    let reset = &player.reset;
+fn view_bob(reset: &PendingReset) -> Result<ViewBob> {
     let field = |offset| word(reset.word(offset), "player view bob field is unknown");
     let mut bob = ViewBob::initial_globals();
     bob.scale = field(0x99c)?;
@@ -173,6 +201,39 @@ fn cached_view(player: &Owned) -> Result<ViewCacheSlot> {
     })
 }
 
+/// 0x80137cf0 for the player whose item and reset fields these are.
+pub(in crate::game::player) fn produce(
+    owner: &Item,
+    reset: &PendingReset,
+    bone: CameraBone,
+) -> Result<EyeProduction> {
+    let pose = OwnerItemPose {
+        position: owner.position_bits().map(f32::from_bits),
+        rotation: owner.rotation_bits().map(f32::from_bits),
+    };
+    let owner_world = root_item_matrix(&ItemTransform {
+        flags: owner.byte_8c(),
+        rotation_order: owner
+            .rotation_mode_93()
+            .context("player item Euler order is unknown")?,
+        rotation: pose.rotation,
+        scale: owner.scale_bits().map(f32::from_bits),
+        position: pose.position,
+    })?;
+    let first_person = reset
+        .byte(0xc7d)
+        .context("player first-person byte is unknown")?
+        != 0;
+    Ok(produce_eye(&EyeInputs {
+        owner: Some(pose),
+        first_person,
+        bone,
+        owner_world_bits: Some(owner_world.map(f32::to_bits)),
+        euler_order4: &euler_order4_matrix,
+        bob: view_bob(reset)?,
+    })?)
+}
+
 /// 0x801048d0 over the player: the producer runs only while +0x5b0 is clear.
 /// `recompute` is the player update's direct producer call (0x800f9610), which
 /// refreshes the caches even when they are already computed.
@@ -188,38 +249,11 @@ pub(in crate::game::player) fn read_eye(
     let read = if slot.computed {
         read_view_cache(&mut slot, || Err(EyeUnresolved::Pending("computed cache")))?
     } else {
-        let owner = world.item(item)?;
-        let pose = OwnerItemPose {
-            position: owner.position_bits().map(f32::from_bits),
-            rotation: owner.rotation_bits().map(f32::from_bits),
-        };
-        let owner_world = root_item_matrix(&ItemTransform {
-            flags: owner.byte_8c(),
-            rotation_order: owner
-                .rotation_mode_93()
-                .context("player item Euler order is unknown")?,
-            rotation: pose.rotation,
-            scale: owner.scale_bits().map(f32::from_bits),
-            position: pose.position,
-        })?;
-        let first_person = player
-            .reset
-            .byte(0xc7d)
-            .context("player first-person byte is unknown")?
-            != 0;
         let (bone, index) = camera_bone(player, world, item)?;
         bone_index = index;
-        let bob = view_bob(player)?;
-        read_view_cache(&mut slot, || {
-            produce_eye(&EyeInputs {
-                owner: Some(pose),
-                first_person,
-                bone,
-                owner_world_bits: Some(owner_world.map(f32::to_bits)),
-                euler_order4: &euler_order4_matrix,
-                bob,
-            })
-        })?
+        let owner = world.item(item)?;
+        let production = produce(owner, &player.reset, bone)?;
+        read_view_cache(&mut slot, || Ok(production))?
     };
     if let Some(EyeProduction::Written(writes)) = read.produced {
         let view = writes.view;

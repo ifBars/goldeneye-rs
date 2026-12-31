@@ -6,6 +6,7 @@ pub(super) mod components;
 mod constructor_tail;
 mod evidence;
 mod final_tail;
+pub(super) mod guest;
 mod initializer;
 mod initializer_tail;
 mod loadout;
@@ -34,6 +35,7 @@ use ge_core::mission::{
 };
 use providers::Provider;
 
+#[derive(Clone, Copy)]
 pub(in crate::game) struct MovementFacts {
     /// Player +0x704, the on-foot state machine.
     pub state_704: u32,
@@ -69,6 +71,31 @@ pub(in crate::game) struct MovementFacts {
 }
 
 impl MovementFacts {
+    /// Re-reads the fields a player's own reset owner stores.
+    pub fn refresh(&mut self, reset: &PendingReset) -> Result<()> {
+        let word = |offset: u16| {
+            reset
+                .word(offset)
+                .with_context(|| format!("player word {offset:#x} is unknown"))
+        };
+        let flag = |offset: u16| -> Result<bool> {
+            Ok(reset
+                .byte(offset)
+                .with_context(|| format!("player byte {offset:#x} is unknown"))?
+                != 0)
+        };
+        self.primary_mode = word(0x70c)?;
+        self.secondary_mode = word(0x710)?;
+        self.stumbling = flag(0xe59)?;
+        self.crouched = flag(0xc54)?;
+        self.aiming = flag(0xd00)?;
+        self.crouch_aim_variant = flag(0xd01)?;
+        self.first_person_lateral_scale = f32::from_bits(word(0xec4)?);
+        self.turn_blocked = flag(0xd25)? || flag(0xd53)?;
+        self.look_lock = flag(0xf58)?;
+        Ok(())
+    }
+
     /// `8010c290(..., 1)` for the reached single-player branch.
     pub fn speed_factor(&self) -> f32 {
         use super::live_movement::{AIM_SPEED, CROUCH_AIM_SPEED, CROUCH_SPEED, STAND_SPEED};

@@ -14,6 +14,8 @@ pub enum Action {
     SelectProfile,
     MissionSelect,
     Multiplayer,
+    /// Host row: the original's multiplayer pages are not reconstructed.
+    SplitScreen,
     Options,
     Extras,
     ControlSettings,
@@ -43,6 +45,7 @@ impl Action {
             Self::SelectProfile => "Select Profile",
             Self::MissionSelect => "Mission Select",
             Self::Multiplayer => "Multiplayer",
+            Self::SplitScreen => "Split Screen",
             Self::Options => "Options",
             Self::Extras => "Extras",
             Self::ControlSettings => "Control Settings",
@@ -72,6 +75,7 @@ impl Action {
             Self::SelectProfile => "Manage game profiles.",
             Self::MissionSelect => "Choose a mission to replay.",
             Self::Multiplayer => "Play with others online or split screen.",
+            Self::SplitScreen => "Two players on this PC.",
             Self::Options => "Change audio, visual, and control settings.",
             Self::Extras => "Access additional features and bonus content.",
             Self::ControlSettings => "Adjust controls and gameplay options.",
@@ -121,6 +125,8 @@ impl Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     NewGame(NewGameRequest),
+    /// Two local players in one level. A native extension.
+    SplitScreen(NewGameRequest),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -161,6 +167,7 @@ pub enum Effect {
 pub enum Screen {
     MainMenu,
     NewGameDifficulty,
+    Multiplayer,
     Options,
     ControlSettings,
     ScreenSettings,
@@ -176,6 +183,7 @@ impl Screen {
         match self {
             Self::MainMenu => "Main Menu",
             Self::NewGameDifficulty => "Select Difficulty",
+            Self::Multiplayer => "Multiplayer",
             Self::Options => "Options",
             Self::ControlSettings => "Control Settings",
             Self::ScreenSettings => "Screen Settings",
