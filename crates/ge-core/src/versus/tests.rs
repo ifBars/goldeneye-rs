@@ -214,3 +214,48 @@ fn invalid_setup_and_input_are_refused() {
     assert!(game.step(-1., &AWAY).is_err());
     assert!(game.step(0.1, &AWAY[..1]).is_err());
 }
+
+#[test]
+fn status_lists_everyone_and_who_killed_whom() {
+    let mut game = started(rules());
+    assert_eq!(game.status(1).unwrap().death, None);
+    game.apply_hits(&[shot(0, 1, 1.)]).unwrap();
+    game.step(1., &AWAY).unwrap();
+    let status = game.status(1).unwrap();
+    assert_eq!(
+        status.death,
+        Some(Death {
+            killer: Some(0),
+            seconds: 1.
+        })
+    );
+    let row = |kills, deaths, score| {
+        Some(Standing {
+            kills,
+            deaths,
+            score,
+        })
+    };
+    assert_eq!(status.standings, [row(1, 0, 1), row(0, 1, 0), None, None]);
+    // A suicide costs a point without being a kill for anyone.
+    game.apply_hits(&[Damage {
+        attacker: None,
+        ..shot(0, 0, 1.)
+    }])
+    .unwrap();
+    let status = game.status(0).unwrap();
+    assert_eq!(status.standings[0], row(1, 1, 0));
+    assert_eq!(status.death.unwrap().killer, None);
+}
+
+#[test]
+fn time_since_the_end_runs_until_the_restart() {
+    let mut game = started(rules());
+    assert_eq!(game.status(0).unwrap().ended_seconds, None);
+    game.step(600., &AWAY).unwrap();
+    game.step(3., &AWAY).unwrap();
+    let status = game.status(0).unwrap();
+    assert_eq!((status.ended_seconds, status.death), (Some(3.), None));
+    game.restart();
+    assert_eq!(game.ended_seconds(), 0.);
+}

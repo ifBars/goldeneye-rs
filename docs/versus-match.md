@@ -58,7 +58,8 @@ free-for-all level is `01a2000d`.
 `LoadedMission` puts the first player on a spawn point before the first movement
 step, then runs the rules at the end of each frame. A player who falls 15 m below
 where they last stood dies and loses a point. The result stays up for 10 seconds, and
-then a new match starts. Both numbers are authored. The run report's
+then a new match starts. Both numbers are authored.
+[Match display](match-display.md) covers what each player sees. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
 
 `versus-floors` takes the same level option and searches for missing floors. It

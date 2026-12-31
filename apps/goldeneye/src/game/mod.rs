@@ -15,6 +15,7 @@ mod live_movement;
 mod live_triggers;
 pub(crate) mod live_weapon;
 mod loading;
+mod match_display;
 pub(crate) mod original_gun;
 pub(crate) mod pickups;
 mod player;

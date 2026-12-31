@@ -69,7 +69,7 @@ Each player then carries one gun and the second one's changes every spawn, so
 gap. Each half is magnified 1.5 times, as static reading suggests the original
 does for stacked views: 49 degrees top to bottom becomes 33.8. The scale itself is
 confirmed there; that it magnifies the picture is inferred. The frame receipt carries one `PlayerView` per player: camera, aim point,
-pose, shot marks and the health, ammunition and score its half shows.
+pose, shot marks and what its half shows ([match display](match-display.md)).
 
 ## Characters
 

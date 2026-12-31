@@ -578,13 +578,7 @@ impl LiveMovement {
                 pitch *= 0.75f64.powf(f64::from(dt) * 10.) as f32;
             }
         }
-        self.aim_point = if centred || dual {
-            Some(AimPoint::Angles([0.; 2]))
-        } else {
-            frame
-                .pointer_valid
-                .then_some(AimPoint::Screen(frame.cursor))
-        };
+        self.aim_point = frame.aim_point(centred || dual);
         if ctx.yaw_velocity != 0. {
             self.evidence.turn_frames += 1;
         }

@@ -172,12 +172,9 @@ fn a_match_starts_once_and_can_start_again() {
 fn the_clock_beeps_through_the_last_twenty_seconds() {
     let status = |remaining, result| {
         Some(VersusStatus {
-            score: 0,
-            opponent_score: 0,
-            target_score: 10,
             remaining_seconds: Some(remaining),
-            respawn_seconds: None,
             result,
+            ..Default::default()
         })
     };
     let mut sounds = Sounds::default();
