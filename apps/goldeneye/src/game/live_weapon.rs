@@ -173,6 +173,18 @@ impl LiveWeapon {
         Some(self.accuracy.value(&self.steadiness()?))
     }
 
+    /// Whether the scope picture covers the view: a scoped gun is all the way
+    /// up. It is centred on the aim point.
+    #[expect(dead_code, reason = "The match display will draw it.")]
+    pub fn scoped(&self) -> bool {
+        self.sights.aiming()
+            && self.sights.amount() >= 0.99
+            && self
+                .guns
+                .held()
+                .is_some_and(|gun| super::original_gun::scoped(gun.id()))
+    }
+
     pub fn raised(&self) -> Raised {
         Raised {
             aiming: self.sights.aiming(),

@@ -61,7 +61,7 @@ pub struct CombatRow {
     pub multiplayer_aimed: AccuracyRow,
     /// `+0xfc`: multiplies the still and moving accuracy of a crouched player.
     pub multiplayer_crouched_accuracy: f32,
-    /// `+0x10c`: view angle while aiming in multiplayer, in degrees.
+    /// `+0x110`: view angle while aiming in multiplayer, in degrees.
     pub multiplayer_aimed_view: f32,
     /// `+0x188` and `+0x18c`: the ammunition items' inventory keys.
     pub reserve_key: u32,
@@ -174,7 +174,7 @@ fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result
         multiplayer_hip: accuracy(0xd4),
         multiplayer_aimed: accuracy(0xe8),
         multiplayer_crouched_accuracy: at(0xfc),
-        multiplayer_aimed_view: at(0x10c),
+        multiplayer_aimed_view: at(0x110),
         reserve_key: inventory.ammunition_raw[0],
         magazine_key: inventory.ammunition_raw[1],
     };

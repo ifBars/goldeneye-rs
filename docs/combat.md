@@ -110,6 +110,11 @@ A row with `+0x0f` above zero loads one round at a time. Its reload has a start,
 a part for each round and a finish, timed by three arm animations. Once a round
 is in, pulling the trigger goes straight to the finish without firing.
 
+A Reflex Sight narrows the aimed view to 0.9 of its angle and an ACOG Scope to
+0.78. Both raise accuracy and lower the loss per shot by 3%. A silencer takes
+the gun's separate, weaker row. The two sniper rifles and the Thermal Scope show
+a scope picture once fully aimed: `LiveWeapon::scoped`.
+
 The MJR-409's rounds fly: `Rocket` moves one straight ahead at the row's speed
 and it goes off on the first thing it touches, or vanishes at the end of its
 life. A direct hit does the row's damage and the blast adds to it. The blast is

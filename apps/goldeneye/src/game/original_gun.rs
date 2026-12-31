@@ -16,7 +16,11 @@ use crate::mission::resource;
 const ROW_LIMIT: usize = 4096;
 const RESOURCE_LIMIT: u32 = 16 * 1024 * 1024;
 const ARMS_LIMIT: u32 = 64 * 1024 * 1024;
-/// Attachment flag of a grenade launcher.
+/// Attachment flags. The laser pointer, 0x40, changes no number we know of.
+const SILENCER: u32 = 0x8;
+const REFLEX: u32 = 0x10;
+const ACOG: u32 = 0x20;
+const THERMAL: u32 = 0x80;
 const LAUNCHER: u32 = 0x100;
 /// The PT-9 Interdictus and the Masterton M-557. What marks a shotgun in its
 /// row is not known.
@@ -26,6 +30,13 @@ const ROCKETS: u32 = 0x0200_0828;
 /// The original's bullets in one shell, and degrees in one unit of spread.
 const SHELL_PELLETS: u32 = 5;
 const SPREAD_DEGREES: f32 = 0.225;
+/// Guns with a scope picture: the WA2000 and the Toros AV-400.
+const SCOPED: [u32; 2] = [0x0200_048b, 0x0200_0939];
+/// A silencer swaps the gun's row for a weaker one: the Anova DP3's and the
+/// WA2000's.
+const SILENCED: [(u32, u32); 2] = [(0x4b00_001d, 0x4b00_0022), (0x4b00_001c, 0x4b00_0048)];
+/// Both sights on a gun raise its accuracy and lower the loss by this.
+const SIGHT_ACCURACY: f32 = 1.03;
 /// Health in the sheet's damage unit; `ge_core::combat` counts in fractions.
 const FULL_HEALTH: f32 = 100.;
 /// Authored, for guns whose arm animations cannot be read.
@@ -158,18 +169,71 @@ fn arsenal(
     let guns = std::iter::once(loadout.main)
         .chain(loadout.sidearm)
         .map(|gun| {
-            let row = find(gun.row_key)?
-                .with_context(|| format!("the guns sheet has no row {:#010x}", gun.row_key))?;
+            let sight = Sight::of(gun.attachment_flags);
+            let row_key = if gun.attachment_flags & SILENCER != 0 {
+                SILENCED
+                    .iter()
+                    .find(|(plain, _)| *plain == gun.row_key)
+                    .with_context(|| format!("gun {:#010x} has no silenced row", gun.row_key))?
+                    .1
+            } else {
+                gun.row_key
+            };
+            let row = find(row_key)?
+                .with_context(|| format!("the guns sheet has no row {row_key:#010x}"))?;
             let id = GunId {
                 inventory_key: row.inventory_key,
                 attachments: gun.attachment_flags,
             };
             let spec = spec(&row, handling(id, row.loads_single_rounds))
                 .with_context(|| format!("gun {:#010x} is unusable", gun.row_key))?;
-            Gun::full(id, spec)
+            Gun::full(id, sight.map_or(spec, |sight| sight.applied(spec)))
         })
         .collect::<Result<_>>()?;
     Arsenal::new(guns)
+}
+
+/// A sight on a gun that narrows the aimed view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sight {
+    Reflex,
+    Acog,
+}
+
+impl Sight {
+    fn of(attachments: u32) -> Option<Self> {
+        if attachments & REFLEX != 0 {
+            Some(Self::Reflex)
+        } else if attachments & ACOG != 0 {
+            Some(Self::Acog)
+        } else {
+            None
+        }
+    }
+
+    fn applied(self, spec: WeaponSpec) -> WeaponSpec {
+        let view = match self {
+            Self::Reflex => 0.9,
+            Self::Acog => 0.78,
+        };
+        let steadier = |numbers: Steadiness| Steadiness {
+            still: (numbers.still * SIGHT_ACCURACY).min(1.),
+            moving: (numbers.moving * SIGHT_ACCURACY).min(1.),
+            kick: numbers.kick / SIGHT_ACCURACY,
+            ..numbers
+        };
+        WeaponSpec {
+            aimed_view: spec.aimed_view * view,
+            hip: steadier(spec.hip),
+            aimed: steadier(spec.aimed),
+            ..spec
+        }
+    }
+}
+
+/// Whether aiming this gun shows the scope picture instead of the gun.
+pub fn scoped(gun: GunId) -> bool {
+    SCOPED.contains(&gun.inventory_key) || gun.attachments & THERMAL != 0
 }
 
 /// The row's multiplayer numbers.

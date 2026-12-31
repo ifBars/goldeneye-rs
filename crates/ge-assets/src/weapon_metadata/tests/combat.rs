@@ -66,7 +66,7 @@ fn fixture() -> Vec<u8> {
             (i as f32 + 40.).to_bits(),
         );
     }
-    put(&mut b, 0x604 + 0x84 + 0x4c, 33f32.to_bits());
+    put(&mut b, 0x604 + 0x84 + 0x50, 33f32.to_bits());
     put(&mut b, 0x804 + 0x24 + 0x18, 0x0200_0aa1);
     put(&mut b, 0x804 + 0x24 + 0x1c, 0x0200_0aa2);
     b

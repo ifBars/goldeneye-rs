@@ -90,6 +90,42 @@ fn only_rockets_fly() {
 }
 
 #[test]
+fn sights_narrow_the_view_and_steady_the_gun() {
+    let plain = spec(&row(), HANDLING).unwrap();
+    let reflex = Sight::of(REFLEX).unwrap().applied(plain);
+    let acog = Sight::of(ACOG).unwrap().applied(plain);
+    assert!((reflex.aimed_view - 25.2).abs() < 1e-4);
+    assert!((acog.aimed_view - 21.84).abs() < 1e-4);
+    for sight in [reflex, acog] {
+        assert!((sight.hip.still - 0.824).abs() < 1e-5);
+        assert_eq!(sight.aimed.still, 1.);
+        assert!(sight.hip.kick < plain.hip.kick);
+        assert_eq!(sight.damage, plain.damage);
+    }
+    assert_eq!(Sight::of(SILENCER | LAUNCHER), None);
+}
+
+#[test]
+fn a_silencer_takes_the_guns_other_row() {
+    let silenced = |row_key| Loadout {
+        main: LoadoutGun {
+            row_key,
+            attachment_flags: SILENCER,
+        },
+        sidearm: None,
+    };
+    let find = |key: u32| {
+        Ok((key == SILENCED[0].1).then(|| CombatRow {
+            magazine: 9,
+            ..row()
+        }))
+    };
+    let guns = arsenal(silenced(SILENCED[0].0), find, |_, _| HANDLING).unwrap();
+    assert_eq!(guns.held().unwrap().spec().magazine, 9);
+    assert!(arsenal(silenced(5), find, |_, _| HANDLING).is_err());
+}
+
+#[test]
 fn rows_without_a_usable_trigger_are_refused() {
     for bad in [
         CombatRow {
