@@ -148,7 +148,13 @@ while it is in hand and up. Unlimited rounds are cut to a full gun.
 
 A sequence waits at its wait records: for a resource, a message, a time, a shot or
 forever. Messages 3 to 12 jump to its segments. The order of commands within a
-frame is the stored one. Nothing can be shot yet, so a target waits.
+frame is the stored one.
+
+A shooting-range target is an upright box with the original board's size
+(`live_triggers/target.rs`). It is there, and drawn, only while its sequence waits
+for a shot; the original swings the model up and down on a hinge. A player's
+bullet that meets it before the level or a body opens the wait. Scripts read
+crouching and aiming down the sights from the live player.
 
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,

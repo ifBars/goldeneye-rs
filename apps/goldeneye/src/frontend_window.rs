@@ -267,6 +267,7 @@ struct GameplayPresentation<'a> {
 /// Stand-in colors for the first and second player's figures.
 const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
 
+const BOARD_COLOR: [f32; 3] = [0.9, 0.9, 0.85];
 const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
 
 impl GameplayGpu {
@@ -306,6 +307,7 @@ impl GameplayGpu {
                         yaw: pose.yaw,
                         height: ge_core::combat::Body::player(pose.position, view.crouch).height
                             / ge_core::combat::STAND_IN_BODY.height,
+                        size: [1.; 2],
                         color: PLAYER_COLORS[other],
                     })
                 })
@@ -315,6 +317,19 @@ impl GameplayGpu {
                     yaw: 0.6,
                     color: GUN_COLOR,
                     height: 1.,
+                    size: [1.; 2],
+                }))
+                .chain(view.boards.iter().flatten().map(|board| {
+                    let size: [f32; 3] = std::array::from_fn(|i| board.high[i] - board.low[i]);
+                    let middle = |axis: usize| (board.low[axis] + board.high[axis]) / 2.;
+                    Figure {
+                        shape: Shape::Board,
+                        feet: [middle(0), board.low[1], middle(2)],
+                        yaw: 0.,
+                        height: size[1],
+                        size: [size[0], size[2]],
+                        color: BOARD_COLOR,
+                    }
                 }))
                 .collect::<Vec<_>>();
             self.figures.update(queue, index, matrix, &others)?;
