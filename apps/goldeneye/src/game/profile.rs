@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use ge_assets::{frontend_text::Budget, resource::GameAssets};
 
 const DEFAULT_NAME_TEXT: u32 = 0x4300_14cb;
-const NAME_CAPACITY: usize = 16;
+const NAME_CAPACITY: usize = ge_core::profile::Name::CAPACITY;
 
 #[derive(Clone)]
 pub(crate) struct FreshCampaignProfile {
@@ -22,6 +22,13 @@ impl FreshCampaignProfile {
             },
         )?;
         Self::from_lookup(text.as_ref().map(|entry| entry.text.as_str()))
+    }
+
+    /// A saved host profile's name in an otherwise new campaign profile.
+    pub(super) fn named(name: &ge_core::profile::Name) -> Self {
+        Self {
+            name: name.units().into(),
+        }
     }
 
     /// None means the checked lookup missed, not that the provider is unknown.

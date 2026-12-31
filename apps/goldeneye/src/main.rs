@@ -34,6 +34,7 @@ mod navigation;
 mod path;
 mod placement_audit;
 mod portal_audit;
+mod profiles;
 mod request;
 mod skin_view;
 mod spatial_audit;
