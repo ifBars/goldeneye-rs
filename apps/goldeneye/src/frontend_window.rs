@@ -291,6 +291,8 @@ impl GameplayGpu {
                     Some(Figure {
                         feet: pose.position,
                         yaw: pose.yaw,
+                        height: ge_core::combat::Body::player(pose.position, view.crouch).height
+                            / ge_core::combat::STAND_IN_BODY.height,
                         color: PLAYER_COLORS[other],
                     })
                 })

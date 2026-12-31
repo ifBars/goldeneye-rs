@@ -240,6 +240,16 @@ fn the_capsule_has_rounded_ends_and_a_top() {
 }
 
 #[test]
+fn a_crouched_player_is_under_a_level_shot() {
+    let level = shot([0., 1.5, 0.], [0., 0., 1.]);
+    let hit = |crouch| {
+        let bodies = [(1, Body::player([0., 0., 10.], crouch))];
+        matches!(resolve_shot(&level, None, &bodies), ShotEnd::Player(_))
+    };
+    assert!(hit(0.) && !hit(1.));
+}
+
+#[test]
 fn the_nearest_player_in_range_is_hit() {
     let forward = shot(EYE, [0., 0., 1.]);
     let bodies = [

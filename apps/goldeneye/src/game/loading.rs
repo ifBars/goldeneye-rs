@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, STAND_IN_BODY, ShotEnd};
+use ge_core::combat::{Body, ShotEnd};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -178,13 +178,7 @@ impl LoadedMission {
             }
             let acts = can_act(slot);
             if let (true, Some(pose)) = (acts, view.pose) {
-                bodies.push((
-                    slot,
-                    Body {
-                        feet: pose.position,
-                        ..STAND_IN_BODY
-                    },
-                ));
+                bodies.push((slot, Body::player(pose.position, view.crouch)));
             }
             let held = duel.map_or_else(|| movement.held(), |held| held[slot]);
             let aspect = request.players[slot].map_or(4. / 3., |local| local.aim.aspect);
@@ -332,10 +326,19 @@ impl Retained for LoadedMission {
             },
             aim: self.movement.aim_point(),
             pose: self.world.player_pose(),
+            crouch: self.movement.crouch().amount(),
             ..PlayerView::default()
         };
         let second = self.second.as_ref().map(|second| second.view());
         let mut views = [first, second.unwrap_or_default()];
+        let drops = [
+            Some(&self.movement),
+            self.second.as_ref().map(|second| &second.movement),
+        ]
+        .map(|movement| movement.map_or(0., |movement| movement.crouch().view_drop()));
+        for (view, drop) in views.iter_mut().zip(drops) {
+            view.camera = view.camera.map(|camera| camera.lowered(drop));
+        }
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
             view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();

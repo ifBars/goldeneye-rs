@@ -107,6 +107,8 @@ fn zoom_scales_the_view_and_leaves_an_unzoomed_one_alone() {
         .unwrap()
         .unwrap();
     assert_eq!(camera.zoomed(1.), camera);
+    let low = camera.lowered(0.5).view;
+    assert_eq!((low.eye[1], low.target[1]), (-0.5, -0.5));
     let half = |degrees: f32| (degrees.to_radians() * 0.5).tan();
     let zoom = half(30.) / half(49.);
     assert!((camera.zoomed(zoom).view.fov_degrees - 30.).abs() < 1e-3);

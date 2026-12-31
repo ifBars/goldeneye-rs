@@ -10,7 +10,10 @@ use ge_core::{
 };
 use serde::Serialize;
 
-use super::presentation::{AimPoint, CameraSnapshot};
+use super::{
+    live_input::Presses,
+    presentation::{AimPoint, CameraSnapshot},
+};
 use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
 
 /// Seconds an impact mark stays on screen.
@@ -69,9 +72,7 @@ pub(super) struct View {
 pub(super) struct LiveWeapon {
     guns: Arsenal,
     sights: Sights,
-    /// The device and its buttons down in the last frame that ran. `None` after
-    /// a pause: whatever is down then was pressed for something else.
-    previous: Option<(ControlDevice, Buttons)>,
+    presses: Presses,
     impacts: Impacts,
     events: StepEvents,
     evidence: Evidence,
@@ -142,21 +143,11 @@ impl LiveWeapon {
     ) -> Result<Option<Shot>> {
         self.impacts.age(dt);
         self.events = StepEvents::default();
-        // One device's buttons say nothing about another's.
-        let before = held
-            .zip(self.previous)
-            .map(|((device, _), (last, buttons))| {
-                if device == last {
-                    buttons
-                } else {
-                    Buttons::NONE
-                }
-            });
-        let controls = controls(held, before);
-        if switch_pressed(held, before) {
+        let controls = controls(held, &self.presses);
+        if held.is_some_and(|(device, _)| self.presses.pressed(held, switch_button(device))) {
             self.guns.switch_next();
         }
-        self.previous = held;
+        self.presses.end_frame(held);
         // Without an aim point the trigger does nothing, but a reload runs on.
         let aimed = view.and_then(|view| Some((view, view.aim?)));
         let controls = if aimed.is_some() {
@@ -258,30 +249,24 @@ const fn aim_button(device: ControlDevice) -> Buttons {
 /// Next weapon. Authored: which button the original presets use for it has not
 /// been read. It is the 1 key, a generic pad's top face button and the
 /// GameCube's Y.
-fn switch_pressed(held: Option<(ControlDevice, Buttons)>, previous: Option<Buttons>) -> bool {
-    let Some((device, held)) = held else {
-        return false;
-    };
-    let button = match device {
+const fn switch_button(device: ControlDevice) -> Buttons {
+    match device {
         ControlDevice::Remote | ControlDevice::Classic => Buttons::ONE_X,
         ControlDevice::GameCube => Buttons::TWO_Y,
-    };
-    held.contains(button) && !previous.unwrap_or(held).contains(button)
+    }
 }
 
-fn controls(held: Option<(ControlDevice, Buttons)>, previous: Option<Buttons>) -> Controls {
-    let Some((device, held)) = held else {
+fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Controls {
+    let Some((device, buttons_held)) = held else {
         return Controls::default();
     };
     let (fire, reload) = buttons(device);
-    let before = previous.unwrap_or(held);
-    let pressed = |button| held.contains(button) && !before.contains(button);
     Controls {
-        fire_pressed: pressed(fire),
-        fire_held: held.contains(fire),
+        fire_pressed: presses.pressed(held, fire),
+        fire_held: buttons_held.contains(fire),
         // The GameCube preset reads its face buttons only while Z is up.
-        reload_pressed: pressed(reload)
-            && !(matches!(device, ControlDevice::GameCube) && held.contains(Buttons::ZR)),
+        reload_pressed: presses.pressed(held, reload)
+            && !(matches!(device, ControlDevice::GameCube) && buttons_held.contains(Buttons::ZR)),
     }
 }
 
