@@ -1,7 +1,7 @@
 //! Authored level: every identity, key, token and program here is invented.
 use std::collections::BTreeMap;
 
-use ge_assets::mission::trigger_sequences::{SequenceMessage, TriggerSequence};
+use ge_assets::mission::trigger_sequences::{SequenceHold, SequenceMessage, TriggerSequence};
 use ge_core::mission::{
     objectives::{COMPLETED_NOTICE_TOKEN, LoadSource, ObjectiveRow},
     trigger_scripts::{
@@ -154,7 +154,8 @@ fn level() -> LiveTriggers {
             message: ENABLE,
             selector: 0x4901_0000,
         }],
-        unread_messages: 0,
+        holds: Vec::new(),
+        unread_commands: 0,
     })
     .unwrap();
     LiveTriggers::new(
@@ -266,6 +267,73 @@ fn an_unreadable_sequence_stalls_its_trigger_and_never_opens_the_exit() {
     );
 }
 
+/// A Generic without a radius, whose sequence messages it at frame 15,
+/// past a hold. Its script then starts the objective.
+#[test]
+fn a_generics_sequence_drives_its_own_script() {
+    const FLAG: u32 = 0x4200_0033;
+    let mut level = level();
+    let mut voice = seed(GOAL, TriggerKind::Generic, 0.0);
+    // What the constructor derives from a zero radius.
+    voice.radius_squared_bits = Some(f32::MAX.to_bits());
+    voice.kind_seed = KindSeed::Generic {
+        radius_bits: 0,
+        resource: 0,
+    };
+    voice.property_mask = property::ANIMATOR;
+    voice.animator_index_raw = 0;
+    voice.word78 = DEFINITION;
+    voice.numeric[1] = 7;
+    // The program's one state answers a message, not the activation.
+    let mut program = (*goal_program()).clone();
+    program.event_states = [0xff; EVENT_SLOTS];
+    program.event_states[5] = 0;
+    program.instructions = vec![
+        Instruction::new(0xba, 0, 0, 0x0f, 1, GOAL_KEY),
+        Instruction::new(0x17, 0, 0, 0, 0, 0),
+    ];
+    level.runtime = Runtime::new(Graph::new(vec![voice]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+    let sequence = Sequence::new(TriggerSequence {
+        duration_frames: 30,
+        frames_per_second: 30.0,
+        messages: vec![SequenceMessage {
+            frame: 15,
+            message: 0x4108_007d,
+            selector: 0x4901_0008,
+        }],
+        holds: vec![SequenceHold {
+            frame: 10,
+            resource: FLAG,
+        }],
+        unread_commands: 0,
+    })
+    .unwrap();
+    level.level.sequences = HashMap::from([(id(GOAL), sequence)]);
+
+    let mut values = Values::default();
+    for _ in 0..200 {
+        level.pass(&at(500.0), &mut values);
+    }
+    let evidence = level.evidence();
+    assert_eq!(evidence.active_triggers, 1);
+    assert_eq!(evidence.sequences_playing, 1, "the hold keeps it waiting");
+    assert!(evidence.objectives_by_state.is_empty());
+
+    values.write(FLAG, 1);
+    for _ in 0..60 {
+        level.pass(&at(500.0), &mut values);
+    }
+    let evidence = level.evidence();
+    assert_eq!(evidence.objectives_by_state, BTreeMap::from([(1, 1)]));
+    assert_eq!(evidence.sequences_playing, 0);
+    let node = level.runtime.graph().get(id(GOAL)).unwrap();
+    assert_eq!(node.attached(), None);
+    assert_eq!(node.numeric()[1], 7, "only Radius03 records the end there");
+    assert!(evidence.stalls.is_empty(), "{:?}", evidence.stalls);
+}
+
 #[test]
 fn a_sequence_with_unread_messages_is_refused() {
     assert!(
@@ -273,7 +341,8 @@ fn a_sequence_with_unread_messages_is_refused() {
             duration_frames: 10,
             frames_per_second: 30.0,
             messages: Vec::new(),
-            unread_messages: 1,
+            holds: Vec::new(),
+            unread_commands: 1,
         })
         .is_none()
     );
