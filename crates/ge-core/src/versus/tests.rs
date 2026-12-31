@@ -1,14 +1,16 @@
 use super::*;
 
-const AWAY: [[f32; 3]; 2] = [[0.; 3], [30., 0., 0.]];
+const AWAY: [Pose; 2] = [at(0.), at(30.)];
 
-fn poses() -> Vec<SpawnPose> {
-    (0..6)
-        .map(|index| SpawnPose {
-            position: [index as f32 * 10., 0., 0.],
-            yaw: index as f32,
-        })
-        .collect()
+const fn at(x: f32) -> Pose {
+    Pose {
+        position: [x, 0., 0.],
+        yaw: 0.,
+    }
+}
+
+fn poses() -> Vec<Pose> {
+    (0..6).map(|index| at(index as f32 * 10.)).collect()
 }
 
 fn rules() -> Rules {
@@ -45,7 +47,7 @@ fn first_step_spawns_everyone_apart_at_full_health() {
     else {
         panic!("unexpected events {events:?}");
     };
-    assert!((a.position[0] - b.position[0]).abs() >= 20.);
+    assert!((a.position[0] - b.position[0]).abs() >= 10.);
     assert!(game.can_act(0) && game.can_act(1));
     assert_eq!(game.health(1), Some(1.));
     assert_eq!(game.health(2), None);
@@ -65,17 +67,17 @@ fn a_kill_scores_and_the_victim_returns_after_the_delay() {
     assert!(!game.can_act(1));
     let status = game.status(1).unwrap();
     assert_eq!((status.score, status.opponent_score), (0, 1));
-    assert_eq!(status.respawn_seconds, Some(3.));
+    assert_eq!(status.respawn_seconds, Some(4.5));
     // Hits on a dead player do nothing.
     assert!(game.apply_hits(&[shot(0, 1, 1.)]).unwrap().is_empty());
     assert_eq!(game.status(0).unwrap().score, 1);
-    assert!(game.step(2.9, &AWAY).unwrap().is_empty());
+    assert!(game.step(4.4, &AWAY).unwrap().is_empty());
     let events = game.step(0.2, &AWAY).unwrap();
     let [Event::Spawned { slot: 1, pose }] = events[..] else {
         panic!("unexpected events {events:?}");
     };
-    // The survivor stands at zero, so only the two farthest points qualify.
-    assert!(pose.position[0] >= 40.);
+    // The survivor stands at zero and points within 15 units are too near.
+    assert!(pose.position[0] >= 20.);
     assert_eq!(game.health(1), Some(1.));
     assert_eq!(game.deaths(1), Some(1));
 }

@@ -1,5 +1,6 @@
 //! Retained mission resources and host loading adapters. Catalog selection is
 //! pure core state; this module never equates resource reads with a ready world.
+pub(crate) mod arena;
 pub mod cli;
 mod context;
 mod metadata;

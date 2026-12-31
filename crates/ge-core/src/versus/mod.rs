@@ -1,15 +1,15 @@
 //! Rules for a small local versus match: health, death, respawn, score and the
 //! end of the match.
 //!
-//! This is a native stand-in, not a reconstruction. The original multiplayer
-//! rules and their numbers have not been read, so every value in
-//! [`Rules::STAND_IN`] and the spawn choice below are authored placeholders.
+//! This is a native mode, not a reconstruction of the original's match flow.
+//! The respawn delay and the free-for-all spawn choice follow the original, from
+//! static reading. The other values in [`Rules::STAND_IN`] are authored.
 //! The match never moves a player or reads a device: the caller applies the
-//! returned events and supplies positions, elapsed time and damage.
+//! returned events and supplies poses, elapsed time and damage.
 mod spawn;
 
 use anyhow::{Result, ensure};
-pub use spawn::SpawnPose;
+pub use spawn::Pose;
 
 /// Match settings. `None` turns the matching rule off.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,12 +33,12 @@ pub struct Regeneration {
 }
 
 impl Rules {
-    /// Authored two-player defaults, not original values.
+    /// Two-player defaults. Only the respawn delay is an original value.
     pub const STAND_IN: Self = Self {
         players: 2,
         target_score: 10,
         time_limit_seconds: Some(600.),
-        respawn_seconds: 3.,
+        respawn_seconds: 4.5,
         spawn_protection_seconds: 1.5,
         regeneration: Some(Regeneration {
             delay_seconds: 5.,
@@ -82,7 +82,7 @@ pub enum Event {
     /// Place the player here with full health and a fresh weapon.
     Spawned {
         slot: usize,
-        pose: SpawnPose,
+        pose: Pose,
     },
     Died {
         slot: usize,
@@ -157,7 +157,7 @@ pub struct Match {
 
 impl Match {
     /// The first [`Self::step`] spawns every player.
-    pub fn new(rules: Rules, spawns: Vec<SpawnPose>, seed: u64) -> Result<Self> {
+    pub fn new(rules: Rules, spawns: Vec<Pose>, seed: u64) -> Result<Self> {
         rules.validate()?;
         Ok(Self {
             players: vec![Player::NEW; rules.players],
@@ -278,15 +278,15 @@ impl Match {
     }
 
     /// Advances timers once per frame, after the players have moved.
-    /// `positions` holds each player's current position by slot.
-    pub fn step(&mut self, seconds: f32, positions: &[[f32; 3]]) -> Result<Vec<Event>> {
+    /// `poses` holds where each player stands, by slot.
+    pub fn step(&mut self, seconds: f32, poses: &[Pose]) -> Result<Vec<Event>> {
         ensure!(
             seconds.is_finite() && seconds >= 0.,
             "match step time must be finite and not negative"
         );
         ensure!(
-            positions.len() == self.players.len(),
-            "match position count differs from its players"
+            poses.len() == self.players.len(),
+            "match pose count differs from its players"
         );
         let mut events = Vec::new();
         match self.phase {
@@ -306,18 +306,18 @@ impl Match {
             return Ok(events);
         }
         // Players who spawn in this step count for the next one's choice.
-        let mut occupied: Vec<[f32; 3]> = positions
+        let mut living: Vec<Pose> = poses
             .iter()
             .zip(&self.players)
             .filter(|(_, player)| player.respawn.is_none())
-            .map(|(&position, _)| position)
+            .map(|(&pose, _)| pose)
             .collect();
         for (slot, player) in self.players.iter_mut().enumerate() {
             if player.respawn.is_none_or(|left| left > 0.) {
                 continue;
             }
-            let pose = self.spawns.choose(&occupied);
-            occupied.push(pose.position);
+            let pose = self.spawns.choose(&living);
+            living.push(pose);
             *player = Player {
                 health: 1.,
                 respawn: None,
