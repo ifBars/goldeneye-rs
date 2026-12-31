@@ -19,6 +19,8 @@ impl fmt::Display for MissingHandlerKind {
 }
 impl std::error::Error for MissingHandlerKind {}
 
+/// A clone is a detached copy, not a second registered physics item.
+#[derive(Clone)]
 pub struct Owner {
     // Written scalar bytes only. Unknown padding, pointers and vtables do not
     // become zero merely because the host uses initialized Rust storage.

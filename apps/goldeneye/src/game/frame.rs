@@ -13,9 +13,11 @@ use ge_core::frame::{
 };
 use serde::Serialize;
 
+use crate::gameplay_input::local_players::LocalInput;
+
 use super::{
     player::update::Progress,
-    presentation::{AimPoint, CameraSnapshot},
+    split::{MAX_PLAYERS, PlayerView},
     world_hooks::loader::LateStatus,
 };
 
@@ -24,21 +26,20 @@ const TICKS_PER_SECOND: u64 = 1_000_000_000;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Request {
     pub requested_at: Instant,
-    pub input: crate::gameplay_input::player::PlayerInput,
+    /// One entry per player; `None` stands still.
+    pub players: [Option<LocalInput>; MAX_PLAYERS],
     pub movement_probe: Option<[f32; 2]>,
-    pub aim: crate::gameplay_input::aim::AimInput,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Receipt {
     pub iteration: Iteration,
-    /// The view the latest reconstructed camera update committed.
-    pub camera: Option<CameraSnapshot>,
-    /// Where the player aims in that view.
-    pub aim: Option<AimPoint>,
+    /// What each player sees after this frame.
+    pub views: [PlayerView; MAX_PLAYERS],
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    pub second_movement: Option<super::live_movement::Evidence>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
 }
@@ -103,8 +104,8 @@ impl<C> WorkerLoop<C> {
         );
         Receipt {
             iteration,
-            camera: None,
-            aim: None,
+            views: Default::default(),
+            second_movement: None,
             loader: None,
             movement: None,
             player: None,
@@ -130,6 +131,9 @@ pub struct Evidence {
     /// Late loader phases the frames advanced, once phase 21 returned.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    /// The split-screen guest's movement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second_movement: Option<super::live_movement::Evidence>,
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub scope: &'static str,
@@ -156,6 +160,9 @@ impl Evidence {
         }
         if receipt.movement.is_some() {
             self.movement = receipt.movement.clone();
+        }
+        if receipt.second_movement.is_some() {
+            self.second_movement = receipt.second_movement.clone();
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

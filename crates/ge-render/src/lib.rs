@@ -1,11 +1,12 @@
 //! Native GPU map inspection. This shader is an unlit preview, not GX/TEV parity.
 pub mod camera;
+pub mod figure;
 pub mod frontend;
 mod gpu;
 use anyhow::{Context, Result, ensure};
 use camera::Camera;
 use ge_assets::{scene::Scene, tpl::RgbaImage};
-pub use gpu::{GpuScene, SceneStats, depth_texture};
+pub use gpu::{GpuScene, MAX_VIEWS, SceneStats, ViewTarget, depth_texture};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::mpsc, time::Duration};
 use wgpu::util::DeviceExt;
