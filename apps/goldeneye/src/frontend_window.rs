@@ -914,6 +914,8 @@ impl App<'_> {
                 .mouse_speed_override
                 .unwrap_or_else(|| self.menu.profiles.mouse_speed(player));
             self.local_players.set_mouse_speed(player, speed);
+            self.local_players
+                .set_stick(player, self.menu.profiles.stick(player));
         }
     }
     /// Gives every device the bindings of the player who uses it.

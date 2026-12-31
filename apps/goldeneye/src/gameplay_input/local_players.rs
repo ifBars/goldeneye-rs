@@ -112,15 +112,6 @@ impl LocalPlayers {
         self.players[player].aim.style = style;
     }
 
-    #[expect(dead_code, reason = "Saved profiles will set it.")]
-    pub fn set_stick(&mut self, player: usize, stick: StickSettings) {
-        self.players[player].aim.stick = stick;
-    }
-
-    pub fn sensitivity(&self, player: usize) -> f64 {
-        self.players[player].sensitivity
-    }
-
     /// Scales mouse motion; 1 is the ordinary speed.
     pub fn set_mouse_speed(&mut self, player: usize, speed: f64) {
         self.players[player].sensitivity = speed;
@@ -132,6 +123,14 @@ impl LocalPlayers {
             return (player == 0).then(|| self.active.source());
         }
         self.players[player].holder.map(|holder| holder.source)
+    }
+
+    pub fn set_stick(&mut self, player: usize, stick: StickSettings) {
+        self.players[player].aim.stick = stick;
+    }
+
+    pub fn sensitivity(&self, player: usize) -> f64 {
+        self.players[player].sensitivity
     }
 
     /// Call once per gamepad pump, with the keyboard and mouse activity since

@@ -60,7 +60,8 @@ pub struct AimInput {
 
 /// A player's right-stick settings. Pairs are sideways, then up and down, in
 /// the original menu's units: 0.1 to 2 in steps of 0.025.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StickSettings {
     pub hip: [f32; 2],
     /// While aiming down the sights.

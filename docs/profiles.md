@@ -1,6 +1,6 @@
 # Player profiles
 
-Profiles save a name, an [aiming style](aiming.md), a mouse speed and controls per
+Profiles save a name, an [aiming style](aiming.md), look speeds and controls per
 player on this PC.
 The pages and storage are a [native extension](native-extensions.md): the
 original's profile pages and Wii save are not reconstructed.
@@ -42,7 +42,10 @@ Controls on a profile's page changes, for that player only:
   its new key or button. If another listed control used it, the two swap. Esc
   cancels, and so does Start on a controller. Neither can be bound here, nor can
   function keys.
-- **Reset Controls** restores the speed, keys and buttons.
+- **Controller Look** holds the original's own [stick settings](aiming.md#gamepad-sticks):
+  turn speeds, sideways and up and down, from the hip and while aiming; inverted
+  up and down; and aim assist. Speeds run from 0.1 to 2 in steps of 0.025.
+- **Reset Controls** restores the speeds, keys and buttons.
 
 Changes are saved on leaving Controls. Each device follows the controls of the
 player who uses it. Wii Remotes and GameCube controllers keep their fixed buttons.
@@ -56,7 +59,7 @@ Under `%LOCALAPPDATA%\GoldenEyeRewrite`, or the `--profiles-dir` folder:
 
 | File | Contents |
 | --- | --- |
-| `profiles\<id>.json` | One profile: name, aiming style, and any changed mouse speed and bindings |
+| `profiles\<id>.json` | One profile: name, aiming style, and any changed look settings and bindings |
 | `gameplay-input.json` | Optional [bindings](gamepad-backend.md) shared by everyone without their own |
 | `players.json` | For each player: whether they were asked, their profile and the guest's aiming style |
 
@@ -100,7 +103,6 @@ These need the supplied image or the original program:
 ## Not done
 
 - Campaign progress per profile.
-- Stick look speeds and aim assist per profile.
-- Mouse speed and controls for guests, and a page for stick dead zones, which are
+- Look settings and controls for guests, and a page for stick dead zones, which are
   stored with the bindings.
 - Player 2's name in the game.

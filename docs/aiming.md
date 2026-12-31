@@ -13,7 +13,7 @@ parity.
 
 Choose one with `play --aim-style centred`, or press F6 in a mission to switch (F7 for player 2).
 `--mouse-sensitivity` scales the mouse for `centred`; at 1 a count
-is 0.04 degrees. The style and a mouse speed are saved with the
+is 0.04 degrees. The style, a mouse speed and the stick settings are saved with the
 player's [profile](profiles.md#controls).
 The two styles behave the same on a gamepad.
 
@@ -104,5 +104,4 @@ the ordinary cursor is used. F6 changes player 1's style and F7 player 2's.
 
 ## Not done
 
-- Stick look speeds per profile.
 - Turning the first-person weapon towards the aim point.
