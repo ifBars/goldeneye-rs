@@ -161,6 +161,12 @@ impl CameraSnapshot {
         Ok(snapshot)
     }
 
+    /// The same view for half of a split screen.
+    pub(crate) fn for_split(mut self) -> Self {
+        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees);
+        self
+    }
+
     pub fn view_projection(self, aspect: f32) -> Result<[f32; 16]> {
         Ok(column_major_view_projection(
             &self.view,

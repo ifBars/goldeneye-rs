@@ -1,6 +1,7 @@
 use super::*;
 
 mod new_game;
+mod split_screen;
 
 fn open(state: &mut State, index: usize, screen: Screen) {
     assert!(state.select_index(index));

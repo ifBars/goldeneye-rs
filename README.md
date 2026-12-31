@@ -61,7 +61,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
-| Multiplayer | ⬜ Unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
+| Multiplayer | 🟨 **Partial**: two players can walk the Tutorial on a [split screen](docs/split-screen.md), without weapons or rules; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
 ### Road to the first playable Tutorial
 
