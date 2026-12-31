@@ -82,11 +82,11 @@ pub struct PlayOptions {
     #[arg(long, value_name = "MODE", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=1))]
     pub aim_mode: u8,
     /// How the mouse and sticks aim. `original` treats the cursor as the Wii
-    /// pointer; `centred` and `free` capture the mouse. F6 switches in a
-    /// mission.
+    /// pointer; `centred` captures it for ordinary mouse-look. F6 switches in
+    /// a mission.
     #[arg(long, value_enum, default_value_t)]
     pub aim_style: crate::gameplay_input::aim::AimStyle,
-    /// Mouse speed for the centred and free styles.
+    /// Mouse speed for the centred style.
     #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: f64,
     #[command(flatten)]

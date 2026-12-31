@@ -31,7 +31,7 @@ use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
 use super::{
-    host_aim::{Drive, HostAim},
+    host_aim::{self, Drive, HostAim},
     live_input::{Actor, LiveInput, dual_analog},
     presentation::AimPoint,
 };
@@ -85,8 +85,6 @@ pub(crate) struct Evidence {
     pub last_missing_command_fields: Vec<String>,
     pub aim_mode: u8,
     pub aim_style: AimStyle,
-    /// Aim point relative to the view centre, in radians, x right and y up.
-    pub aim_offset: [f32; 2],
     /// The device class that drove the latest frame.
     pub device: Option<ControlDevice>,
     /// Frames with a valid window pointer.
@@ -340,15 +338,9 @@ impl LiveMovement {
         let dual = dual_analog(input.device);
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
-        let tuning = aim.style.tuning(dual);
-        let aim_mode = if dual || tuning.is_some() {
-            0
-        } else {
-            aim.mode
-        };
-        if tuning.is_some()
-            && let ChannelInput::Remote(remote) = &mut input.sample
-        {
+        let centred = aim.style == AimStyle::Centred;
+        let aim_mode = if dual || centred { 0 } else { aim.mode };
+        if centred && let ChannelInput::Remote(remote) = &mut input.sample {
             // Mouse motion replaces the pointer, which rests at the centre.
             remote.pointer = [0.; 2];
             remote.pointer_valid = 1;
@@ -414,7 +406,7 @@ impl LiveMovement {
         let velocity = locomotion::velocity(self.locomotion.approached_magnitude, &intake, ctx)?;
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
-        if tuning.is_some() {
+        if centred {
             let drive = if dual {
                 Drive::Stick { look: turn, rates }
             } else {
@@ -422,7 +414,7 @@ impl LiveMovement {
             };
             if !facts.turn_blocked
                 && !facts.look_lock
-                && let Some((yaw_velocity, next)) = self.host_aim.turn(aim, drive, pitch, dt)
+                && let Some((yaw_velocity, next)) = host_aim::turn(aim, drive, pitch, dt)
             {
                 ctx.yaw_velocity = yaw_velocity;
                 pitch = next;
@@ -454,19 +446,13 @@ impl LiveMovement {
                 pitch *= 0.75f64.powf(f64::from(dt) * 10.) as f32;
             }
         }
-        self.aim_point = if tuning.is_some() {
-            Some(AimPoint::Angles(self.host_aim.offset))
+        self.aim_point = if centred || dual {
+            Some(AimPoint::Angles([0.; 2]))
         } else {
-            self.host_aim.offset = [0.; 2];
-            if dual {
-                Some(AimPoint::Angles([0.; 2]))
-            } else {
-                frame
-                    .pointer_valid
-                    .then_some(AimPoint::Screen(frame.cursor))
-            }
+            frame
+                .pointer_valid
+                .then_some(AimPoint::Screen(frame.cursor))
         };
-        self.evidence.aim_offset = self.host_aim.offset;
         if ctx.yaw_velocity != 0. {
             self.evidence.turn_frames += 1;
         }
@@ -476,7 +462,7 @@ impl LiveMovement {
         let yaw_velocity = ctx.yaw_velocity;
         let gait_yaw = |velocity: f32| {
             let top = LOOK_GAIN * rates[0];
-            if tuning.is_some() {
+            if centred {
                 velocity.clamp(-top, top)
             } else {
                 velocity
