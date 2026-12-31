@@ -1,7 +1,7 @@
 use super::*;
 use crate::gameplay_input::{
     bindings::Bindings,
-    devices::{Family, Mapper, PadSnapshot, WiiAttachment},
+    devices::{ChannelInput, Family, Mapper, PadSnapshot, WiiAttachment},
 };
 use ge_core::input::{
     DeviceType, PROFILE_DEFAULT_SETTINGS_BYTE, ProfileControlFloats, RemoteExtension, RemoteStatus,
@@ -119,4 +119,26 @@ fn a_replacement_on_the_same_channel_starts_neutral() {
     let mut bare = pad(Family::WiiRemote(WiiAttachment::None), [0, 0], [0, 0]);
     bare.instance = Some(2);
     assert_eq!(run(&mut live, &bare, 1).command.raw_move, [0.; 2]);
+}
+
+/// The Classic layout is also what a phone sends.
+#[test]
+fn a_player_with_sticks_always_has_an_aim_point() {
+    for family in [Family::ClassicLayout, Family::GameCube] {
+        for right in [[0, 0], [32_767, -32_767]] {
+            let input = pad(family, [0, 0], right);
+            let frame = run(&mut LiveInput::new(), &input, 60);
+            assert_eq!(
+                frame.aim_point(dual_analog(input.device)),
+                Some(AimPoint::Angles([0.; 2])),
+                "{family:?}"
+            );
+        }
+    }
+    let mut lost = keyboard([0.; 2], [0.; 2]);
+    if let ChannelInput::Remote(remote) = &mut lost.sample {
+        remote.pointer_valid = 0;
+    }
+    let frame = run(&mut LiveInput::new(), &lost, 60);
+    assert_eq!(frame.aim_point(false), None);
 }

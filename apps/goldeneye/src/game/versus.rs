@@ -11,8 +11,9 @@ use ge_assets::resource::GameAssets;
 use ge_core::versus::{Damage, Event, Match, Pose, Rules, VersusStatus};
 use serde::Serialize;
 
-/// A player this far below the lowest spawn has left the map. Authored.
-const FALL_DEPTH: f32 = 30.;
+/// A player this far below where they last stood, without landing, has left the
+/// map. Authored; about 1.7 seconds of falling.
+const FALL_DEPTH: f32 = 15.;
 /// How long the result stays up before the next match. Authored.
 const RESTART_SECONDS: f32 = 10.;
 
@@ -21,22 +22,32 @@ const RESTART_SECONDS: f32 = 10.;
 pub(crate) struct Evidence {
     pub level: String,
     pub spawn_points: usize,
+    /// The map's trigger objects: placed, solid and left out.
+    pub objects: [usize; 3],
     pub spawns: u32,
     pub deaths: u32,
     /// The least health each player was hurt to without dying.
     pub lowest_health: [Option<f32>; MAX_PLAYERS],
     pub matches_ended: u32,
     pub scores: [i32; MAX_PLAYERS],
+    pub display: super::match_display::Evidence,
 }
 
 pub(super) struct Versus {
     pub map: MissionContext,
     game: Match,
     first_spawn: Pose,
-    lowest_spawn: f32,
+    /// Height at which each player last stood or spawned.
+    stood: [f32; MAX_PLAYERS],
     entered: bool,
-    ended_seconds: f32,
     evidence: Evidence,
+}
+
+fn pose(player: PlayerPose) -> Pose {
+    Pose {
+        position: player.position,
+        yaw: player.yaw,
+    }
 }
 
 impl Versus {
@@ -54,22 +65,18 @@ impl Versus {
             Rules::DEFAULT.players == MAX_PLAYERS,
             "match and split-screen player counts differ"
         );
-        let lowest_spawn = spawns
-            .iter()
-            .map(|pose| pose.position[1])
-            .fold(f32::INFINITY, f32::min);
         Ok(Self {
-            map,
             evidence: Evidence {
                 level: format!("{level:08x}"),
                 spawn_points: spawns.len(),
+                objects: map.props().counts(),
                 ..Evidence::default()
             },
+            map,
             game: Match::new(Rules::DEFAULT, spawns, seed)?,
             first_spawn,
-            lowest_spawn,
+            stood: [first_spawn.position[1]; MAX_PLAYERS],
             entered: false,
-            ended_seconds: 0.,
         })
     }
 
@@ -85,23 +92,27 @@ impl Versus {
     }
 
     /// The frame's rules, after both players have moved and shot. `hits` is all
-    /// the damage of the frame. Apply the returned spawns.
+    /// the damage of the frame, and `grounded` tells who stands on something.
+    /// Apply the returned spawns.
     pub fn step(
         &mut self,
         seconds: f32,
         poses: [PlayerPose; MAX_PLAYERS],
+        grounded: [bool; MAX_PLAYERS],
         mut hits: Vec<Damage>,
     ) -> Result<Vec<Event>> {
         if self.game.is_over() {
-            self.ended_seconds += seconds;
-            if self.ended_seconds < RESTART_SECONDS {
+            self.game.step(seconds, &poses.map(pose))?;
+            if self.game.ended_seconds() < RESTART_SECONDS {
                 return Ok(Vec::new());
             }
-            self.ended_seconds = 0.;
             self.game.restart();
         }
         for (victim, pose) in poses.iter().enumerate() {
-            if pose.position[1] < self.lowest_spawn - FALL_DEPTH {
+            let height = pose.position[1];
+            if grounded[victim] {
+                self.stood[victim] = height;
+            } else if height < self.stood[victim] - FALL_DEPTH {
                 hits.push(Damage {
                     attacker: None,
                     victim,
@@ -118,14 +129,13 @@ impl Versus {
                 (old, new) => old.or(new),
             };
         }
-        let poses = poses.map(|pose| Pose {
-            position: pose.position,
-            yaw: pose.yaw,
-        });
-        events.extend(self.game.step(seconds, &poses)?);
+        events.extend(self.game.step(seconds, &poses.map(pose))?);
         for event in &events {
             match event {
-                Event::Spawned { .. } => self.evidence.spawns += 1,
+                Event::Spawned { slot, pose } => {
+                    self.stood[*slot] = pose.position[1];
+                    self.evidence.spawns += 1;
+                }
                 Event::Died { .. } => self.evidence.deaths += 1,
                 Event::Ended { .. } => self.evidence.matches_ended += 1,
             }
@@ -151,6 +161,10 @@ impl Versus {
 
     pub fn status(&self, slot: usize) -> Option<VersusStatus> {
         self.game.status(slot)
+    }
+
+    pub fn radar(&self) -> ge_core::versus::Radar {
+        self.game.rules().radar
     }
 
     pub fn evidence(&self) -> &Evidence {

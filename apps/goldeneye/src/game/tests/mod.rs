@@ -456,6 +456,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
             iteration: ge_core::frame::driver::Iteration::NotDue { resynced: false },
             views: Default::default(),
             weapons: Default::default(),
+            pickups: None,
             second_movement: None,
             versus: None,
             loader: None,

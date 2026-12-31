@@ -118,7 +118,6 @@ impl LiveWeapon {
     }
 
     /// What the player carries, for pickups and drops.
-    #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
     }
@@ -151,10 +150,6 @@ impl LiveWeapon {
 
     /// How steady the gun is, from 0 to 1, for the reticle's arms. `None`
     /// without a gun.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "The match display will draw it.")
-    )]
     pub fn accuracy(&self) -> Option<f32> {
         Some(self.accuracy.value(&self.steadiness()?))
     }
@@ -185,7 +180,6 @@ impl LiveWeapon {
     }
 
     /// What the latest step did, for sounds and animation.
-    #[expect(dead_code, reason = "The mission sound queue will read it.")]
     pub fn events(&self) -> StepEvents {
         self.events
     }
@@ -261,7 +255,7 @@ impl LiveWeapon {
         shot: &Shot,
         bodies: &[(usize, Body)],
     ) -> ShotEnd {
-        let level = level_distance(context, shot);
+        let level = level_distance(context, shot.origin, shot.direction, shot.range);
         self.land(shot, level, bodies)
     }
 
@@ -355,23 +349,25 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
     }
 }
 
-/// Distance to the static level along a shot, from the maps of `context`.
-fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
+/// Distance to the static level along a unit direction, up to `range`, from the
+/// maps of `context`.
+pub(super) fn level_distance(
+    context: &MissionContext,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    range: f32,
+) -> Result<Option<f32>> {
     let maps = context.trigger_maps()?;
-    let selected = select_loaded_world(maps.len(), shot.origin, |index| {
+    let selected = select_loaded_world(maps.len(), origin, |index| {
         let bits = maps[index].data.descriptor.declared_bounds_bits;
         Ok(StoredBounds {
             minimum: bits[0].map(f32::from_bits),
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
-        origin: shot.origin,
-        delta: shot.direction.map(|value| value * shot.range),
+        origin,
+        delta: direction.map(|value| value * range),
         constructor_delta: None,
         maximum_parameter: 1.,
         filter_slot: LINE_FILTER_SLOT,
@@ -380,9 +376,15 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
+    let level = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let prop = context.props().line(context, &line)?;
+    let nearest = [level, prop].into_iter().flatten().reduce(f32::min);
+    Ok(nearest.map(|parameter| parameter * range))
 }
 
 #[cfg(test)]

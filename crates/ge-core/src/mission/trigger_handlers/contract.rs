@@ -384,9 +384,12 @@ pub enum KindEffect {
     },
     /// Actor12 spawn body vt+0x28 `80036110`. Reply: [`KindReply::Flag`].
     Actor12Spawn,
-    /// Actor12 variant gate: (+0x8c & 3) == (app +0xac & 3). Reply: Flag.
+    /// Actor12 variant gate: (+0x8c & 3) == (app +0xac & 3). The words are the
+    /// trigger's row and a frame counter, so each spawner looks every fourth
+    /// frame. Reply: Flag.
     Actor12VariantMatches,
-    /// Actor12 distance/map-residency window (`8032b2e0`). Reply: Flag.
+    /// Actor12 window: the trigger's room is resident (`8032b2e0`) and the
+    /// player is inside the radius. Reply: Flag.
     Actor12InWindow,
     /// Actor12 message 0x9d: order 0x52100000 toward the player (`8005c3d0`).
     Actor12OrderPlayer,
@@ -421,6 +424,8 @@ pub enum KindEffect {
     },
     /// Radius74 step `80032a30`. Reply: Flag (true keeps the trigger active).
     Radius74Step,
+    /// Radius88: draw this floor of the map overlay for one frame.
+    Radius88Draw,
     /// Shape71 global set `805cdaa4`: append when absent.
     Shape71Register,
     /// Shape71 global set: ordered removal.

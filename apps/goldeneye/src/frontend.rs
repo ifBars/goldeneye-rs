@@ -79,6 +79,11 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Sends the first player of `--dev-versus-duel` to every gun the second
+    /// one drops. Both carry one gun, and the second one's changes each time,
+    /// so drops give ammunition and ask for swaps in turn.
+    #[arg(long, requires = "dev_versus_duel")]
+    pub dev_duel_collect: bool,
     /// Developer-only HUD events, counted in completed mission frames:
     /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
     /// token). They bypass the mission's own triggers.
@@ -172,6 +177,8 @@ pub struct Assets {
     pub credits: crate::menu::credits::Credits,
     pub credits_font: FrontendFont,
     pub credits_texture: u32,
+    /// What the match display draws with.
+    pub match_kit: crate::hud::MatchKit,
 }
 impl Assets {
     pub fn load(assets: &mut GameAssets) -> Result<Self> {
@@ -216,12 +223,8 @@ impl Assets {
             credits_texture,
             fonts.decode_texture(credits_texture, 0, 0)?,
         );
-        // The in-mission HUD draws with these atlases on the same device. Its
-        // absence must not stop the menus; the mission reports the HUD fault.
-        match crate::hud::font_images(&fonts) {
-            Ok(hud) => images.extend(hud),
-            Err(error) => eprintln!("mission HUD fonts unavailable: {error:#}"),
-        }
+        // The in-mission HUD draws with these on the same device.
+        let match_kit = crate::hud::MatchKit::load(assets, &fonts, &mut images);
         images.insert(
             0,
             RgbaImage {
@@ -247,13 +250,8 @@ impl Assets {
             credits,
             credits_font,
             credits_texture,
+            match_kit,
         })
-    }
-    pub(crate) fn text_width(&self, text: &str, height: f32) -> f32 {
-        text.encode_utf16()
-            .filter_map(|code| self.font.body.glyph(code))
-            .map(|g| f32::from(g.width) * height / f32::from(g.height.max(1)))
-            .sum()
     }
     pub(crate) fn text(
         &self,
@@ -455,6 +453,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     game.arm(weapon);
     game.arm_versus(versus_guns);
     game.set_duel_probe(options.dev_versus_duel);
+    game.set_duel_collect(options.dev_duel_collect);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
     }

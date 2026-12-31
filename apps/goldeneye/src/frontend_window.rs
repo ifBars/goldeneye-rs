@@ -2,7 +2,7 @@
 use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
 use crate::game::{
     split::{self, PlayerPose, PlayerView},
-    status::Place,
+    status::Scene,
 };
 use crate::gameplay_input::{
     aim::AimStyle,
@@ -24,7 +24,7 @@ use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     Clear, GpuScene, ViewTarget,
-    figure::{Figure, Figures},
+    figure::{Figure, Figures, Shape},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -275,12 +275,16 @@ struct GameplayPresentation<'a> {
     /// One entry per player on screen. The first one's camera decides whether
     /// the mission is drawn at all.
     views: Vec<PlayerView>,
+    /// One name per player on screen.
+    names: Vec<String>,
     /// The first player's hint text.
     hud: &'a [Layer],
 }
 
 /// Stand-in colors for the first and second player's figures.
 const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
+
+const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
 
 impl GameplayGpu {
     /// Draws each player's view into its own part of the targets, which are
@@ -356,6 +360,7 @@ impl GameplayGpu {
                 characters.encode(queue, encoder, [color, depth], other, matrix, target)?;
             } else if let Some(pose) = view.pose {
                 others.push(Figure {
+                    shape: Shape::Player,
                     feet: pose.position,
                     yaw: pose.yaw,
                     height: ge_core::combat::Body::player(pose.position, view.crouch).height
@@ -364,6 +369,13 @@ impl GameplayGpu {
                 });
             }
         }
+        others.extend(views[index].guns.iter().flatten().map(|&feet| Figure {
+            shape: Shape::Gun,
+            feet,
+            yaw: 0.6,
+            color: GUN_COLOR,
+            height: 1.,
+        }));
         self.figures.update(queue, index, matrix, &others)?;
         self.figures.encode(encoder, color, depth, target);
         // A living player with a weapon sees their own hands.
@@ -388,8 +400,9 @@ impl GameplayGpu {
 fn status_layers(
     assets: &Assets,
     view: &PlayerView,
+    names: &[String],
     size: [u32; 2],
-    place: Place,
+    phone: bool,
 ) -> Result<Vec<Layer>> {
     let Some(camera) = &view.camera else {
         return Ok(Vec::new());
@@ -403,15 +416,23 @@ fn status_layers(
     for point in view.impacts.points() {
         impacts.extend(camera.project(point, aspect)?);
     }
+    let kit = &assets.match_kit;
+    let look: [f32; 3] = std::array::from_fn(|i| camera.view.target[i] - camera.view.eye[i]);
+    let scene = Scene {
+        size,
+        split: names.len() > 1 && !phone,
+        phone,
+        aim,
+        impacts: &impacts,
+        heading: look[0].atan2(look[2]),
+        names,
+        words: &kit.words,
+    };
     Ok(crate::game::status::layers(
         &view.status,
-        aim,
-        &impacts,
-        size,
-        place,
-        |out: &mut Vec<Layer>, text: &str, align, x, y, height, color| {
-            let x = x - align * assets.text_width(text, height);
-            assets.text(out, text, x, y, height, color);
+        &scene,
+        |out: &mut Vec<Layer>, face, line: &str, align, at, height, most, color| {
+            kit.text(out, face, line, align, at, height, most, color);
         },
     ))
 }
@@ -607,8 +628,13 @@ impl Native {
                 crate::game::presentation::CameraSource::Live => {
                     let rects = split::views(size, gameplay.views.len());
                     for (view, &rect) in gameplay.views.iter().zip(&rects) {
-                        let layers =
-                            status_layers(assets, view, [rect[2], rect[3]], Place::Corners)?;
+                        let layers = status_layers(
+                            assets,
+                            view,
+                            &gameplay.names,
+                            [rect[2], rect[3]],
+                            false,
+                        )?;
                         view_layers.push((rect, Fit::Fill, layers));
                     }
                     view_layers.push((rects[0], Fit::Letterbox, gameplay.hud.to_vec()));
@@ -711,6 +737,7 @@ impl Native {
         phones: &crate::phone_join::PhoneJoin,
         players: &[(u32, usize)],
         views: &[PlayerView],
+        names: &[String],
         assets: &Assets,
     ) -> Result<()> {
         let Some(gameplay) = &mut self.gameplay else {
@@ -747,7 +774,7 @@ impl Native {
                     camera: Some(camera),
                     ..views[index]
                 };
-                let layers = status_layers(assets, &whole, size, Place::TopCentre)?;
+                let layers = status_layers(assets, &whole, names, size, true)?;
                 if !layers.is_empty() {
                     gpu.encode_view_layers(device, encoder, color, rect, Fit::Fill, &layers)?;
                 }
@@ -1109,6 +1136,16 @@ impl App<'_> {
                 ..Default::default()
             }];
         }
+        let names: Vec<String> = (0..views.len())
+            .map(|slot| {
+                self.menu
+                    .profiles
+                    .name(slot)
+                    .map(|name| String::from_utf16_lossy(name.units()))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| format!("Player {}", slot + 1))
+            })
+            .collect();
         if let Some(image) = image {
             state.gpu.update_image(&state.queue, 1, &image)?;
         }
@@ -1144,6 +1181,7 @@ impl App<'_> {
                     snapshot: self.game.snapshot(),
                     overlay,
                     views,
+                    names: names.clone(),
                     hud: self.game.hud_layers(),
                 },
             )?;
@@ -1154,7 +1192,7 @@ impl App<'_> {
             let mut players = self.local_players.phone_views(&self.pads);
             players
                 .retain(|&(_, player)| views.get(player).is_some_and(|view| view.camera.is_some()));
-            state.stream_views(phones, &players, views, self.assets)?;
+            state.stream_views(phones, &players, views, &names, self.assets)?;
         }
         if self.playback.stage() == Stage::Title && self.title.complete() {
             self.playback.confirm()?;

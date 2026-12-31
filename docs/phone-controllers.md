@@ -70,8 +70,9 @@ need roughly 45 to 65 Mbit/s per phone at 60 pictures a second, so use a 5 GHz
 network.
 
 That picture carries the player's own crosshair, health, armor and ammunition,
-and in a match the score, clock and respawn countdown. They sit at the top
-centre, clear of the thumbs and buttons. Mission messages show only on the PC.
+and in a match everything the [match display](match-display.md) shows. The phone
+has its own positions for these, clear of the page's buttons and resting stick;
+a test compares the two, so move them together. Mission messages show only on the PC.
 
 Sound stays on the PC. Menus are not streamed.
 
