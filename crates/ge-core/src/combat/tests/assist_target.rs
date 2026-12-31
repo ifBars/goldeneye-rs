@@ -11,11 +11,11 @@ fn at(x: f32, z: f32) -> Body {
 }
 
 #[test]
-fn only_a_body_near_the_aim_line_counts() {
+fn only_a_body_on_the_aim_line_counts() {
     let find = |x| assist_target(EYE, AHEAD, [at(x, 10.)], |_| true);
-    // Four degrees is 0.7 to the side at 10.
-    assert_eq!(find(0.6), Some([0.6, 1.5, 10.]));
-    assert_eq!(find(0.8), None);
+    // The body is 0.35 wide to each side, and 0.028 more counts at 10.
+    assert_eq!(find(0.36), Some([0.36, 1.4, 10.]));
+    assert_eq!(find(0.39), None);
     assert_eq!(
         assist_target(EYE, AHEAD, [at(0., -10.)], |_| true),
         None,

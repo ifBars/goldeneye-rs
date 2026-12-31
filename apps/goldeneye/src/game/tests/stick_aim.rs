@@ -41,9 +41,9 @@ fn default_speeds_are_the_originals() {
     let pitch = (hip.pitch_rate * LOOK_GAIN).to_degrees();
     assert!((pitch - 67.).abs() < 1., "{pitch}");
     let (aimed, yaw) = settled(1., 0., aim(true, None));
-    assert!((yaw - 93.).abs() < 1., "{yaw}");
+    assert!((yaw - 73.).abs() < 1., "{yaw}");
     let pitch = (aimed.pitch_rate * LOOK_GAIN).to_degrees();
-    assert!((pitch - 45.).abs() < 1., "{pitch}");
+    assert!((pitch - 35.).abs() < 1., "{pitch}");
 }
 
 #[test]
@@ -91,9 +91,24 @@ fn the_switch_turns_assist_off() {
 }
 
 #[test]
-fn a_scope_slows_the_aimed_speeds() {
-    let mut scoped = aim(true, None);
-    scoped.sights.zoom = 0.35;
-    let ratio = settled(1., 0., scoped).1 / settled(1., 0., aim(true, None)).1;
-    assert!((ratio - 0.5).abs() < 1e-3);
+fn a_narrower_view_slows_the_aimed_speeds() {
+    let speed = |degrees: f32| {
+        let half = |degrees: f32| (degrees.to_radians() * 0.5).tan();
+        let mut aim = aim(true, None);
+        aim.sights.zoom = half(degrees) / half(HIP_VIEW_DEGREES);
+        settled(1., 0., aim).1
+    };
+    let unscaled = speed(49.) / 0.78;
+    for (degrees, scale) in [
+        (38., 0.78),
+        (30., 0.63),
+        (20., 0.44),
+        (15., 0.35),
+        (8., 0.35),
+    ] {
+        assert!(
+            (speed(degrees) / unscaled - scale).abs() < 0.005,
+            "{degrees}"
+        );
+    }
 }
