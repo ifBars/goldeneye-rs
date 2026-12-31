@@ -18,6 +18,55 @@ pub struct MaterialImage {
     pub image: RgbaImage,
     pub wrap_s: u32,
     pub wrap_t: u32,
+    pub motion: Motion,
+}
+
+/// How a texture changes with time.
+#[derive(Debug, Default)]
+pub struct Motion {
+    /// Texture widths and heights moved each second.
+    pub scroll: [f32; 2],
+    /// Images shown in turn after the material's own, which comes first.
+    pub later_frames: Vec<RgbaImage>,
+    pub frames_per_second: f32,
+}
+
+impl Motion {
+    /// The original adds `scroll / 30000` every sixtieth of a second.
+    const SCROLL_PER_SECOND: f32 = 60. / 30_000.;
+}
+
+/// Texture coordinate offset, wrapped to one repeat.
+fn scrolled(scroll: [f32; 2], seconds: f64) -> [f32; 2] {
+    scroll.map(|speed| (f64::from(speed) * seconds).rem_euclid(1.) as f32)
+}
+
+/// Which of `count` texture frames shows.
+fn shown_frame(frames_per_second: f32, count: usize, seconds: f64) -> usize {
+    ((seconds * f64::from(frames_per_second)) as u64 % count.max(1) as u64) as usize
+}
+
+impl MaterialImage {
+    /// Decode a texture stored in the resource with its scroll and frames.
+    pub fn read(edb: &ge_assets::edb::Edb, hash: u32) -> Result<Self> {
+        let info = edb.texture_info(hash)?;
+        let tpl = edb.texture_tpl(hash, 0)?;
+        let frames = usize::from(info.frame_count.min(info.image_count));
+        Ok(Self {
+            image: tpl.decode(0, 0)?,
+            wrap_s: tpl.images[0].wrap_s,
+            wrap_t: tpl.images[0].wrap_t,
+            motion: Motion {
+                scroll: info
+                    .scroll
+                    .map(|raw| f32::from(raw) * Motion::SCROLL_PER_SECOND),
+                later_frames: (1..frames)
+                    .map(|frame| edb.texture_tpl(hash, frame)?.decode(0, 0))
+                    .collect::<Result<_>>()?,
+                frames_per_second: f32::from(info.frame_rate),
+            },
+        })
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -255,15 +304,23 @@ fn validate(
         );
     }
     for material in materials.values() {
-        let i = &material.image;
+        let motion = &material.motion;
         ensure!(
-            i.width > 0
-                && i.height > 0
-                && i.width <= 8192
-                && i.height <= 8192
-                && i.pixels.len() as u64 == u64::from(i.width) * u64::from(i.height) * 4,
-            "invalid material image"
+            motion.scroll.iter().all(|speed| speed.is_finite())
+                && motion.frames_per_second.is_finite()
+                && motion.frames_per_second >= 0.,
+            "invalid material motion"
         );
+        for i in std::iter::once(&material.image).chain(&motion.later_frames) {
+            ensure!(
+                i.width > 0
+                    && i.height > 0
+                    && i.width <= 8192
+                    && i.height <= 8192
+                    && i.pixels.len() as u64 == u64::from(i.width) * u64::from(i.height) * 4,
+                "invalid material image"
+            );
+        }
     }
     Ok(())
 }

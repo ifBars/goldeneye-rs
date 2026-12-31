@@ -22,6 +22,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
+use ge_core::versus::{EndingChoice, SplitLayout};
 use ge_phone::Screen;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
@@ -282,6 +283,7 @@ struct GameplayPresentation<'a> {
     names: Vec<String>,
     /// The first player's hint text.
     hud: &'a [Layer],
+    layout: SplitLayout,
 }
 
 /// Stand-in colors for the first and second player's figures.
@@ -299,9 +301,10 @@ impl GameplayGpu {
         encoder: &mut wgpu::CommandEncoder,
         [color, depth]: [&wgpu::TextureView; 2],
         size: [u32; 2],
-        views: &[PlayerView],
+        gameplay: &GameplayPresentation<'_>,
     ) -> Result<()> {
-        let rects = split::views(size, views.len());
+        let views = &gameplay.views;
+        let rects = split::views(size, views.len(), gameplay.layout);
         // A stall must not skip through a clip.
         let seconds = self.last_encode.elapsed().as_secs_f32().min(0.1);
         self.last_encode = Instant::now();
@@ -644,7 +647,7 @@ impl Native {
                     crate::game::view::developer_render_probe_layers(assets)
                 }
                 crate::game::presentation::CameraSource::Live => {
-                    let rects = split::views(size, gameplay.views.len());
+                    let rects = split::views(size, gameplay.views.len(), gameplay.layout);
                     for (view, &rect) in gameplay.views.iter().zip(&rects) {
                         let layers = status_layers(
                             assets,
@@ -672,13 +675,7 @@ impl Native {
             self.gameplay
                 .as_mut()
                 .expect("checked gameplay payload")
-                .encode(
-                    &self.queue,
-                    &mut encoder,
-                    [&color, &depth],
-                    size,
-                    &gameplay.views,
-                )?;
+                .encode(&self.queue, &mut encoder, [&color, &depth], size, &gameplay)?;
             for (rect, fit, layers) in &view_layers {
                 if !layers.is_empty() {
                     self.gpu.encode_view_layers(
@@ -757,6 +754,7 @@ impl Native {
         views: &[PlayerView],
         names: &[String],
         assets: &Assets,
+        layout: SplitLayout,
     ) -> Result<()> {
         let Some(gameplay) = &mut self.gameplay else {
             return Ok(());
@@ -773,7 +771,7 @@ impl Native {
                     return Ok(());
                 };
                 if views.len() > 1 {
-                    camera = camera.for_whole();
+                    camera = camera.for_whole(layout);
                 }
                 let rect = [0, 0, size[0], size[1]];
                 let target = ViewTarget { index, rect };
@@ -900,8 +898,8 @@ impl App<'_> {
         let effect = self.menu.input(input, &mut self.playback)?;
         let start = match self.menu.take_command() {
             Some(Command::NewGame(request)) => Some((request, 1)),
-            Some(Command::SplitScreen(request, map)) => {
-                self.game.choose_versus_map(map);
+            Some(Command::SplitScreen(request, setup)) => {
+                self.game.set_match_setup(setup);
                 Some((request, 2))
             }
             None => None,
@@ -1011,7 +1009,7 @@ impl App<'_> {
         let pointer = player
             .filter(|_| wanted && players > 1 && style == AimStyle::Original)
             .map(|player| HeldPointer {
-                area: split::views(size, players)[player],
+                area: split::views(size, players, self.game.split_layout())[player],
                 window: size,
                 speed: self.local_players.sensitivity(player),
             });
@@ -1103,6 +1101,10 @@ impl App<'_> {
         let now = Instant::now();
         let ran = self.game.frames_ran();
         self.game.poll()?;
+        if self.game.match_left() {
+            // Back to the setup page, which keeps the last match's settings.
+            self.input(Input::Back)?;
+        }
         if !self.game.is_active() {
             self.keyboard_mouse.forget_unread();
         } else if self.game.frames_ran() > ran {
@@ -1128,12 +1130,13 @@ impl App<'_> {
             .native
             .as_ref()
             .map_or(self.size, |state| [state.config.width, state.config.height]);
-        let areas = split::areas(size, self.local_players.count());
+        let areas = split::areas(size, self.local_players.count(), self.game.split_layout());
         let mut players = self.local_players.inputs(&self.pads, sample, motion, areas);
-        for (player, [_, _, width, height]) in players
-            .iter_mut()
-            .zip(split::views(size, self.local_players.count()))
-        {
+        for (player, [_, _, width, height]) in players.iter_mut().zip(split::views(
+            size,
+            self.local_players.count(),
+            self.game.split_layout(),
+        )) {
             if let Some(player) = player {
                 player.aim.aspect = width as f32 / height as f32;
             }
@@ -1222,6 +1225,7 @@ impl App<'_> {
                     views,
                     names: names.clone(),
                     hud: self.game.hud_layers(),
+                    layout: self.game.split_layout(),
                 },
             )?;
         if let Some(phones) = &self.phones
@@ -1231,7 +1235,8 @@ impl App<'_> {
             let mut players = self.local_players.phone_views(&self.pads);
             players
                 .retain(|&(_, player)| views.get(player).is_some_and(|view| view.camera.is_some()));
-            state.stream_views(phones, &players, views, &names, self.assets)?;
+            let layout = self.game.split_layout();
+            state.stream_views(phones, &players, views, &names, self.assets, layout)?;
         }
         if self.playback.stage() == Stage::Title && self.title.complete() {
             self.playback.confirm()?;
@@ -1522,8 +1527,15 @@ impl ApplicationHandler for App<'_> {
         }
         if let Some(phones) = &mut self.phones {
             let over = |view: &PlayerView| view.status.versus.is_some_and(|v| v.result.is_some());
+            // One page for every phone. A press after a player's own does nothing.
+            let open = |view: &PlayerView| {
+                let versus = view.status.versus;
+                versus.is_some_and(|v| v.ending == EndingChoice::Open)
+            };
             let screen = if !self.game.is_active() {
                 Screen::Menu
+            } else if self.game.views().iter().any(open) {
+                Screen::Continue
             } else if self.game.views().iter().any(over) {
                 Screen::Ended
             } else {

@@ -414,8 +414,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let interactive = !options.window.hidden && options.window.frames.is_none();
-    let session = crate::menu::session::Session::open(
+    let saved_setup = crate::menu::match_setup::SavedSetup::open(crate::menu::match_setup::path(
+        options.settings_file.as_deref(),
+        interactive,
+    ));
+    let mut session = crate::menu::session::Session::open(
         options.settings_file,
+        saved_setup,
         options.menu_inputs,
         crate::profiles::Profiles::open(options.profiles, interactive),
     )?;
@@ -445,6 +450,10 @@ pub fn run(options: PlayOptions) -> Result<()> {
             crate::game::original_gun::stand_in()?
         }
     };
+    let loadouts = crate::game::original_gun::choices(&mut source).unwrap_or_else(|error| {
+        eprintln!("loadouts are unavailable: {error:#}");
+        Vec::new()
+    });
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -464,6 +473,20 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_guns);
+    session.state.set_loadouts(
+        loadouts
+            .iter()
+            .map(|loadout| ge_core::versus::Listed {
+                key: loadout.key,
+                name: loadout.name.clone(),
+            })
+            .collect(),
+    );
+    game.set_loadouts(
+        loadouts
+            .into_iter()
+            .map(|loadout| (loadout.key, loadout.guns)),
+    );
     game.set_duel_probe(
         options
             .dev_versus_duel

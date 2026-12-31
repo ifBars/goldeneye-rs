@@ -15,6 +15,7 @@ fn standing(kills: u32, deaths: u32, score: i32) -> Option<Standing> {
         kills,
         deaths,
         score,
+        lives: None,
     })
 }
 
@@ -30,6 +31,7 @@ const PLAYING: VersusStatus = VersusStatus {
     radar: Radar::Always,
     death: None,
     ended_seconds: None,
+    ending: EndingChoice::None,
 };
 
 fn frame() -> Frame<'static> {
@@ -60,11 +62,20 @@ fn status(versus: VersusStatus, frames: &[Frame]) -> PlayerStatus {
 }
 
 fn draw(status: &PlayerStatus, size: [u32; 2], heading: f32) -> (Vec<Layer>, Vec<String>) {
+    draw_on(status, size, heading, false)
+}
+
+fn draw_on(
+    status: &PlayerStatus,
+    size: [u32; 2],
+    heading: f32,
+    phone: bool,
+) -> (Vec<Layer>, Vec<String>) {
     let lines = RefCell::new(Vec::new());
     let scene = Scene {
         size,
-        split: true,
-        phone: false,
+        split: !phone,
+        phone,
         aim: Some([0.5; 2]),
         impacts: &[],
         heading,
@@ -186,6 +197,76 @@ fn a_dead_player_sees_the_killer_and_then_black() {
             .any(|layer| matches!(layer, Layer::Quad(quad) if quad.color == [0., 0., 0., 1.]))
     };
     assert!(!covers(3.6) && covers(4.));
+    let red = |seconds| {
+        draw(&dead(seconds), SPLIT, 0.).0.iter().any(
+            |layer| matches!(layer, Layer::Quad(quad) if quad.color == [0.6, 0., 0., DEATH_RED]),
+        )
+    };
+    assert!(!red(0.) && red(1.) && red(3.));
+}
+
+#[test]
+fn the_final_scoreboard_asks_each_player_to_continue() {
+    let shown = |ending, confirm| {
+        let versus = VersusStatus {
+            result: Some(MatchResult::Won),
+            ended_seconds: Some(8.),
+            ending,
+            ..PLAYING
+        };
+        lines(&PlayerStatus {
+            confirm,
+            ..status(versus, &[])
+        })
+    };
+    let has = |lines: Vec<String>, text: &str| lines.iter().any(|line| line == text);
+    assert!(has(shown(EndingChoice::Open, Some("A")), "A  Continue"));
+    assert!(!has(shown(EndingChoice::None, Some("A")), "A  Continue"));
+    assert!(has(
+        shown(EndingChoice::Made, Some("A")),
+        "Waiting for the other player"
+    ));
+}
+
+/// The page shows its own button for it.
+#[test]
+fn a_phone_leaves_continue_to_its_page() {
+    let shown = |ending| {
+        let versus = VersusStatus {
+            result: Some(MatchResult::Won),
+            ended_seconds: Some(8.),
+            ending,
+            ..PLAYING
+        };
+        let status = PlayerStatus {
+            confirm: Some("A"),
+            ..status(versus, &[])
+        };
+        draw_on(&status, [844, 390], 0., true).1
+    };
+    let has = |lines: Vec<String>, text: &str| lines.iter().any(|line| line.contains(text));
+    assert!(!has(shown(EndingChoice::Open), "Continue"));
+    assert!(has(shown(EndingChoice::Made), "Waiting"));
+}
+
+#[test]
+fn a_match_with_lives_ranks_and_lists_them() {
+    let with_lives = |score, lives| {
+        standing(1, 1, score).map(|row| Standing {
+            lives: Some(lives),
+            ..row
+        })
+    };
+    let versus = VersusStatus {
+        result: Some(MatchResult::Won),
+        ended_seconds: Some(6.),
+        ..PLAYING
+    };
+    let mut status = status(versus, &[]);
+    status.versus.as_mut().unwrap().standings = [with_lives(5, 0), with_lives(2, 3), None, None];
+    let lines = lines(&status);
+    assert_eq!(lines[..5], ["Name", "Kills", "Deaths", "Score", "Lives"]);
+    assert_eq!(lines[5..9], ["Bo", "1", "2", "3"]);
 }
 
 #[test]

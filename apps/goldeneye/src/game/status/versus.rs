@@ -8,7 +8,7 @@ use crate::hud::{Art, Face, SOLID};
 use ge_core::{
     combat::Ammo,
     hud::player::{Elevation, Kill, low_health_opacity, ring},
-    versus::{MatchResult, Radar, Standing, VersusStatus},
+    versus::{EndingChoice, MatchResult, Radar, Standing, VersusStatus},
 };
 use ge_render::frontend::Layer;
 
@@ -32,6 +32,11 @@ const CLOCK_FLASH: f32 = 0.3;
 
 const DEATH_NOTE_SECONDS: f32 = 2.5;
 const DEATH_FADE: [f32; 2] = [3.3, 4.];
+/// Authored: how long the note takes to fade at its end, and how strong the red
+/// over a dead player's view is and how fast it comes.
+const DEATH_NOTE_FADE: f32 = 0.5;
+const DEATH_RED: f32 = 0.4;
+const DEATH_RED_SECONDS: f32 = 0.2;
 
 const END_DIM_SECONDS: f32 = 2.;
 /// Authored: how dark the view gets behind the result.
@@ -175,6 +180,7 @@ pub fn layers(out: &mut Vec<Layer>, status: &PlayerStatus, scene: &Scene, text: 
     if opacity > 0. {
         sheet.scoreboard(versus, opacity);
     }
+    sheet.proceed(status, versus.ending);
 }
 
 /// The dot and four arms around the aim point.
@@ -442,17 +448,20 @@ impl<T: Text> Sheet<'_, T> {
         }
     }
 
-    /// Who did it, and the fade to black before the respawn.
+    /// Who did it, over a red view that fades to black before the respawn.
     fn death(&mut self, versus: &VersusStatus) {
         let Some(death) = versus.death else {
             return;
         };
+        let red = DEATH_RED * (death.seconds / DEATH_RED_SECONDS).clamp(0., 1.);
+        self.cover(with([0.6, 0., 0.], red));
         let [from, to] = DEATH_FADE;
         let black = ((death.seconds - from) / (to - from)).clamp(0., 1.);
         if black > 0. {
             self.cover([0., 0., 0., black]);
         }
-        if death.seconds < DEATH_NOTE_SECONDS {
+        let opacity = ((DEATH_NOTE_SECONDS - death.seconds) / DEATH_NOTE_FADE).min(1.);
+        if opacity > 0. {
             let words = self.scene.words;
             let line = match death.killer {
                 Some(killer) => words.killed_by.replacen("%s", &self.name(killer), 1),
@@ -465,7 +474,7 @@ impl<T: Text> Sheet<'_, T> {
                 0.5,
                 position,
                 [0.1, self.width * 0.9],
-                with(WHITE, 1.),
+                with(WHITE, opacity),
             );
         }
     }
@@ -509,6 +518,28 @@ impl<T: Text> Sheet<'_, T> {
         }
     }
 
+    /// The way out of the final scoreboard. The words are ours.
+    fn proceed(&mut self, status: &PlayerStatus, choice: EndingChoice) {
+        let line = match (choice, status.confirm) {
+            // A phone's page has its own button for this.
+            (EndingChoice::Open, _) if self.scene.phone => return,
+            (EndingChoice::Open, Some(button)) => format!("{button}  Continue"),
+            (EndingChoice::Made, _) => "Waiting for the other player".to_owned(),
+            _ => return,
+        };
+        let height = self.layout.messages[1];
+        // The page's button covers the bottom quarter of a phone.
+        let top = if self.scene.phone { 0.66 } else { 0.85 };
+        self.line(
+            Face::Prompt,
+            &line,
+            0.5,
+            [self.width * 0.5, top],
+            [height, self.width * 0.9],
+            with(WHITE, 1.),
+        );
+    }
+
     fn scoreboard(&mut self, versus: &VersusStatus, opacity: f32) {
         let ranked = ranked(versus);
         let row = self.layout.board_row;
@@ -529,35 +560,55 @@ impl<T: Text> Sheet<'_, T> {
             [0., 0., 0., 0.7 * opacity],
         );
         let words = self.scene.words;
-        let head = [&words.name, &words.kills, &words.deaths, &words.score].map(String::clone);
+        // Lives take a column of their own where the match counts them.
+        let lives = ranked.iter().any(|(_, row)| row.lives.is_some());
+        let mut head = [&words.name, &words.kills, &words.deaths, &words.score]
+            .map(String::clone)
+            .to_vec();
+        if lives {
+            // Authored, so it follows the case of the disc's words.
+            let capitals = !words.score.contains(char::is_lowercase);
+            head.push(if capitals { "LIVES" } else { "Lives" }.to_owned());
+        }
         let rows = std::iter::once((head, WHITE)).chain(ranked.into_iter().map(|(slot, row)| {
             let color = if slot == versus.slot { OWN_ROW } else { WHITE };
-            let cells = [
+            let mut cells = vec![
                 self.name(slot),
                 row.kills.to_string(),
                 row.deaths.to_string(),
                 row.score.to_string(),
             ];
+            cells.extend(row.lives.map(|left| left.to_string()));
             (cells, color)
         }));
         let rows: Vec<_> = rows.collect();
-        for (index, (cells, color)) in rows.into_iter().enumerate() {
-            let y = top + index as f32 * row;
-            // The name starts its column; the numbers sit in their middles.
-            // Each column's anchor, align and width, as shares of the board.
-            let places = [
+        // Each column's anchor, align and width, as shares of the board. The
+        // name starts its column; the numbers sit in their middles.
+        let places: &[(f32, f32, f32)] = if lives {
+            &[
+                (0., 0., 0.34),
+                (0.43, 0.5, 0.15),
+                (0.59, 0.5, 0.15),
+                (0.75, 0.5, 0.15),
+                (0.91, 0.5, 0.15),
+            ]
+        } else {
+            &[
                 (0., 0., 0.42),
                 (0.53125, 0.5, 0.17),
                 (0.71875, 0.5, 0.17),
                 (0.90625, 0.5, 0.17),
-            ];
+            ]
+        };
+        for (index, (cells, color)) in rows.into_iter().enumerate() {
+            let y = top + index as f32 * row;
             for (cell, (x, align, share)) in cells.iter().zip(places) {
                 let position = [left + wide * x, y];
                 let color = with(color, opacity);
                 self.line(
                     Face::Text,
                     cell,
-                    align,
+                    *align,
                     position,
                     [height, wide * share],
                     color,
@@ -567,7 +618,7 @@ impl<T: Text> Sheet<'_, T> {
     }
 }
 
-/// The players, best score first.
+/// The players, most lives or best score first.
 fn ranked(versus: &VersusStatus) -> Vec<(usize, Standing)> {
     let mut rows: Vec<_> = versus
         .standings
@@ -575,7 +626,7 @@ fn ranked(versus: &VersusStatus) -> Vec<(usize, Standing)> {
         .enumerate()
         .filter_map(|(slot, row)| Some((slot, (*row)?)))
         .collect();
-    rows.sort_by_key(|(_, row)| std::cmp::Reverse(row.score));
+    rows.sort_by_key(|(_, row)| std::cmp::Reverse((row.lives, row.score)));
     rows
 }
 

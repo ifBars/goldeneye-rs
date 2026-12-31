@@ -122,6 +122,7 @@ struct LoadedMission {
     /// The match on its own map. While present, that map replaces the
     /// Tutorial's for movement, zones and drawing.
     versus: Option<super::versus::Versus>,
+    layout: ge_core::versus::SplitLayout,
     display: super::match_display::MatchDisplay,
     frame_input: Option<frame::Request>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
@@ -265,7 +266,7 @@ impl LoadedMission {
                 _ => continue,
             };
             // A match hands out weapons with its spawns.
-            if let (None, false, Some(guns)) = (&self.versus, weapon.armed(), &request.guns) {
+            if let (None, false, Some(guns)) = (&self.versus, weapon.armed(), &request.guns[slot]) {
                 weapon.equip(guns.as_ref().clone());
             }
             let acts = can_act(slot);
@@ -378,8 +379,13 @@ impl LoadedMission {
         seconds: f32,
     ) -> Result<()> {
         let poses = [self.player_pose(0), self.player_pose(1)];
+        // Read before a pickup can put another gun in the hand that fired.
+        let fired = std::array::from_fn(|slot| {
+            let weapon = &self.weapons[slot];
+            weapon.events().fired && !weapon.silenced()
+        });
         let ([Some(first), Some(second)], Some(versus)) = (poses, &mut self.versus) else {
-            return self.display_pass(poses, &[], &[], request, seconds);
+            return self.display_pass(poses, fired, &[], &[], request, seconds);
         };
         let health = |versus: &super::versus::Versus| {
             std::array::from_fn::<_, MAX_PLAYERS, _>(|slot| versus.health(slot).unwrap_or(0.))
@@ -391,7 +397,12 @@ impl LoadedMission {
                 .is_some_and(|second| second.movement.grounded()),
         ];
         let before = health(versus);
-        let events = versus.step(seconds, [first, second], grounded, hits.clone())?;
+        let continues = request.duel_probe.is_none().then(|| {
+            request
+                .players
+                .map(|player| player.map(|local| local.input.confirming()))
+        });
+        let events = versus.step(seconds, [first, second], grounded, hits.clone(), continues)?;
         self.sounds
             .versus(&events, [first.position, second.position]);
         self.sounds.clock(versus.status(0));
@@ -406,7 +417,7 @@ impl LoadedMission {
             match event {
                 MatchEvent::Spawned { slot, pose } => {
                     self.place_player(slot, pose.position, pose.yaw)?;
-                    if let Some(guns) = &request.guns {
+                    if let Some(guns) = &request.guns[slot] {
                         let guns = if request.duel_collect {
                             self.collect.guns(slot, guns)
                         } else {
@@ -439,13 +450,14 @@ impl LoadedMission {
             self.set_player_frozen(slot, frozen);
         }
         self.pickup_pass(request, seconds);
-        self.display_pass(poses, &hits, &events, request, seconds)
+        self.display_pass(poses, fired, &hits, &events, request, seconds)
     }
 
     /// What each player's display shows from now on.
     fn display_pass(
         &mut self,
         poses: [Option<PlayerPose>; MAX_PLAYERS],
+        fired: [bool; MAX_PLAYERS],
         hits: &[Damage],
         events: &[ge_core::versus::Event],
         request: &frame::Request,
@@ -470,7 +482,7 @@ impl LoadedMission {
                 .map(|player| player.is_some_and(|local| local.input.scoreboard())),
             hits,
             events,
-            fired: std::array::from_fn(|slot| self.weapons[slot].events().fired),
+            fired,
             radar: self
                 .versus
                 .as_ref()
@@ -531,7 +543,7 @@ impl Retained for LoadedMission {
         let camera = self.world.camera_snapshot();
         let first = PlayerView {
             camera: if self.second.is_some() {
-                camera.map(presentation::CameraSnapshot::for_split)
+                camera.map(|camera| camera.for_split(self.layout))
             } else {
                 camera
             },
@@ -573,6 +585,10 @@ impl Retained for LoadedMission {
             view.boards = std::array::from_fn(|at| boards.get(at).map(|(_, board)| *board));
             view.status.pickup = self.pickups.note(slot);
             view.guns = self.pickups.shown(&placed);
+            view.status.confirm = self
+                .frame_input
+                .as_ref()
+                .and_then(|request| Some(request.players[slot]?.input.confirm_label()));
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {
@@ -760,11 +776,14 @@ pub(super) struct Worker {
     pub handle: JoinHandle<()>,
 }
 
-/// Who plays, and the multiplayer level two players use.
+/// Who plays, and what two players use: a multiplayer level, its rules and how
+/// they share the window.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LocalMatch {
     pub players: usize,
     pub level: u32,
+    pub rules: ge_core::versus::Rules,
+    pub layout: ge_core::versus::SplitLayout,
 }
 
 pub(super) fn spawn(
@@ -823,7 +842,8 @@ pub(super) fn spawn(
         // Both parts of a match map must load, or the players share the
         // Tutorial without match rules.
         let versus = (local.players > 1).then(|| {
-            let versus = super::versus::Versus::load(&mut assets, local.level, identity)?;
+            let versus =
+                super::versus::Versus::load(&mut assets, local.level, local.rules, identity)?;
             let scenes = presentation::World::prepare(&versus.map)?;
             Ok::<_, anyhow::Error>((versus, scenes))
         });
@@ -854,7 +874,7 @@ pub(super) fn spawn(
         let stage = stage(&context, versus.as_ref());
         let movement = super::live_movement::LiveMovement::build(stage)?;
         let second = (local.players > 1)
-            .then(|| super::second::Second::build(stage))
+            .then(|| super::second::Second::build(stage, local.layout))
             .transpose()?;
         let hud = LiveHud::load(&mut assets)
             .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
@@ -868,6 +888,7 @@ pub(super) fn spawn(
             sounds: Default::default(),
             second,
             versus,
+            layout: local.layout,
             display: Default::default(),
             frame_input: None,
             weapons: Default::default(),

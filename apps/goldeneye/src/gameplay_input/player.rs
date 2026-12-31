@@ -35,6 +35,7 @@ pub enum Source {
 
 /// Z and A in the PAD button word.
 const GAMECUBE_Z_A: u16 = 0x0110;
+const GAMECUBE_A: u16 = 0x0100;
 
 /// One frame of the active device for the local player.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,6 +55,28 @@ impl PlayerInput {
             instance: None,
             device: ControlDevice::Remote,
             sample: ChannelInput::Remote(sample),
+        }
+    }
+
+    /// The original's A, which is the bottom face button of a generic pad and
+    /// the E key.
+    pub fn confirming(&self) -> bool {
+        match &self.sample {
+            ChannelInput::Remote(remote) => match remote.extension {
+                RemoteExtension::Classic(classic) => {
+                    let either = ClassicButton::A.kpad_bit() | ClassicButton::B.kpad_bit();
+                    classic.hold & either != 0
+                }
+                _ => remote.hold & RemoteButton::A.kpad_bit() != 0,
+            },
+            ChannelInput::GameCube(pad) => pad.buttons & GAMECUBE_Z_A == GAMECUBE_A,
+        }
+    }
+
+    pub fn confirm_label(&self) -> &'static str {
+        match self.source {
+            Source::KeyboardMouse => "E",
+            Source::Pad(_) => "A",
         }
     }
 

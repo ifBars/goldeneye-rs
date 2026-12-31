@@ -13,7 +13,7 @@ fn worker_seam_runs_source_order_without_promoting_missing_slots() {
             players: Default::default(),
             movement_probe: None,
             hud_event: None,
-            guns: None,
+            guns: Default::default(),
             duel_probe: None,
             duel_collect: false,
         },

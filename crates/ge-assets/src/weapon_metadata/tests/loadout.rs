@@ -25,6 +25,7 @@ fn sheet(rows: &[[u32; 5]]) -> Edb {
         let row = 0x204 + i * ROW_BYTES;
         for (at, v) in [
             (0, key),
+            (0x04, &(0x4300_0000 + key)),
             (0x08, main),
             (0x0c, sidearm),
             (0x1c, first),
@@ -50,6 +51,7 @@ fn a_loadout_names_both_guns_and_their_attachments() {
     assert_eq!(
         found(2),
         Some(Loadout {
+            label: 0x4300_0002,
             main: gun(0x4b00_0002, 0x10),
             sidearm: Some(gun(0x4b00_0003, 0)),
         })
