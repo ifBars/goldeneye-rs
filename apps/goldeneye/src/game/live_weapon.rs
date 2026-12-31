@@ -353,10 +353,6 @@ pub(super) fn level_distance(
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
         origin,
         delta: direction.map(|value| value * range),
@@ -368,9 +364,15 @@ pub(super) fn level_distance(
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * range))
+    let level = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let prop = context.props().line(context, &line)?;
+    let nearest = [level, prop].into_iter().flatten().reduce(f32::min);
+    Ok(nearest.map(|parameter| parameter * range))
 }
 
 #[cfg(test)]

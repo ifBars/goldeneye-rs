@@ -20,6 +20,9 @@ The caller owns everything outside the rules:
 3. Apply the returned events. A spawn places the player and gives a fresh weapon.
 4. Ignore a player's actions while `Match::can_act` is false.
 
+The live match counts a fall of 15 metres below where a player last stood,
+without landing, as leaving the map. That distance is authored.
+
 A kill gives the attacker a point. Killing yourself or dying to the world costs
 one.
 
@@ -31,6 +34,14 @@ refuses them. `MissionContext::load_maps` loads only the maps, and
 `mission::arena` reads the spawn points. SpawnPoint is native trigger type 53,
 packed like a StartPoint; property 0 is zero for a normal respawn point and one
 for an opening point in team modes. No trigger or script of the level runs.
+
+`mission::props` places the objects that Generic triggers (type 0) name in their
+own file through property 24: two gates in Archives, 20 objects in Memorial and
+six in Facility. Without the gates, players walked off the edge of Archives. They
+stay put, always present, solid to players and shots. That the original makes them
+solid is inferred from their triangles; what its trigger does with them is not
+reconstructed. Type 39 also names meshes, flat sheets that look like a radar plan,
+and those are left out.
 
 Check levels against your own game image without starting the game:
 
@@ -45,7 +56,15 @@ free-for-all level is `01a2000d`.
 
 `game/versus.rs` holds the map and the match for a split-screen session.
 `LoadedMission` puts the first player on a spawn point before the first movement
-step, then runs the rules at the end of each frame. A player who falls 30 m below
-the lowest spawn dies and loses a point. The result stays up for 10 seconds, and
-then a new match starts. [Match display](match-display.md) covers what each player sees. Both numbers are authored. The run report's
+step, then runs the rules at the end of each frame. A player who falls 15 m below
+where they last stood dies and loses a point. The result stays up for 10 seconds, and
+then a new match starts. Both numbers are authored.
+[Match display](match-display.md) covers what each player sees. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
+
+`versus-floors` takes the same level option and searches for missing floors. It
+walks a grid outwards from the spawn points and describes every place with no
+collision below, or where the player's own contacts miss the floor: the zone, the
+nearby placed objects and triggers, and whether anything is drawn there. `--at X Y
+Z` describes chosen points instead. Its report holds coordinates, so keep it out
+of the repository.

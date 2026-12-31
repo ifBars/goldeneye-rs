@@ -39,6 +39,10 @@ impl World {
             let materials = scene_materials(map.source, &scene)?;
             scenes.push(ScenePayload { scene, materials });
         }
+        for (source, scene) in context.props().scenes(context)? {
+            let materials = scene_materials(source, &scene)?;
+            scenes.push(ScenePayload { scene, materials });
+        }
         ensure!(
             !scenes.is_empty(),
             "registered mission owns no renderable static maps"

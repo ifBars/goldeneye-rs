@@ -1,8 +1,11 @@
 //! Typed common trigger initialization inputs. Classification enable and the
 //! supplied subtype filter run before any common payload is read. These are
 //! serialized inputs, not allocated/registered trigger objects or readiness.
+mod objects;
 mod payload;
 pub use super::triggers::{Budget, Locator};
+pub use objects::TriggerObject;
+pub(crate) use objects::read as read_objects;
 pub use payload::Common;
 
 use super::triggers;
