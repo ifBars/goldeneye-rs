@@ -2,8 +2,9 @@
 
 This page covers the in-mission text HUD the Tutorial needs: the hint panel
 opened by hint triggers, and the notice list that objective announcements feed.
-The mission worker owns and draws it, but no trigger requests a hint or notice
-yet. It has not been seen running in the Tutorial, and none of it establishes
+The mission worker owns and draws it, and the live triggers request its hints
+and notices. A probe has shown its hints in the
+real Tutorial, where no trigger asks for one yet. None of it establishes
 parity with the original runtime.
 
 ## Hint table
@@ -77,10 +78,15 @@ is half transparent, so a plain dark panel stands in for the missing backdrop.
 ## In the mission
 
 `game::live_hud::LiveHud` loads the hint table, text and fonts on the mission
-worker. A load failure is reported and the mission runs without a HUD. Callers
-use `show_hint`, `hide_hint` and `notice`; `show_hint` returns the pause request
-and never pauses anything itself. `advance` runs once per in-mission frame after
-the player's update, and its layers reach the window in the frame receipt.
+worker. A load failure is reported and the mission runs without a HUD.
+`live_hud::stage` hands over the [trigger pass's](trigger-adapter.md#in-the-live-level)
+requests in order. `advance` runs once per in-mission frame after the player's
+update, and its layers reach the window in the frame receipt.
+
+The pause owner and the continue input are not reconstructed. As a host rule, a
+blocking hint stops the trigger pass, the player and the camera until a fresh
+press of the A or B button once the panel's one-second wait is over: E or the
+left mouse button, or the bottom or right face button of an Xbox-layout pad.
 
 The owner mode is player `+0x704`. The body variant uses user bytes `+0x136` and
 `+0x137` and the default preset of the device in use, so its text names the
@@ -139,7 +145,7 @@ The full constructor and render path remain separate work.
 
 - Sprite textures and sizes for the panel elements, and the meaning of the
   picture selector.
-- The pause owner, the continue input and the post-layout gate byte.
+- The original pause owner and continue input, and the post-layout gate byte.
 - The controller kind behind the body variant.
 - The original gameplay HUD: its reticle, ammunition and health art and draw
   rules. The player HUD constructor (`8018b8d0`) is located but not
