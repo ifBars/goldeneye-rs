@@ -10,14 +10,14 @@ mod shot;
 mod sights;
 mod weapon;
 
-pub use accuracy::{Accuracy, Steadiness};
+pub use accuracy::{Accuracy, Steadiness, scatter};
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
 pub use assist_target::assist_target;
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
 pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{
-    Ammo, Controls, Falloff, FireMode, STAND_IN_PISTOL, STAND_IN_STEADINESS, StepEvents, Weapon,
-    WeaponSpec,
+    Ammo, Controls, Falloff, FireMode, Handling, STAND_IN_PISTOL, STAND_IN_STEADINESS, StepEvents,
+    Weapon, WeaponSpec,
 };
 
 #[cfg(test)]

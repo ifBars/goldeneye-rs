@@ -3,8 +3,8 @@
 `ge_core::combat` lets players shoot each other before the original weapon code
 is reconstructed. It is a [native extension](native-extensions.md), not evidence
 of parity. The original fire (`8014ce10`) and reload (`8014dae0`) routines have
-not been bound, so the reload timing and the body size are authored. A gun's
-other numbers come from the disc's guns sheet. The fire and reload buttons follow the original's default presets (see
+not been bound, and the body size is authored. A gun's numbers come from the
+disc's guns sheet and arm animations. The fire and reload buttons follow the original's default presets (see
 [player command](player-command.md)). The shape of the damage falloff and the
 head (2.1), torso (1.0) and limb (0.9) multipliers follow its fire routine, but
 the heights that divide the body are authored.
@@ -12,15 +12,17 @@ the heights that divide the body are authored.
 ## Rules
 
 - `Weapon` is one player's weapon: magazine, reserve, time between shots and
-  reload. An empty magazine reloads on the next trigger pull, and firing never
-  interrupts a reload. A burst finishes by
+  reload. Its rounds arrive partway through the reload. An empty magazine
+  reloads by itself after the last shot, and firing never interrupts a reload. A burst finishes by
   itself. `STAND_IN_PISTOL` is an authored weapon for tests and for use without
   the sheet.
 - `Arsenal` is what one player carries: up to three guns, each with its own
   ammunition, and one in hand. Walking over a carried gun takes its rounds, a
   new gun is taken while there is room, and with three it is swapped for the one
-  in hand. These rules follow the original; the half second a switch takes and
-  the switch button (the 1 key, a pad's top face button) are authored. Nothing
+  in hand. A switch lowers one gun and then raises the other; pressing again
+  while the first goes down only changes which one follows. These rules follow
+  the original; the switch button (the 1 key, a pad's top face button) is
+  authored. Nothing
   places or drops guns in the world yet.
 - `Sights` raises the gun while aim is held: 0.24 seconds in and 0.2 out, as in
   the original. The view narrows from 49 degrees to the gun's own angle, which
@@ -28,8 +30,11 @@ the heights that divide the body are authored.
   and falling lower the gun.
 - `Accuracy` runs from 0 to 1 and opens or closes the reticle. Running, falling
   and each shot lower it, and standing still brings it back, by the original's
-  formula. The numbers for each gun are authored until the columns in its row are
-  told apart. Shots do not spread: they go exactly where the reticle points.
+  formula and with the gun's own numbers. Aiming and crouching raise it. A shot
+  leaves up to 15.5 degrees x (1 - accuracy) off the aim line, bunched toward
+  it. A gun that has rested for its settle time shoots straight even while the
+  reticle is still open. The random draws are the host's own, and whether a
+  shot's own kick widens it is not known; here it does not.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.

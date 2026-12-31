@@ -1,7 +1,7 @@
 //! Falls of the live player: air control and landing damage.
 use ge_core::movement::{
     body::PathBody,
-    fall::{FallOutcome, FallState, LandingGates, update},
+    fall::{FallOutcome, FallState, LETHAL_THRESHOLD, LandingGates, update},
     math::{Vec4, ZERO},
 };
 
@@ -61,9 +61,14 @@ impl LiveFall {
             impact_enabled: true,
             damage_enabled: true,
         };
+        let before = self.state.fall_distance;
         match update(&mut self.state, body, gates) {
-            FallOutcome::Airborne { lethal_request } => {
-                if lethal_request && !self.killed {
+            FallOutcome::Airborne { .. } => {
+                // The original runs this update only in a fall. On foot, a body
+                // can lose the ground on a slope and gather vertical speed
+                // without going down, so only the real descent counts.
+                self.state.fall_distance = (before - velocity[1] * dt).max(0.);
+                if self.state.fall_distance > LETHAL_THRESHOLD && !self.killed {
                     self.killed = true;
                     self.damage = Some(1.);
                 }

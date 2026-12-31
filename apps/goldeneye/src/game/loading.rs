@@ -235,7 +235,12 @@ impl LoadedMission {
             });
             let held = held.filter(|_| acts);
             shots.extend(weapon.step(slot, held, sight, dt)?);
-            weapon.aim(held, !movement.falling(), movement.push(), dt);
+            let stance = super::live_weapon::Stance {
+                steady: !movement.falling(),
+                push: movement.push(),
+                crouched: movement.crouch().crouched(),
+            };
+            weapon.aim(held, stance, dt);
         }
         let map = stage(&self.context, self.versus.as_ref());
         let mut hits = Vec::new();

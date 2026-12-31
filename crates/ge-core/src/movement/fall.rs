@@ -7,7 +7,7 @@ use super::math::{self, Vec4, ZERO};
 
 const IMPACT_THRESHOLD: f32 = 2.0;
 const DAMAGE_FACTOR: f32 = f32::from_bits(0x3dcc_cccd); // 0.1
-const LETHAL_THRESHOLD: f32 = 40.0;
+pub const LETHAL_THRESHOLD: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FallState {

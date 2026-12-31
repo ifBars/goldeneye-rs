@@ -30,13 +30,15 @@ fn each_gun_keeps_its_own_ammunition_across_a_switch() {
     let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0)]).unwrap();
     assert!(guns.step(PULL, DT).fired);
     assert!(guns.switch_next());
-    assert_eq!(holding(&guns), 2);
     assert!(guns.switching());
     assert_eq!(guns.step(PULL, DT), StepEvents::default());
+    assert_eq!(holding(&guns), 1, "still going away");
     wait(&mut guns);
+    assert_eq!(holding(&guns), 2);
     assert!(guns.step(PULL, DT).fired);
     assert!(guns.step(PULL, DT) == StepEvents::default());
     guns.switch_next();
+    wait(&mut guns);
     assert_eq!(holding(&guns), 1);
     assert_eq!(guns.held().unwrap().ammo().magazine, 6);
 }
@@ -127,6 +129,7 @@ fn a_carried_gun_gives_its_ammunition_once() {
 fn a_death_drops_only_the_gun_in_hand() {
     let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
     guns.switch_next();
+    wait(&mut guns);
     assert_eq!(guns.die().unwrap().id().inventory_key, 2);
     assert!(guns.guns().is_empty() && guns.held().is_none());
     assert_eq!(guns.die(), None);
@@ -136,4 +139,44 @@ fn a_death_drops_only_the_gun_in_hand() {
 fn an_impossible_load_is_refused() {
     assert!(Arsenal::new(vec![gun(1, 0), gun(1, 0)]).is_err());
     assert!(Arsenal::new((1..=4).map(|key| gun(key, 0)).collect()).is_err());
+}
+
+#[test]
+fn a_switch_takes_one_guns_lowering_and_the_others_raising() {
+    let timed = |key, lower, raise| {
+        let spec = WeaponSpec {
+            handling: Handling {
+                lower,
+                raise,
+                ..STAND_IN_PISTOL.handling
+            },
+            ..STAND_IN_PISTOL
+        };
+        Gun::full(gun(key, 0).id(), spec).unwrap()
+    };
+    let seconds = |guns: &mut Arsenal| {
+        assert!(guns.switch_next());
+        let mut frames = 0_u8;
+        while guns.switching() {
+            guns.step(Controls::default(), DT);
+            frames += 1;
+        }
+        f32::from(frames) * DT
+    };
+    let mut guns = Arsenal::new(vec![timed(1, 0.6, 0.3), timed(2, 0.8, 1.)]).unwrap();
+    assert!((seconds(&mut guns) - 1.6).abs() < 0.04);
+    assert!((seconds(&mut guns) - 1.1).abs() < 0.04);
+}
+
+#[test]
+fn another_press_while_lowering_only_changes_the_next_gun() {
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
+    guns.switch_next();
+    guns.step(Controls::default(), DT);
+    guns.switch_next();
+    // 0.25 seconds down and 0.25 up, counted from the first press.
+    for _ in 0..30 {
+        guns.step(Controls::default(), DT);
+    }
+    assert_eq!((holding(&guns), guns.ready()), (3, true));
 }

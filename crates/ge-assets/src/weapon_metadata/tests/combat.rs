@@ -57,6 +57,14 @@ fn fixture() -> Vec<u8> {
             (at as f32 + 10.).to_bits(),
         );
     }
+    // The ten accuracy numbers and the crouch factor follow the damage.
+    for i in 0..11 {
+        put(
+            &mut b,
+            0x604 + 0x84 + 0x14 + i * 4,
+            (i as f32 + 40.).to_bits(),
+        );
+    }
     put(&mut b, 0x604 + 0x84 + 0x4c, 33f32.to_bits());
     put(&mut b, 0x804 + 0x24 + 0x18, 0x0200_0aa1);
     put(&mut b, 0x804 + 0x24 + 0x1c, 0x0200_0aa2);
@@ -88,6 +96,18 @@ fn every_field_comes_from_its_own_group_and_row() {
     };
     assert_eq!((row.single_player, row.multiplayer), (set(1.), set(10.)));
     assert_eq!(row.multiplayer_aimed_view, 33.);
+    let accuracy = |first: f32| AccuracyRow {
+        still: first,
+        moving: first + 1.,
+        kick: first + 2.,
+        recovery_seconds: first + 3.,
+        settle_seconds: first + 4.,
+    };
+    assert_eq!(
+        (row.multiplayer_hip, row.multiplayer_aimed),
+        (accuracy(40.), accuracy(45.))
+    );
+    assert_eq!(row.multiplayer_crouched_accuracy, 50.);
     assert_eq!(
         (row.reserve_key, row.magazine_key),
         (0x0200_0aa1, 0x0200_0aa2)

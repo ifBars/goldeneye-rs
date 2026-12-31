@@ -20,6 +20,14 @@ fn centred() -> Option<View> {
     view(Some(AimPoint::Angles([0.; 2])))
 }
 
+fn stance(steady: bool, push: f32) -> Stance {
+    Stance {
+        steady,
+        push,
+        crouched: false,
+    }
+}
+
 fn gun(inventory_key: u32, magazine: u32) -> Gun {
     let id = GunId {
         inventory_key,
@@ -150,17 +158,19 @@ fn every_layout_switches_guns_once_per_press() {
     ] {
         let mut weapon = LiveWeapon::default();
         weapon.equip(Arsenal::new(vec![gun(1, 5), gun(2, 9)]).unwrap());
-        let mut magazine = |buttons| {
-            weapon
-                .step(0, Some((device, buttons)), centred(), DT)
-                .unwrap();
+        let mut magazine_after = |buttons| {
+            for _ in 0..60 {
+                weapon
+                    .step(0, Some((device, buttons)), centred(), DT)
+                    .unwrap();
+            }
             weapon.ammo().unwrap().magazine
         };
-        assert_eq!(magazine(Buttons::NONE), 5);
-        assert_eq!(magazine(button), 9, "{device:?}");
-        assert_eq!(magazine(button), 9, "held");
-        magazine(Buttons::NONE);
-        assert_eq!(magazine(button), 5);
+        assert_eq!(magazine_after(Buttons::NONE), 5);
+        assert_eq!(magazine_after(button), 9, "{device:?}");
+        assert_eq!(magazine_after(button), 9, "held");
+        magazine_after(Buttons::NONE);
+        assert_eq!(magazine_after(button), 5);
     }
 }
 
@@ -176,7 +186,7 @@ fn every_layout_aims_while_the_button_is_held_and_the_gun_is_ready() {
             for _ in 0..count {
                 let held = Some((device, buttons));
                 weapon.step(0, held, centred(), DT).unwrap();
-                weapon.aim(held, steady, 0., DT);
+                weapon.aim(held, stance(steady, 0.), DT);
             }
             weapon.raised()
         };
@@ -200,7 +210,7 @@ fn accuracy_drops_with_a_shot_a_run_or_a_fall() {
         let mut weapon = armed();
         let held = Some((ControlDevice::Remote, buttons));
         weapon.step(0, held, centred(), DT).unwrap();
-        weapon.aim(held, steady, push, DT);
+        weapon.aim(held, stance(steady, push), DT);
         weapon.accuracy().unwrap()
     };
     let rest = after(Buttons::NONE, true, 0.);
@@ -210,4 +220,30 @@ fn accuracy_drops_with_a_shot_a_run_or_a_fall() {
     assert!(after(Buttons::NONE, false, 0.) < rest);
     assert!(after(Buttons::Z, true, 0.) > rest);
     assert_eq!(LiveWeapon::default().accuracy(), None);
+}
+
+#[test]
+fn shots_spread_while_running_and_go_straight_at_rest() {
+    let shoot = |push| {
+        let mut weapon = armed();
+        for _ in 0..60 {
+            weapon.step(0, REST, centred(), DT).unwrap();
+            weapon.aim(REST, stance(true, push), DT);
+        }
+        weapon.step(0, FIRE, centred(), DT).unwrap().unwrap()
+    };
+    let aim = armed().step(0, FIRE, centred(), DT).unwrap().unwrap();
+    assert_eq!(shoot(0.).direction, aim.direction);
+    assert_ne!(shoot(1.).direction, aim.direction);
+}
+
+#[test]
+fn draws_cover_the_range_and_differ_between_players() {
+    let shots = (0..1000).map(|shot| draws(0, shot)).collect::<Vec<_>>();
+    for axis in 0..2 {
+        let mean = shots.iter().map(|draw| draw[axis]).sum::<f32>() / 1000.;
+        assert!((mean - 0.5).abs() < 0.05, "{mean}");
+        assert!(shots.iter().all(|draw| (0. ..1.).contains(&draw[axis])));
+    }
+    assert_ne!(draws(0, 1), draws(1, 1));
 }
