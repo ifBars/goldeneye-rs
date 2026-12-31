@@ -104,7 +104,6 @@ The rest is a stand-in:
 - A player's own arms are fixed to the view, so clips do not shake it, and they
   draw over walls.
 - Lighting is missing: characters show their own vertex colors only.
-- There is no muzzle flash.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second
 player itself needs the disc image to run.

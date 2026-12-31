@@ -118,4 +118,3 @@ once.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
 - Pickups in the world, dropped guns and grenades.
-- Muzzle flash.
