@@ -14,8 +14,8 @@ fn worker_seam_runs_source_order_without_promoting_missing_slots() {
                 ge_core::input::RemoteStatus::from_hold(0, 0, ge_core::input::DeviceType::Nunchuk),
             ),
             movement_probe: None,
-            aim_mode: 0,
             hud_event: None,
+            aim: Default::default(),
         },
     );
     let Iteration::Ran { trace, .. } = receipt.iteration else {

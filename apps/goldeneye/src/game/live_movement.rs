@@ -30,8 +30,19 @@ use ge_core::{
 use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
-use super::live_input::{Actor, LiveInput, dual_analog};
-use crate::{game::player::MovementOwners, gameplay_input::player::PlayerInput};
+use super::{
+    host_aim::{Drive, HostAim},
+    live_input::{Actor, LiveInput, dual_analog},
+    presentation::AimPoint,
+};
+use crate::{
+    game::player::MovementOwners,
+    gameplay_input::{
+        aim::{AimInput, AimStyle},
+        devices::ChannelInput,
+        player::PlayerInput,
+    },
+};
 
 /// `8010c290` speed factors (`806e947c..806e9488`) by crouch and aim.
 pub(in crate::game) const STAND_SPEED: f32 = 4.2;
@@ -73,6 +84,9 @@ pub(crate) struct Evidence {
     pub last_move: [f32; 2],
     pub last_missing_command_fields: Vec<String>,
     pub aim_mode: u8,
+    pub aim_style: AimStyle,
+    /// Aim point relative to the view centre, in radians, x right and y up.
+    pub aim_offset: [f32; 2],
     /// The device class that drove the latest frame.
     pub device: Option<ControlDevice>,
     /// Frames with a valid window pointer.
@@ -232,6 +246,8 @@ struct Look {
 
 pub(super) struct LiveMovement {
     input: LiveInput,
+    host_aim: HostAim,
+    aim_point: Option<AimPoint>,
     locomotion: locomotion::State,
     look: Option<Look>,
     body: Option<PathBody>,
@@ -246,6 +262,8 @@ impl LiveMovement {
         let collision = StaticCollisionWorld::build(context)?;
         Ok(Self {
             input: LiveInput::new(),
+            host_aim: HostAim::default(),
+            aim_point: None,
             // The reset zeroes +0xc74/+0xc78/+0x9a4 and stores 1 at +0xc7c.
             locomotion: locomotion::State {
                 approached_magnitude: 0.,
@@ -282,22 +300,33 @@ impl LiveMovement {
         &self.evidence
     }
 
+    /// Where the player aims in the view this frame commits.
+    pub fn aim_point(&self) -> Option<AimPoint> {
+        self.aim_point
+    }
+
     pub fn step(
         &mut self,
         context: &crate::mission::MissionContext,
         owners: MovementOwners<'_>,
         window_input: PlayerInput,
         authored_probe: Option<[f32; 2]>,
-        aim_mode: u8,
+        aim: AimInput,
         elapsed: Duration,
     ) -> Result<()> {
         self.collision.validate(context)?;
-        ensure!(aim_mode <= 1, "aim option {aim_mode} is not reconstructed");
-        let input = authored_probe.map_or(window_input, |stick| {
+        ensure!(
+            aim.mode <= 1,
+            "aim option {} is not reconstructed",
+            aim.mode
+        );
+        let motion = self.host_aim.take_motion(aim.motion);
+        let mut input = authored_probe.map_or(window_input, |stick| {
             PlayerInput::keyboard_mouse(authored_sample(stick))
         });
         self.evidence.translated_frames += 1;
-        self.evidence.aim_mode = aim_mode;
+        self.evidence.aim_mode = aim.mode;
+        self.evidence.aim_style = aim.style;
         let facts = owners.facts;
         // 80131750 dispatches +0x704 states 2 and 3 to the on-foot update.
         // Aiming needs the aimed turn set and zoom, which are not bound.
@@ -311,7 +340,19 @@ impl LiveMovement {
         let dual = dual_analog(input.device);
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
-        let aim_mode = if dual { 0 } else { aim_mode };
+        let tuning = aim.style.tuning(dual);
+        let aim_mode = if dual || tuning.is_some() {
+            0
+        } else {
+            aim.mode
+        };
+        if tuning.is_some()
+            && let ChannelInput::Remote(remote) = &mut input.sample
+        {
+            // Mouse motion replaces the pointer, which rests at the centre.
+            remote.pointer = [0.; 2];
+            remote.pointer_valid = 1;
+        }
         let settings = player_turn_settings(&facts, aim_mode, dual)?;
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
@@ -373,7 +414,20 @@ impl LiveMovement {
         let velocity = locomotion::velocity(self.locomotion.approached_magnitude, &intake, ctx)?;
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
-        if !facts.turn_blocked {
+        if tuning.is_some() {
+            let drive = if dual {
+                Drive::Stick { look: turn, rates }
+            } else {
+                Drive::Mouse(motion)
+            };
+            if !facts.turn_blocked
+                && !facts.look_lock
+                && let Some((yaw_velocity, next)) = self.host_aim.turn(aim, drive, pitch, dt)
+            {
+                ctx.yaw_velocity = yaw_velocity;
+                pitch = next;
+            }
+        } else if !facts.turn_blocked {
             ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
             if !frame.auto_centred {
                 pitch = step_pitch(PitchStep {
@@ -400,9 +454,35 @@ impl LiveMovement {
                 pitch *= 0.75f64.powf(f64::from(dt) * 10.) as f32;
             }
         }
+        self.aim_point = if tuning.is_some() {
+            Some(AimPoint::Angles(self.host_aim.offset))
+        } else {
+            self.host_aim.offset = [0.; 2];
+            if dual {
+                Some(AimPoint::Angles([0.; 2]))
+            } else {
+                frame
+                    .pointer_valid
+                    .then_some(AimPoint::Screen(frame.cursor))
+            }
+        };
+        self.evidence.aim_offset = self.host_aim.offset;
         if ctx.yaw_velocity != 0. {
             self.evidence.turn_frames += 1;
         }
+
+        // A mouse can turn faster than any original input. The gait and view
+        // bob see at most the original top rate.
+        let yaw_velocity = ctx.yaw_velocity;
+        let gait_yaw = |velocity: f32| {
+            let top = LOOK_GAIN * rates[0];
+            if tuning.is_some() {
+                velocity.clamp(-top, top)
+            } else {
+                velocity
+            }
+        };
+        ctx.yaw_velocity = gait_yaw(yaw_velocity);
 
         // 8010cec0, then the 8010d2a0 mode pick. Its action change is unbound:
         // +0x70c keeps the standing action the constructor selected.
@@ -476,7 +556,7 @@ impl LiveMovement {
         // 8012a1d0 with +0x57c clear.
         self.motion.dt = dt;
         self.motion.local_velocity = velocity.local_velocity;
-        self.motion.angular_velocity = [0., ctx.yaw_velocity, 0., 0.];
+        self.motion.angular_velocity = [0., yaw_velocity, 0., 0.];
         self.motion.mode_hash = facts.primary_mode;
         let item = owners.item;
         let before4 = item.position_bits().map(f32::from_bits);
@@ -591,7 +671,7 @@ impl LiveMovement {
 
         // 801314b0 runs 8010cec0 again on the committed velocities before the
         // pose writes read +0x99c, +0x9a0 and +0x9a4.
-        ctx.yaw_velocity = self.motion.angular_velocity[1];
+        ctx.yaw_velocity = gait_yaw(self.motion.angular_velocity[1]);
         let (state, parameters) =
             locomotion::parameters(self.locomotion, self.motion.local_velocity, ctx)?;
         self.locomotion = state;

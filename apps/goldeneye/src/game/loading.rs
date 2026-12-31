@@ -57,6 +57,13 @@ pub(super) trait Retained {
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
     }
+    fn aim_point(&self) -> Option<presentation::AimPoint> {
+        None
+    }
+    /// The values the gameplay HUD shows. Each stays `None` without a producer.
+    fn player_status(&self) -> Option<super::status::PlayerStatus> {
+        None
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -80,7 +87,7 @@ struct LoadedMission {
     frame_input: Option<(
         crate::gameplay_input::player::PlayerInput,
         Option<[f32; 2]>,
-        u8,
+        crate::gameplay_input::aim::AimInput,
     )>,
     /// `None` when its assets did not load or it failed; the mission goes on.
     hud: Option<LiveHud>,
@@ -148,10 +155,10 @@ impl Retained for LoadedMission {
     fn begin_frame(&mut self, request: frame::Request) {
         // A paced-out request keeps its event for the next frame that runs.
         self.hud_event = request.hud_event.or(self.hud_event.take());
-        self.frame_input = Some((request.input, request.movement_probe, request.aim_mode));
+        self.frame_input = Some((request.input, request.movement_probe, request.aim));
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
-        let (sample, probe, aim_mode) = self
+        let (sample, probe, aim) = self
             .frame_input
             .context("mission frame input was not captured")?;
         // Source order: the component tick (v19c) precedes the commit, then
@@ -162,7 +169,7 @@ impl Retained for LoadedMission {
             &mut self.movement,
             sample,
             probe,
-            aim_mode,
+            aim,
             Duration::from_secs_f32(input.step.seconds_step),
         )?;
         // Movement runs first so the pose and eye read the moved player item.
@@ -175,6 +182,9 @@ impl Retained for LoadedMission {
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
+    }
+    fn aim_point(&self) -> Option<presentation::AimPoint> {
+        self.movement.aim_point()
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.movement.evidence().clone())
@@ -460,6 +470,8 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
         }
     }
     receipt.camera = retained.camera_snapshot();
+    receipt.aim = retained.aim_point();
+    receipt.status = retained.player_status();
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
     receipt.hud = retained.take_hud();
