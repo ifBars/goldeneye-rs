@@ -38,3 +38,48 @@ fn a_view_on_its_own_screen_gets_its_angle_back() {
         assert!((whole_fov(split_fov(degrees)) - degrees).abs() < 1e-3);
     }
 }
+
+/// The mouse player's pointer covers all of their half and none of the other.
+#[test]
+fn a_held_pointer_spans_its_own_half() {
+    use crate::gameplay_input::{
+        aim::AimStyle,
+        bindings::Bindings,
+        devices::{ChannelFrame, ChannelInput},
+        keyboard::{HeldPointer, KeyboardMouse},
+        local_players::LocalPlayers,
+    };
+    let size = [1280, 720];
+    for player in 0..2 {
+        let mut mouse = KeyboardMouse::new(Bindings::default().keyboard);
+        mouse.focus(true);
+        mouse.hold_pointer(Some(HeldPointer {
+            area: views(size, 2)[player],
+            window: size,
+            speed: 1.,
+        }));
+        // Player one owns the keyboard, so its slot stands in for both halves.
+        let mut players = LocalPlayers::new(2, 0, AimStyle::Original, 1.);
+        let mut areas = areas(size, 2);
+        areas.swap(0, player);
+        for (counts, wanted) in [
+            ([0., 0.], [0., 0.]),
+            ([-5000., -5000.], [-1., -1.]),
+            ([9000., 9000.], [1., 1.]),
+        ] {
+            mouse.mouse_moved(counts);
+            let inputs = players.inputs(
+                &ChannelFrame::default(),
+                mouse.sample(),
+                mouse.motion(),
+                areas,
+            );
+            let ChannelInput::Remote(remote) = inputs[0].unwrap().input.sample else {
+                panic!("the keyboard stands in for a Wii Remote");
+            };
+            for (at, wanted) in remote.pointer.iter().zip(wanted) {
+                assert!((at - wanted).abs() < 0.01);
+            }
+        }
+    }
+}

@@ -24,8 +24,9 @@ the reason is printed. See `docs/versus-match.md` for the rules.
 - A phone that has joined takes a player without a press (`docs/phone-controllers.md`).
 - A gamepad that drops out leaves its player standing still until it returns.
 
-Both players start with centred aim, because one mouse cursor cannot point
-inside half of a window. F6 and F7 change player one's and player two's style
+Both players start with the chosen aiming style. The window holds the mouse, and
+the original style's pointer stays inside its player's half. F6 and F7 change
+player one's and player two's style
 (`docs/aiming.md`).
 
 ## Players

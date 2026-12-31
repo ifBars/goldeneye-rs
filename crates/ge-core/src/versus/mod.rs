@@ -125,7 +125,7 @@ pub enum MatchResult {
 }
 
 /// What one player's half of the screen shows about the match.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct VersusStatus {
     pub score: i32,
     /// The best score among the other players.

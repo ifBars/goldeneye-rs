@@ -6,8 +6,8 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
-        StepEvents, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights,
+        Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -161,6 +161,11 @@ impl LiveWeapon {
         }
     }
 
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        self.guns.ready()
+    }
+
     /// How the gun in hand looks this frame.
     pub fn grip(&self) -> Grip {
         Grip {
@@ -177,6 +182,11 @@ impl LiveWeapon {
 
     pub fn ammo(&self) -> Option<Ammo> {
         self.guns.held().map(Gun::ammo)
+    }
+
+    /// The held gun's inventory key; zero for one without a source row.
+    pub fn held_key(&self) -> Option<u32> {
+        Some(self.guns.held()?.id().inventory_key)
     }
 
     /// What the latest step did, for sounds and animation.
@@ -254,9 +264,31 @@ impl LiveWeapon {
         context: &MissionContext,
         shot: &Shot,
         bodies: &[(usize, Body)],
-    ) -> ShotEnd {
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
         let level = level_distance(context, shot.origin, shot.direction, shot.range);
-        self.land(shot, level, bodies)
+        self.land_among(shot, level, bodies, boards)
+    }
+
+    /// Also returns the board the shot ended on, if it met one. A board stops
+    /// a shot as the level does.
+    fn land_among(
+        &mut self,
+        shot: &Shot,
+        level: Result<Option<f32>>,
+        bodies: &[(usize, Body)],
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
+        // Without the level, a board behind a wall must not count.
+        let nearest = match &level {
+            Ok(limit) => nearest_board(shot, *limit, boards.iter().copied()),
+            Err(_) => None,
+        };
+        let Some((board, distance)) = nearest else {
+            return (self.land(shot, level, bodies), None);
+        };
+        let end = self.land(shot, Ok(Some(distance)), bodies);
+        (end, matches!(end, ShotEnd::World { .. }).then_some(board))
     }
 
     fn land(
@@ -347,6 +379,17 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
         reload_pressed: presses.pressed(held, reload)
             && !(matches!(device, ControlDevice::GameCube) && buttons_held.contains(Buttons::ZR)),
     }
+}
+
+/// The level does not block the way between two points.
+pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> Result<bool> {
+    let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
+    let length = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if length <= 0. {
+        return Ok(true);
+    }
+    let direction = delta.map(|v| v / length);
+    Ok(level_distance(context, from, direction, length)?.is_none())
 }
 
 /// Distance to the static level along a unit direction, up to `range`, from the

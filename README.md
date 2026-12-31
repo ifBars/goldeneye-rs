@@ -60,6 +60,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
 | Triggers, objectives and HUD | 🟨 **Partial**: triggers, scripts, objectives and hint text run in the mission, but no objective starts in the real Tutorial yet |
+| In-game sound | 🟨 **Partial**: footsteps, gunfire, hits and [match sounds](docs/in-game-sound.md) play; not yet heard with the real game; no mission music |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |

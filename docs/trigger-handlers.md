@@ -65,7 +65,8 @@ SourceNull rows create no runtime object.
   and it relays messages to links 0–6.
 - Resource08 counts messages: 0x53 decrements, 0x64 resets, anything else
   increments. Reaching numeric0 while idle activates it and sends its message.
-- Common09 forwards numeric0 to its links on message 0x10.
+- Common09 sends numeric0 to link 0, numeric1 to link 1 and so on, on message
+  0x10.
 - AD spawns its actor group once, on message or entry. The spawned and gone
   bits in numeric1 block a second spawn.
 - Actor12 releases its hold on messages 0 or 0x22, issues AI orders on 0x9d
