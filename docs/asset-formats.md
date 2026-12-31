@@ -114,7 +114,7 @@ at +0xa4, position count +0xa8, and the raw index-format/UV-scale word +0xb0.
 Only the observed low-bit format 0x203 is accepted. UVs are signed i16 pairs
 scaled by 2^(16 - ((word >> 28) & 7)). Positions occupy 16 bytes: three floats
 and one preserved packed-normal/unknown word. Normal indices remain preserved;
-normal decoding and material lighting are not implemented.
+normal decoding and dynamic lighting are not implemented.
 
 Each batch has a 32-byte header and a declared stream byte length. The observed
 stream uses 16-bit 0x0098 commands, a corner count, then four u16 indices per
@@ -168,31 +168,98 @@ Raw flags, angles and scale remain available. This path submits 213,085 triangle
 in 1,996 draws from 135,003 unique buffer triangles, 177,811 corners and 91 textures.
 These counts include the static zones and supported placements, not a complete level.
 
-## Skin mesh parts (binding data unresolved)
+## Skinned meshes (observed Wii v263)
 
 Skin body `+0x6c` addresses 0x14-byte part records, counted by the words at
-`+0x68`, `+0x70` and `+0x78`. Each record holds a relative pointer and a count of
-binding pointers, an opaque word, the root entity reference of the part's mesh
-at `+0xc`, and another opaque word. Each binding pointer addresses a count and
-two relative data pointers. The outline matches the
-[Eurochef metadata descriptions](https://github.com/eurotools/eurochef/blob/main/eurochef-edb/src/anim.rs),
-which also leave the two data blocks unnamed.
+`+0x68`, `+0x70` and `+0x78`. Each record holds a relative pointer to and a count
+of binding pointers, an opaque word, the root entity reference of the part's mesh
+at `+0xc`, and another opaque word. There is one binding for each 0x601 mesh under
+that entity, in split order.
 
-How a vertex selects its bones and weights is therefore unknown, and so is the
-space its positions are stored in. First-person arms, the weapon and characters
-cannot be posed without it. `goldeneye skin-parts <disc> <resource> <skin>`
-prints the counts, block spans and byte ranges needed to work it out, without
-exporting the data. The reader has only synthetic tests; it has not run on the
-supported image. `GpuScene::update_vertices` replaces a model's vertices each
-frame and is ready for the posed result, but nothing in the game uses it yet.
+A binding covers the mesh's position pool, not its strip corners:
+
+| Offset | Type | Meaning |
+| --- | --- | --- |
+| 0 | u32 | Byte offset from the binding to its weights |
+| 4 | 6-byte runs | u16 position count, then four u8 bone indices; 0xff is unused |
+| weights | u16 pairs | One pair per position, in run order; 0x2000 is one |
+
+Zero padding aligns the weights to four bytes. Runs apply to consecutive position
+indices, so a corner finds its bones through its own position index. No mesh on
+the image uses the third or fourth bone slot, and the reader rejects them because
+a weight pair could not describe them.
+
+Positions are in the bind pose. Adding the `+0x44` translations from the root down
+to a bone gives that bone's bind joint. A posed position is the weighted sum, over
+its bones, of `bone transform * (position - bind joint)`.
+`Skin::bind_joints` and `Edb::skinned_mesh` supply the inputs, and
+`ge_core::animation::skinning` computes the result for `GpuScene::update_vertices`.
+
+**Checked on the supported image:** `scan-skins` decodes 555 of 556 directory
+skins across 903 resources: 1,155 meshes, 549,451 positions (284,281 of them
+blended) and 1,026,549 corners. In every mesh the run counts add up to exactly the
+mesh's own position count, every bone index is inside the skeleton and every
+weight pair adds up to one, within two of 0x2000. The remaining skin, in
+`as_bx_arc_100.edb`, names an entity in a resource that has none and is reported
+as an error. Positions blended evenly between a bone and its parent lie a median
+0.08 units from the joint they share, against 0.63 from a typical joint. A player
+character and first-person arms posed from their own clips were rendered and
+looked whole, with bent limbs and closed joints. No comparison with the original
+game has been made.
+
+**Inferred:** the hierarchy stores no bind rotation, and identity is the reading
+that puts the joints inside the mesh. The original skinning code was not examined,
+so its arithmetic and precision are not matched. The opaque words are raw: `+8`
+names a bone index in every record of the second group and is -2 in the first,
+and `+0x10` looks like a slot number for interchangeable parts. Which parts
+the game shows together is not decoded, nor is moving the packed normals.
+
+Third-person clips declare auxiliary channels. Their frame payload holds records
+for the bones only, so bone poses decode; the auxiliary data does not.
+
+```powershell
+goldeneye skin-parts <disc> <resource> <skin>
+goldeneye scan-skins <disc>
+goldeneye render-skin <disc> <resource> <output.png> --skin <skin> `
+  --animation-resource <resource> --animation <animation> --frame <n>
+```
+
+The first two print counts only. `render-skin` writes an unlit local PNG.
 
 ## Native inspection rendering
 
 `ge-render` uploads decoded corner attributes, triangle indices and padded TPL
-RGBA images through wgpu. The present WGSL shader samples the texture and
-multiplies by vertex color. It uses a depth buffer, alpha blending/discard and
-disabled culling. Sampler wrap modes are read from TPL, while exact filter/mip,
-GX/TEV, lighting, fog and transparency ordering behavior remain pending.
+RGBA images through wgpu, following the surface draw state below. Sampler wrap
+modes are read from TPL. Exact filters and mips, fog, environment maps, texture
+scrolling and dynamic lights remain pending.
+
+### Surface draw state
+
+Static reading of the mesh submitter (`802a0210`), its batch loop (`8029e0d0`)
+and the texture-stage setup (`802bc900`) establishes these rules:
+
+- Color and alpha are texture times vertex color times two, clamped to one. The
+  doubling flag at `806e9db8` is one in the image, so vertex color 128 is full
+  brightness. Map vertex colors already hold the baked light.
+- Mesh flag 0x400 and batch flag 0x10 mean the surface is never drawn.
+- The high byte of the batch transparency word selects the blend: 0 source
+  alpha, 1 additive with source alpha, 2 subtract, 3 multiply the target by the
+  source. Batches with 3 are light layers over the same corners, so equal depth
+  must pass. The low byte is a fade layer and does not affect a full-alpha view.
+- Alpha must exceed 185 of 255 on ordinary surfaces. It must only exceed 1 with
+  batch flag 0x8, any blend other than 0, or mesh flag 0x40000000.
+- Back faces are culled unless batch flag 0x40 is set. Fronts are clockwise.
+- Mesh flags 0x40000000 and 0x20000000 put a mesh in the list drawn after the
+  opaque one. Only 0x40000000 stops depth writes. Mesh flag 0x800 also stops
+  them, 0x8 forces them and 0x1000 disables the depth test.
+- A nonzero signed halfword at mesh +8 replaces distance in the sort key.
+
+The sort routine itself was not read. Drawing the later list far to near, with
+negative priorities first and positive ones last, is inferred from the key's
+values. Mesh flag 0x2 asks for the level's ambient and three directional lights;
+no mesh of the four multiplayer maps checked or the Tutorial sets it, and it is
+not implemented. Full-screen effects after the world were not examined, so
+overall brightness against the original is unverified.
 
 The local RTX 3060 Ti/Vulkan run confirms texture sampling, depth occlusion,
 alpha discard, shared geometry with distinct instance transforms, and padded
@@ -205,10 +272,9 @@ changes do not recreate model/geometry buffers. Decoded textures always upload a
 RGBA8; BGRA swapchain targets are handled independently, with normalized RGBA
 readback. The synthetic GPU check exercises that channel-order distinction.
 
-The fitted overview includes a large black surface with material 0, batch flags
-0x190 and geometry extending down to y=-224.631. Its original draw/cull treatment
-is unresolved. It is preserved in previews rather than hidden to improve their
-appearance. The documented close camera is an inspection viewpoint, not an
+The Dam's large black surface with material 0, batch flags 0x190 and geometry
+extending down to y=-224.631 carries the hidden batch flag, so previews no longer
+draw it. The documented close camera is an inspection viewpoint, not an
 inferred original spawn/cutscene camera.
 
 ## Format references
