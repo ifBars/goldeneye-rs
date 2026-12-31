@@ -46,8 +46,10 @@ fn the_default_setup_plays_the_default_rules() {
     assert_eq!(setup.rules(), Rules::DEFAULT);
     setup.mode = Mode::YouOnlyLiveTwice;
     setup.time_limit_minutes = None;
+    assert!(setup.adjust(Choice::Radar, false, false));
     let rules = setup.rules();
     assert_eq!((rules.lives, rules.time_limit_seconds), (Some(2), None));
+    assert_eq!(rules.radar, Radar::Off);
 }
 
 #[test]

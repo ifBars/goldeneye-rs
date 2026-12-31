@@ -53,6 +53,7 @@ fn rows_show_the_choices_and_the_mode_swaps_score_for_lives() {
         row("Score Limit", "10"),
         row("Time Limit", "10 minutes"),
         row("Screen Split", "Top / Bottom"),
+        row("Radar", "Always"),
     ];
     assert_eq!(rows(&state), expected);
     assert!(state.select_index(2));

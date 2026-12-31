@@ -23,7 +23,8 @@ const DEATH_HEALTH: f32 = 0.001;
 pub const MAX_PLAYERS: usize = 4;
 
 /// Whom each player's radar shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Radar {
     /// There is no radar.
     Off,

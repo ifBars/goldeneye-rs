@@ -32,6 +32,7 @@ pub(super) fn actions(screen: Screen, mode: Mode) -> &'static [Action] {
                 Action::MatchChoice(Choice::ScoreLimit),
                 Action::MatchChoice(Choice::TimeLimit),
                 Action::MatchChoice(Choice::Split),
+                Action::MatchChoice(Choice::Radar),
             ],
             Mode::YouOnlyLiveTwice => &[
                 Action::StartMatch,
@@ -40,6 +41,7 @@ pub(super) fn actions(screen: Screen, mode: Mode) -> &'static [Action] {
                 Action::MatchChoice(Choice::Lives),
                 Action::MatchChoice(Choice::TimeLimit),
                 Action::MatchChoice(Choice::Split),
+                Action::MatchChoice(Choice::Radar),
             ],
         },
         Screen::Options => &[

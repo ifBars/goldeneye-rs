@@ -17,6 +17,7 @@ the match and returns to this page.
 | Lives (You Only Live Twice) | 1 to 10 | 2 |
 | Time Limit | 5, 10, 15, 20, 25, 30, 45 or 60 minutes, or unlimited | 10 minutes |
 | Screen Split | top and bottom, or left and right | top and bottom |
+| Radar | shows the other player always, only after they fire, or never | always |
 
 Left and right change a row, Enter or a click moves it on, and R restores the
 defaults. The choices and defaults follow the original's menu for two players,

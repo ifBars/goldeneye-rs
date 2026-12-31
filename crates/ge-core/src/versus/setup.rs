@@ -3,7 +3,7 @@
 //! The choices, their order and their defaults follow the original's menu for
 //! two players, from static reading. Starting on Facility is a native choice;
 //! the original's list starts on Archives.
-use super::{Rules, VersusMap};
+use super::{Radar, Rules, VersusMap};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +22,19 @@ impl Mode {
         match self {
             Self::Conflict => "Conflict",
             Self::YouOnlyLiveTwice => "You Only Live Twice",
+        }
+    }
+}
+
+impl Radar {
+    /// One row for the original's two switches, radar and dots always visible.
+    pub const ALL: [Self; 3] = [Self::Always, Self::WhileFiring, Self::Off];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Always => "Always",
+            Self::WhileFiring => "While Firing",
+            Self::Off => "Off",
         }
     }
 }
@@ -56,6 +69,7 @@ pub enum Choice {
     Lives,
     TimeLimit,
     Split,
+    Radar,
 }
 
 const LIVES: std::ops::RangeInclusive<u8> = 1..=10;
@@ -87,6 +101,7 @@ pub struct MatchSetup {
     pub lives: u8,
     pub time_limit_minutes: Option<u8>,
     pub split: SplitLayout,
+    pub radar: Radar,
 }
 
 impl Default for MatchSetup {
@@ -98,6 +113,7 @@ impl Default for MatchSetup {
             lives: 2,
             time_limit_minutes: Some(10),
             split: SplitLayout::TopBottom,
+            radar: Radar::Always,
         }
     }
 }
@@ -125,6 +141,7 @@ impl MatchSetup {
             time_limit_seconds: self
                 .time_limit_minutes
                 .map(|minutes| f32::from(minutes) * 60.),
+            radar: self.radar,
             ..Rules::DEFAULT
         }
     }
@@ -139,6 +156,7 @@ impl MatchSetup {
                 .time_limit_minutes
                 .map_or_else(|| "Unlimited".to_owned(), |n| format!("{n} minutes")),
             Choice::Split => self.split.label().to_owned(),
+            Choice::Radar => self.radar.label().to_owned(),
         }
     }
 
@@ -152,6 +170,7 @@ impl MatchSetup {
             Choice::Lives => step(&LIVES.collect::<Vec<_>>(), &mut self.lives, forward, wrap),
             Choice::TimeLimit => step(&TIME_LIMITS, &mut self.time_limit_minutes, forward, wrap),
             Choice::Split => step(&SplitLayout::ALL, &mut self.split, forward, true),
+            Choice::Radar => step(&Radar::ALL, &mut self.radar, forward, true),
         }
     }
 }
