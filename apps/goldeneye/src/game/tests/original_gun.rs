@@ -112,3 +112,9 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
     };
     assert!(arsenal(missing, find, handling).is_err());
 }
+
+#[test]
+fn only_the_two_armed_loadout_codes_give_a_gun() {
+    let guns = [0x07, 0x14, 0x13, 0x15].map(|code| level_gun(0x4540_0000 | code));
+    assert_eq!(guns, [Some(SILENCED_P99), Some(P99), None, None]);
+}

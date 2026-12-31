@@ -35,7 +35,7 @@ use ge_render::Switches;
 
 use super::{
     live_weapon::LINE_FILTER_SLOT,
-    presentation::{ScenePayload, scene_materials},
+    presentation::{ScenePayload, material, used_bindings},
 };
 use crate::{
     mesh_query::{LivePhysicsContacts, query_physics_contacts},
@@ -199,18 +199,27 @@ impl Objects {
                     }));
             }
             objects.parts.extend(parts);
-            if scene.geometry.batches.is_empty() {
-                continue;
+            let mut materials = BTreeMap::new();
+            for binding in used_bindings(&scene) {
+                match material(edb, &scene, binding) {
+                    Ok(image) => {
+                        materials.insert(binding, image);
+                    }
+                    Err(error) => {
+                        eprintln!("a texture of {token:08x} is unavailable: {error:#}");
+                        *left_out.entry("a texture".to_owned()).or_default() += 1;
+                    }
+                }
             }
-            match scene_materials(edb, &scene) {
-                Ok(materials) => scenes.push(ScenePayload {
+            // Meshes without their texture are not drawn; the rest is.
+            let batches = &mut scene.geometry.batches;
+            batches.retain(|batch| materials.contains_key(&batch.binding_index));
+            if !batches.is_empty() {
+                scenes.push(ScenePayload {
                     scene,
                     materials,
                     switches: None,
-                }),
-                Err(_) => {
-                    *left_out.entry("a file's textures".to_owned()).or_default() += 1;
-                }
+                });
             }
         }
         let switches: Switches = objects

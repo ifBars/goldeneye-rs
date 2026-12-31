@@ -26,7 +26,8 @@ pub enum Loadout {
     DefaultWeapon,
     /// Another 4540xxxx code: the gadget only.
     GadgetOnly,
-    /// Codes 45400007 and 45400014 size their grant from weapon row bytes.
+    /// Codes 45400007 and 45400014: a P99 with spare rounds, then the gadget.
+    /// This inventory holds no such gun; see [`Pending::host_gun`].
     SizedWeapon,
     /// Any other word takes the full loadout (800c02a0).
     Full,
@@ -102,6 +103,7 @@ pub enum Stage {
 pub struct Pending {
     stage: Stage,
     level_code: Option<u32>,
+    host_gun: bool,
     dirty_marks: usize,
     pending: Option<&'static str>,
 }
@@ -129,6 +131,7 @@ impl Pending {
         Self {
             stage: Stage::Multiplayer,
             level_code: None,
+            host_gun: false,
             dirty_marks: 0,
             pending: None,
         }
@@ -138,6 +141,11 @@ impl Pending {
     }
     pub fn level_code(&self) -> Option<u32> {
         self.level_code
+    }
+    /// The level starts the player with a gun, but the default weapon was
+    /// granted in its place. The host has to put the gun in the player's hands.
+    pub fn host_gun(&self) -> bool {
+        self.host_gun
     }
     pub fn pending(&self) -> Option<&'static str> {
         self.pending
@@ -175,8 +183,8 @@ impl Pending {
                         Loadout::DefaultWeapon => Stage::GrantWeapon,
                         Loadout::GadgetOnly => Stage::GrantGadget,
                         Loadout::SizedWeapon => {
-                            self.pending = Some("player_reset_sized_level_loadout");
-                            return Ok(Step::Pending("player_reset_sized_level_loadout"));
+                            self.host_gun = true;
+                            Stage::GrantWeapon
                         }
                         Loadout::Full => {
                             self.pending = Some("player_reset_full_loadout_800c02a0");

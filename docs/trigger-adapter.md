@@ -214,6 +214,11 @@ ceiling when a player stands up, by the line test the level uses, which
 passes a model without a shape for lines. Kind 34 places some too, and is not built. A
 match has none of them.
 
+Most levels, Dam among them, start the player with a silenced P99 and 192 spare
+rounds, as their loadout code says. The live weapon holds it. The reconstructed
+inventory still holds only the unarmed entry, and the first-person scripts chosen at creation are
+those of an unarmed player; `publication_reset.host_gun` in the evidence says so.
+
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
 `unread_sequences` each sequence with its reason, `objective_changes` every

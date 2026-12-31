@@ -723,6 +723,18 @@ pub(super) fn spawn(
         let second = (local.players > 1)
             .then(|| super::second::Second::build(stage))
             .transpose()?;
+        let mut weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS] = Default::default();
+        if versus.is_none() {
+            let level = context.registry().selected_primary();
+            let code = level.map_or(0, |row| row.words_raw()[super::player::LEVEL_LOADOUT_WORD]);
+            let guns = super::original_gun::level_start(&mut assets, code)
+                .inspect_err(|error| eprintln!("the level's gun is unavailable: {error:#}"));
+            if let Ok(Some(guns)) = guns {
+                for weapon in &mut weapons {
+                    weapon.equip(guns.clone());
+                }
+            }
+        }
         let hud = LiveHud::load(&mut assets)
             .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
             .ok();
@@ -736,7 +748,7 @@ pub(super) fn spawn(
             versus,
             frame_input: None,
             visit: None,
-            weapons: Default::default(),
+            weapons,
             pickups: Default::default(),
             duel: Default::default(),
             collect: Default::default(),

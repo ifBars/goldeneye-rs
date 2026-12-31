@@ -130,16 +130,27 @@ fn unreconstructed_branches_stop_before_their_effects() {
     cursor.advance(&mut fake).unwrap();
     assert!(fake.log.is_empty());
     assert_eq!(cursor.stage(), Stage::Multiplayer);
-    for code in [0x4540_0007, 0] {
+    let mut fake = Fake::tutorial();
+    fake.code = 0;
+    let mut cursor = Pending::new();
+    assert!(matches!(
+        cursor.advance(&mut fake).unwrap(),
+        Step::Pending(_)
+    ));
+    assert_eq!(fake.log, ["clear"]);
+    assert_eq!(cursor.level_code(), Some(0));
+}
+
+#[test]
+fn a_level_with_a_gun_leaves_it_to_the_host() {
+    for (code, gun) in [(0x4540_0007, true), (0x4540_0015, false)] {
         let mut fake = Fake::tutorial();
         fake.code = code;
+        fake.action_ready = true;
         let mut cursor = Pending::new();
-        assert!(matches!(
-            cursor.advance(&mut fake).unwrap(),
-            Step::Pending(_)
-        ));
-        assert_eq!(fake.log, ["clear"]);
-        assert_eq!(cursor.level_code(), Some(code));
+        assert_eq!(cursor.advance(&mut fake).unwrap(), Step::Done(()));
+        assert_eq!(fake.log[1], "weapon 02000830");
+        assert_eq!(cursor.host_gun(), gun);
     }
 }
 

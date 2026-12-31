@@ -68,35 +68,41 @@ impl World {
     }
 }
 
-pub(super) fn scene_materials(
+fn scene_materials(
     edb: &ge_assets::edb::Edb,
     scene: &Scene,
 ) -> Result<BTreeMap<usize, MaterialImage>> {
-    let mut materials = BTreeMap::new();
-    let used = scene
+    let used = used_bindings(scene).into_iter();
+    used.map(|binding| Ok((binding, material(edb, scene, binding)?)))
+        .collect()
+}
+
+pub(super) fn used_bindings(scene: &Scene) -> BTreeSet<usize> {
+    scene
         .geometry
         .batches
         .iter()
         .map(|batch| batch.binding_index)
-        .collect::<BTreeSet<_>>();
-    for binding in used {
-        let texture_hash = *scene
-            .geometry
-            .texture_bindings
-            .get(binding)
-            .context("static-world texture binding is absent")?;
-        let tpl = edb.texture_tpl(texture_hash, 0)?;
-        let image = tpl.decode(0, 0)?;
-        materials.insert(
-            binding,
-            MaterialImage {
-                image,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
-    }
-    Ok(materials)
+        .collect()
+}
+
+pub(super) fn material(
+    edb: &ge_assets::edb::Edb,
+    scene: &Scene,
+    binding: usize,
+) -> Result<MaterialImage> {
+    let texture_hash = *scene
+        .geometry
+        .texture_bindings
+        .get(binding)
+        .context("static-world texture binding is absent")?;
+    let tpl = edb.texture_tpl(texture_hash, 0)?;
+    let image = tpl.decode(0, 0)?;
+    Ok(MaterialImage {
+        image,
+        wrap_s: tpl.images[0].wrap_s,
+        wrap_t: tpl.images[0].wrap_t,
+    })
 }
 
 /// Where the player aims, relative to the camera published with it.

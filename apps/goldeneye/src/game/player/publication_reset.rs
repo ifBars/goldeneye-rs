@@ -25,7 +25,7 @@ use ge_core::mission::{
 };
 
 /// Level row word +80, the loadout code 800c0030 switches on.
-const LEVEL_LOADOUT_WORD: usize = 0x80 / 4;
+pub(in crate::game) const LEVEL_LOADOUT_WORD: usize = 0x80 / 4;
 
 /// Cursors retained with the player across loader ticks.
 #[derive(Default)]
