@@ -6,8 +6,8 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
-        StepEvents, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights,
+        Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -17,7 +17,9 @@ use super::{
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
+use crate::{
+    character::Grip, gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot,
+};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -116,7 +118,6 @@ impl LiveWeapon {
     }
 
     /// What the player carries, for pickups and drops.
-    #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
     }
@@ -161,6 +162,16 @@ impl LiveWeapon {
         Raised {
             aiming: self.sights.aiming(),
             zoom: self.sights.zoom(),
+        }
+    }
+
+    /// How the gun in hand looks this frame.
+    pub fn grip(&self) -> Grip {
+        Grip {
+            raised: self.sights.amount(),
+            shots: self.evidence.shots,
+            lowered: self.guns.lowered(),
+            reload: self.guns.reload(),
         }
     }
 
@@ -252,9 +263,31 @@ impl LiveWeapon {
         context: &MissionContext,
         shot: &Shot,
         bodies: &[(usize, Body)],
-    ) -> ShotEnd {
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
         let level = level_distance(context, shot);
-        self.land(shot, level, bodies)
+        self.land_among(shot, level, bodies, boards)
+    }
+
+    /// Also returns the board the shot ended on, if it met one. A board stops
+    /// a shot as the level does.
+    fn land_among(
+        &mut self,
+        shot: &Shot,
+        level: Result<Option<f32>>,
+        bodies: &[(usize, Body)],
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
+        // Without the level, a board behind a wall must not count.
+        let nearest = match &level {
+            Ok(limit) => nearest_board(shot, *limit, boards.iter().copied()),
+            Err(_) => None,
+        };
+        let Some((board, distance)) = nearest else {
+            return (self.land(shot, level, bodies), None);
+        };
+        let end = self.land(shot, Ok(Some(distance)), bodies);
+        (end, matches!(end, ShotEnd::World { .. }).then_some(board))
     }
 
     fn land(
@@ -357,10 +390,6 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
         origin: shot.origin,
         delta: shot.direction.map(|value| value * shot.range),
@@ -372,9 +401,15 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
+    let level = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let prop = context.props().line(context, &line)?;
+    let nearest = [level, prop].into_iter().flatten().reduce(f32::min);
+    Ok(nearest.map(|parameter| parameter * shot.range))
 }
 
 #[cfg(test)]

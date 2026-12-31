@@ -128,19 +128,24 @@ impl OwnedWorld {
     pub fn trigger_pass(
         &mut self,
         step: &StepGlobals,
+        stance: super::live_triggers::Stance,
+        hands: &mut super::live_triggers::Hands<'_>,
     ) -> Result<Vec<super::live_triggers::HudRequest>> {
-        let Some((player, ())) = self.trigger_player(|_| ())? else {
+        let Some((mut player, ())) = self.trigger_player(|_| ())? else {
             return Ok(Vec::new());
         };
         let Ok(triggers) = &mut self.triggers else {
             return Ok(Vec::new());
         };
+        player.byte_c54 = stance.crouched;
+        player.byte_d00 = stance.aiming;
         Ok(triggers.pass(
             &trigger_frame(player, step),
             &mut TriggerResources {
                 states: &mut self._resource_states,
                 hooks: &self._world_hooks,
             },
+            Some(hands),
         ))
     }
 
@@ -148,6 +153,29 @@ impl OwnedWorld {
         self.triggers
             .as_mut()
             .map_or_else(|_| Vec::new(), |triggers| triggers.take_sounds())
+    }
+
+    /// The level's boards that wait for a shot.
+    pub fn boards(
+        &self,
+    ) -> Vec<(
+        ge_core::mission::triggers::TriggerId,
+        ge_core::combat::Board,
+    )> {
+        let triggers = self.triggers.as_ref().ok();
+        triggers.map_or_else(Vec::new, |triggers| triggers.boards())
+    }
+
+    pub fn board_shot(&mut self, trigger: ge_core::mission::triggers::TriggerId) {
+        if let Ok(triggers) = &mut self.triggers {
+            triggers.shot(trigger);
+        }
+    }
+
+    /// Where the level's guns lie now.
+    pub fn placed_guns(&self) -> Vec<[f32; 3]> {
+        let triggers = self.triggers.as_ref().ok();
+        triggers.map_or_else(Vec::new, |triggers| triggers.lying().collect())
     }
 
     pub fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {

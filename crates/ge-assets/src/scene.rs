@@ -253,24 +253,8 @@ fn append_placements(
         }
         match &cache[&p.object_hash] {
             Ok(CachedEntity::Geometry(prototype)) => {
-                ensure!(
-                    scene.geometry.batches.len() + prototype.batches.len() <= 65536,
-                    "scene draw budget exceeded"
-                );
                 let first_batch = scene.geometry.batches.len();
-                for b in &prototype.batches {
-                    let mut draw = b.clone();
-                    draw.model = p.model;
-                    draw.placement_index = Some(index);
-                    scene.geometry.batches.push(draw);
-                }
-                for v in &scene.geometry.vertices[prototype.vertices.clone()] {
-                    let world = transform::point(&p.model, v.position)?;
-                    for (axis, value) in world.into_iter().enumerate() {
-                        scene.geometry.bounds[0][axis] = scene.geometry.bounds[0][axis].min(value);
-                        scene.geometry.bounds[1][axis] = scene.geometry.bounds[1][axis].max(value);
-                    }
-                }
+                place_prototype(&mut scene.geometry, prototype, p.model, Some(index))?;
                 p.status = Some(PlacementState::Loaded {
                     first_batch,
                     batch_count: prototype.batches.len(),
@@ -298,6 +282,63 @@ fn append_placements(
     }
     scene.placements_not_loaded = placements.len() as u32 - scene.placements_loaded as u32;
     scene.placements = placements;
+    Ok(())
+}
+
+/// Entities by address, each at its own transform.
+pub(crate) fn read_objects(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    objects: &[(usize, [f32; 16])],
+) -> Result<Scene> {
+    let materials = read_material_references(Bytes(data), tables, textures)?;
+    let mut scene = Scene {
+        map_hash: 0,
+        zones: vec![],
+        placements_not_loaded: 0,
+        placements_loaded: 0,
+        render_placements: 0,
+        navigation_placements: 0,
+        nav_meshes: vec![],
+        placements: vec![],
+        geometry: Geometry::new(materials, textures),
+    };
+    let mut cache = BTreeMap::new();
+    for &(address, model) in objects {
+        if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(address) {
+            let prototype = read_entity_geometry(data, tables, textures, address)?;
+            slot.insert(append_prototype(&mut scene.geometry, prototype)?);
+        }
+        place_prototype(&mut scene.geometry, &cache[&address], model, None)?;
+    }
+    Ok(scene)
+}
+
+/// Draws one shared prototype at `model`.
+fn place_prototype(
+    geometry: &mut Geometry,
+    prototype: &CachedPrototype,
+    model: [f32; 16],
+    placement_index: Option<usize>,
+) -> Result<()> {
+    ensure!(
+        geometry.batches.len() + prototype.batches.len() <= 65536,
+        "scene draw budget exceeded"
+    );
+    for b in &prototype.batches {
+        let mut draw = b.clone();
+        draw.model = model;
+        draw.placement_index = placement_index;
+        geometry.batches.push(draw);
+    }
+    for v in &geometry.vertices[prototype.vertices.clone()] {
+        let world = transform::point(&model, v.position)?;
+        for (axis, value) in world.into_iter().enumerate() {
+            geometry.bounds[0][axis] = geometry.bounds[0][axis].min(value);
+            geometry.bounds[1][axis] = geometry.bounds[1][axis].max(value);
+        }
+    }
     Ok(())
 }
 
@@ -341,7 +382,7 @@ fn read_placed_entity(
         scene.nav_meshes.push(graph);
         Ok(CachedEntity::Navigation(index))
     } else {
-        let geometry = read_entity_geometry(data, tables, textures, entity.address as usize)?;
+        let geometry = read_entity_meshes(data, tables, textures, entity.address as usize)?;
         Ok(CachedEntity::Geometry(append_prototype(
             &mut scene.geometry,
             geometry,
@@ -436,6 +477,21 @@ pub(crate) fn read_entity_geometry(
     textures: &[Texture],
     address: usize,
 ) -> Result<Geometry> {
+    let geometry = read_entity_meshes(data, tables, textures, address)?;
+    ensure!(
+        !geometry.indices.is_empty(),
+        "placement entity has no supported triangles"
+    );
+    Ok(geometry)
+}
+
+/// Like [`read_entity_geometry`], but an entity of only empty meshes is valid.
+fn read_entity_meshes(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    address: usize,
+) -> Result<Geometry> {
     let b = Bytes(data);
     let mut geometry = Geometry::new(read_material_references(b, tables, textures)?, textures);
     let refs = &tables[1];
@@ -448,10 +504,6 @@ pub(crate) fn read_entity_geometry(
         seen: BTreeSet::new(),
     }
     .visit(address, 0)?;
-    ensure!(
-        !geometry.indices.is_empty(),
-        "placement entity has no supported triangles"
-    );
     Ok(geometry)
 }
 
@@ -615,6 +667,11 @@ impl Reader<'_, '_> {
             format & 0x0fffffff == 0x203,
             "unsupported Wii vertex-index format {format:#x}"
         );
+        // Placed marker meshes can hold no corners and no batches at all.
+        if position_count == 0 && batches == 0 {
+            self.geometry.meshes += 1;
+            return Ok(());
+        }
         ensure!(
             position_count > 0 && position_count <= 65536 && batches <= 65536,
             "invalid mesh counts"

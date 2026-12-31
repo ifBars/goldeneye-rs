@@ -1,5 +1,5 @@
 //! Split-screen layout, a native stand-in: the original's two-player view
-//! rectangles and field of view are not reconstructed.
+//! rectangles are not reconstructed.
 use super::presentation::{AimPoint, CameraSnapshot};
 
 pub(crate) const MAX_PLAYERS: usize = crate::gameplay_input::local_players::MAX_LOCAL_PLAYERS;
@@ -26,9 +26,16 @@ pub(crate) struct PlayerView {
     pub pose: Option<PlayerPose>,
     /// 0 standing, 1 fully crouched.
     pub crouch: f32,
+    /// The player left the ground in a fall.
+    pub falling: bool,
+    pub grip: crate::character::Grip,
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
+    /// Guns on the ground, the same for every player.
+    pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
+    /// Target boards that wait for a shot.
+    pub boards: [Option<ge_core::combat::Board>; ge_render::figure::MAX_BOARDS],
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two
@@ -53,11 +60,15 @@ pub(crate) fn areas(size: [u32; 2], players: usize) -> [[f32; 4]; MAX_PLAYERS] {
     })
 }
 
-/// A half-height view that kept the full vertical angle would be stretched
-/// very wide, and one that kept the horizontal angle would be a slit. This
-/// shares the change between both.
+/// The original magnifies views stacked above each other by this much. The
+/// value is its confirmed two-player view scale; that it applies to the picture
+/// is inferred from static reading.
+const STACKED_SCALE: f32 = 1.5;
+
+/// The vertical field of view of a half: shorter than a full screen's, and
+/// about a third wider.
 pub(crate) fn split_fov(degrees: f32) -> f32 {
-    let half = (degrees.to_radians() * 0.5).tan() * std::f32::consts::FRAC_1_SQRT_2;
+    let half = (degrees.to_radians() * 0.5).tan() / STACKED_SCALE;
     (half.atan() * 2.).to_degrees()
 }
 

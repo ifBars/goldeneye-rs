@@ -33,6 +33,8 @@ pub(super) struct Request {
     pub guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// Developer probe: the first player shoots the second.
     pub duel_probe: bool,
+    /// Developer probe: the duel's first player fetches the dropped guns.
+    pub duel_collect: bool,
     /// A bounded developer probe's HUD event.
     pub hud_event: Option<super::live_hud::probe::Event>,
 }
@@ -51,6 +53,7 @@ pub(super) struct Receipt {
     pub views: [PlayerView; MAX_PLAYERS],
     /// Per player; absent without a second player or a mission.
     pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
+    pub pickups: Option<super::pickups::Evidence>,
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
@@ -129,6 +132,7 @@ impl<C> WorkerLoop<C> {
             second_movement: None,
             versus: None,
             weapons: Default::default(),
+            pickups: None,
             loader: None,
             movement: None,
             sounds: Vec::new(),
@@ -165,6 +169,9 @@ pub struct Evidence {
     pub versus: Option<super::versus::Evidence>,
     /// Each player's shots and ammunition.
     pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
+    /// Guns dropped and picked up in a match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pickups: Option<super::pickups::Evidence>,
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub triggers: Option<super::live_triggers::Evidence>,
@@ -201,6 +208,7 @@ impl Evidence {
         if receipt.versus.is_some() {
             self.versus = receipt.versus.clone();
         }
+        self.pickups = receipt.pickups.or(self.pickups);
         for (slot, weapon) in receipt.weapons.iter().enumerate() {
             self.weapons[slot] = weapon.or(self.weapons[slot]);
         }

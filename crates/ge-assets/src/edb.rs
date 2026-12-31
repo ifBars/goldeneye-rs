@@ -342,8 +342,7 @@ impl Edb {
         );
         crate::skin::textures_read(&self.data, &self.tables, reference, budget)
     }
-    /// Mesh parts of a retained skin and the outline of their binding data.
-    /// No vertex-to-bone binding is decoded.
+    /// Mesh parts of a retained skin with the bones each position follows.
     pub fn skin_parts(
         &self,
         skin: &crate::skin::Skin,
@@ -355,6 +354,13 @@ impl Edb {
             skin,
             budget,
         )
+    }
+    /// A part's corners, in the bind pose, with one influence for each corner.
+    pub fn skinned_mesh(
+        &self,
+        part: &crate::skin::parts::Part,
+    ) -> Result<crate::skin::mesh::SkinnedMesh> {
+        crate::skin::mesh::assemble(self.entity_geometry_at(part.entity_index)?, part)
     }
     pub(crate) fn skin_texture_dependencies_for_skin(
         &self,
@@ -381,6 +387,14 @@ impl Edb {
         maximum_bones: usize,
     ) -> Result<crate::skin::TranslationDefaults> {
         crate::skin::fallback_translations(&self.data, skin, maximum_bones)
+    }
+
+    pub(crate) fn skin_bind_joints(
+        &self,
+        skin: &crate::skin::Skin,
+        maximum_bones: usize,
+    ) -> Result<Vec<[f32; 3]>> {
+        crate::skin::bind_joints(&self.data, skin, maximum_bones)
     }
 
     pub(crate) fn skeletal_animation_root_bias(
@@ -422,6 +436,24 @@ impl Edb {
         budget: crate::mission::startpoints::Budget,
     ) -> Result<Option<Vec<crate::mission::startpoints::StartPoint>>> {
         crate::mission::startpoints::read_type(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
+    /// Objects named by one map's trigger records of one native type.
+    pub fn mission_trigger_objects(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<Vec<crate::mission::common_triggers::TriggerObject>>> {
+        crate::mission::common_triggers::read_objects(
             &self.data,
             self.tables
                 .get(6)
@@ -795,6 +827,17 @@ impl Edb {
             hash,
             policy,
         )
+    }
+    /// Separately placed entities of this file as one scene without a map.
+    pub fn objects_scene(&self, objects: &[(u32, [f32; 16])]) -> Result<crate::scene::Scene> {
+        let mut entities = Vec::with_capacity(objects.len());
+        for &(reference, model) in objects {
+            let entity = self
+                .entity_reference(reference)?
+                .context("scene object is absent")?;
+            entities.push((entity.entity.address as usize, model));
+        }
+        crate::scene::read_objects(&self.data, &self.tables, &self.textures, &entities)
     }
     pub fn map_placements(&self, hash: u32) -> Result<Vec<crate::scene::Placement>> {
         crate::scene::read_placements(&self.data, &self.tables, hash)

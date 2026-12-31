@@ -6,6 +6,7 @@
 //! authored for the native host and are not evidence of parity.
 use crate::{
     frontend::{BLUE, WHITE},
+    game::pickups::Note,
     menu::view::sprite,
 };
 use ge_core::{
@@ -25,6 +26,7 @@ pub struct PlayerStatus {
     pub armor: Option<f32>,
     /// Present in a versus match.
     pub versus: Option<VersusStatus>,
+    pub pickup: Option<Note>,
 }
 
 const SHADOW: [f32; 4] = [0., 0., 0., 0.6];
@@ -81,6 +83,15 @@ pub fn layers(
         reticle(&mut out, units(point));
     }
     readouts(&mut out, status, extent, &text);
+    if let Some(note) = status.pickup {
+        let line = match note {
+            Note::Swap(button) => format!("{button}  Swap weapon"),
+            Note::Ammunition => "Ammo picked up".to_owned(),
+            Note::Swapped => "Weapon swapped".to_owned(),
+        };
+        let position = [extent[0] * 0.5, extent[1] * 0.5 + 50.];
+        shadowed(&mut out, &text, &line, 0.5, position, 20., WHITE);
+    }
     if let Some(versus) = &status.versus {
         match_lines(&mut out, versus, extent, &text);
     }

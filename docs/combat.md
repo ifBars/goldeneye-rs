@@ -42,6 +42,37 @@ the heights that divide the body are authored.
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
 
+## Pickups
+
+`Ground` holds the dropped guns, which every player shares. The rules come from a static reading of the original's pickup
+routines.
+
+- A dropped gun is in reach below 1.5 units of distance and of height; the
+  one dropped last wins. If the player owns that gun, its rounds go to their reserve up to
+  the limit, and it disappears if the attachments match too. Otherwise Use swaps
+  it for the gun in hand, which drops with its exact contents.
+- A gun placed in a level is granted without a button while fewer than three
+  guns are carried. With three, Use swaps. An owned gun gives its rounds once and
+  is used up only if its attachments match.
+- A death drops only the gun in hand; the others are lost. At most 16 dropped
+  guns lie around: another one removes the oldest, and nothing else does.
+- Nothing is picked up during a switch. The original also refuses while a
+  grenade or gadget is in hand; neither exists here yet.
+- `random_fill` gives the ammunition of placed guns that ask for a random fill.
+
+Chosen here, not read: Use needs a fresh press; an owned dropped gun that has
+nothing to give stays; a dropped gun is granted to an unarmed player on Use; a
+placed copy with other attachments is granted whole while there is room;
+and launcher rounds do not exist yet.
+
+In a split-screen match `game/pickups.rs` runs them for both players after the
+frame's deaths and spawns. A killed player's gun falls at their feet, drawn as a
+small box in both views, and stays until it is taken or the match ends. The
+prompt, the notes and the box are authored. Use is E, a pad's bottom face button
+or the GameCube's A. Both players spawn with the same two guns, so a
+swap is offered only to a player who has already swapped one away. In the Tutorial the
+same code offers the guns that `Range27` triggers hold to the first player.
+
 ## In the mission
 
 `apps/goldeneye/src/game/live_weapon.rs` keeps one `LiveWeapon` per player and
@@ -88,4 +119,4 @@ once.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
 - Pickups in the world, dropped guns and grenades.
-- A weapon model and muzzle flash.
+- A model for each gun (every gun looks like the [pistol](split-screen.md#characters)) and muzzle flash.
