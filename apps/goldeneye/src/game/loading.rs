@@ -115,6 +115,7 @@ struct LoadedMission {
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
     pickups: super::pickups::Pickups,
     duel: super::duel::Duel,
+    collect: super::duel_collect::Collect,
     hud: Stage,
 }
 
@@ -278,13 +279,21 @@ impl LoadedMission {
                 MatchEvent::Spawned { slot, pose } => {
                     self.place_player(slot, pose.position, pose.yaw)?;
                     if let Some(guns) = &request.guns {
-                        self.weapons[slot].equip(guns.as_ref().clone());
+                        let guns = if request.duel_collect {
+                            self.collect.guns(slot, guns)
+                        } else {
+                            guns.as_ref().clone()
+                        };
+                        self.weapons[slot].equip(guns);
                     }
                     spawned = true;
                 }
                 MatchEvent::Died { slot, .. } => {
                     let fell = [first, second][slot].position;
                     self.pickups.died(slot, &mut self.weapons[slot], fell);
+                    if slot == 1 {
+                        self.collect.dropped(fell, first.position);
+                    }
                 }
                 MatchEvent::Ended { .. } => self.pickups.clear(),
             }
@@ -299,22 +308,26 @@ impl LoadedMission {
                 .is_some_and(|versus| versus.can_act(slot));
             self.set_player_frozen(slot, frozen);
         }
-        self.pickup_pass(seconds);
+        self.pickup_pass(request, seconds);
         Ok(())
     }
 
     /// Both players at the dropped guns, after deaths and spawns.
-    fn pickup_pass(&mut self, seconds: f32) {
+    fn pickup_pass(&mut self, request: &frame::Request, seconds: f32) {
         for slot in 0..MAX_PLAYERS {
             let acts = self.versus.as_ref().is_some_and(|v| v.can_act(slot));
             let pose = self.player_pose(slot).filter(|_| acts);
             let held = match (slot, &self.second) {
+                (0, _) if request.duel_collect => self.collect.held(),
                 (0, _) => self.movement.held(),
                 (_, Some(second)) => second.movement.held(),
                 _ => None,
             };
             let weapon = &mut self.weapons[slot];
-            self.pickups.step(slot, weapon, pose, held, seconds);
+            let taken = self.pickups.step(slot, weapon, pose, held, seconds);
+            if slot == 0 {
+                self.collect.reached(taken);
+            }
         }
     }
 }
@@ -430,6 +443,9 @@ impl Retained for LoadedMission {
         if request.duel_probe {
             let poses = std::array::from_fn(|slot| self.player_pose(slot));
             probes = super::duel::Duel::sticks(poses).map(Some);
+            if request.duel_collect {
+                probes[0] = Some(self.collect.stick(poses[0]));
+            }
         }
         let mut players = request.players;
         for (player, weapon) in players.iter_mut().zip(&self.weapons) {
@@ -608,6 +624,7 @@ pub(super) fn spawn(
             weapons: Default::default(),
             pickups: Default::default(),
             duel: Default::default(),
+            collect: Default::default(),
             hud: Stage::new(hud),
         })
     })

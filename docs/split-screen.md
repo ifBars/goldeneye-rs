@@ -55,7 +55,10 @@ button. `docs/combat.md` says which weapon numbers are original.
 `--dev-versus-duel` (with `--hidden --mute --frames`) makes a match play itself:
 the second player is put where the first one stands, walks ahead of it and is
 shot, again after every spawn. The report's `versus` and `weapons` sections then
-count hits, deaths, spawns and scores.
+count hits, deaths, spawns and scores. With `--dev-duel-collect` as well, the
+first player walks to each gun the second one drops, takes it and walks back.
+Each player then carries one gun and the second one's changes every spawn, so
+`pickups.ammunition` and `pickups.swaps` both grow for the first player.
 
 ## Views
 

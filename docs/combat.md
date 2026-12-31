@@ -69,8 +69,8 @@ In a split-screen match `game/pickups.rs` runs them for both players after the
 frame's deaths and spawns. A killed player's gun falls at their feet, drawn as a
 small box in both views, and stays until it is taken or the match ends. The
 prompt, the notes and the box are authored. Use is E, a pad's bottom face button
-or the GameCube's A. Until spawns hand out different guns, a dropped gun only
-gives ammunition, so no swap is offered. Guns placed in levels are not connected.
+or the GameCube's A. Both players spawn with the same two guns, so a
+swap is offered only to a player who has already swapped one away. Guns placed in levels are not connected.
 
 ## In the mission
 
