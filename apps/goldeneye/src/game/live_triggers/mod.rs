@@ -22,7 +22,7 @@ use ge_core::{
         trigger_handlers::LevelChange,
         trigger_scripts::{Program, Vm},
         triggers::{
-            TriggerId,
+            TriggerId, TriggerKind,
             runtime::{Graph, HaltPolicy, Kinds, Message, PassReport, Runtime},
         },
     },
@@ -208,7 +208,9 @@ impl LiveTriggers {
         for index in 0..self.state.playing.len() {
             let owner = self.state.playing[index].owner;
             // The sequence is looked up again each time: a delivery can delete it.
-            self.state.playing[index].advance(seconds);
+            self.state.playing[index].advance(seconds, |resource| {
+                resources.read(resource).is_some_and(|value| value > 0)
+            });
             while let Some(due) = self.state.playing[index].next_due() {
                 self.drive(frame, resources, |runtime, host| {
                     vec![runtime.sequence_message(
@@ -222,9 +224,14 @@ impl LiveTriggers {
             if self.state.playing[index].ended() {
                 let item = self.state.playing[index].item;
                 self.drive(frame, resources, |runtime, host| {
-                    let report = runtime.sequence_finished(host, owner);
+                    // The done word is Radius03's; a Generic keeps other data there.
+                    let radius03 = runtime
+                        .graph()
+                        .get(owner)
+                        .is_some_and(|node| node.kind() == TriggerKind::Radius03);
+                    let report = radius03.then(|| runtime.sequence_finished(host, owner));
                     runtime.item_gone(owner, item);
-                    vec![report]
+                    report.into_iter().collect()
                 });
             }
         }

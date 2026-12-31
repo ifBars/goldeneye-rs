@@ -86,8 +86,12 @@ pub(in crate::game) fn build(
             TriggerKind::StartPoint => {
                 level.start_points.insert(seed.id, seed.numeric[0]);
             }
-            TriggerKind::Radius03 => {
-                match sequence(context, map.source, seed.word74, seed.word78) {
+            // A Generic's file word counts only with its mask bit.
+            TriggerKind::Radius03 | TriggerKind::Generic => {
+                let file = seed.kind == TriggerKind::Radius03
+                    || seed.property_mask & property::WORD74 != 0;
+                let token = if file { seed.word74 } else { 0 };
+                match sequence(context, map.source, token, seed.word78) {
                     Ok(Some(sequence)) => {
                         level.sequences.insert(seed.id, sequence);
                     }
@@ -105,7 +109,7 @@ pub(in crate::game) fn build(
         }
     }
     for unread in &level.unread_sequences {
-        // Its trigger stalls when it reaches the spawn.
+        // A Radius03 stalls at its spawn; a Generic goes on without it.
         eprintln!(
             "the sequence of trigger {} could not be read: {}",
             unread.ordinal, unread.reason
@@ -167,7 +171,7 @@ fn sequence(
         .ok_or("its file has no such script")?;
     Sequence::new(script)
         .map(Some)
-        .ok_or("a trigger message in its script has unknown operands")
+        .ok_or("a message or hold in its script has unknown operands")
 }
 
 /// The native objective load, run once per level start.
