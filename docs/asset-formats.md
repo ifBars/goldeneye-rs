@@ -186,12 +186,43 @@ exporting the data. The reader has only synthetic tests; it has not run on the
 supported image. `GpuScene::update_vertices` replaces a model's vertices each
 frame and is ready for the posed result, but nothing in the game uses it yet.
 
+## Zone records, fog and map skies
+
+Each map zone's word +4 is a relative pointer to a common record:
+
+- +0x00 fog start, +0x04 fog end, +0x10 fog switch, +0x2c fog color (RGB).
+- +0x20 flags. Bit 0 makes the zone's sky follow the camera's X and Z, at the
+  height in +0x3c.
+- +0x38 signed index into the map's sky list. A negative index means no sky.
+
+The zone setup (`803165d0`) and fog call (`802bfeb0`) use a GX exponential curve
+with the end distance doubled: the fog amount is `1 - 2^(-8 d)`, where `d` is
+`(depth - start) / (2 end - start)` held between 0 and 1. A display byte selects
+a linear curve instead when it is one; its constructor clears it and no other
+writer was found. Additive and subtractive surfaces and meshes with flag 0x10
+get no fog. Multiplied layers fade to white, which leaves the target unchanged.
+Of the ten split-screen maps and the Tutorial, only Railyard switches fog on.
+
+Map words +0x40/+0x44 hold a count and a relative pointer to sky references. A
+reference is a root entity (0x82...) or an animation script (0x84...) whose
+entity commands place the parts. The original shows the skies of zones in view
+(`8032d820`). The reader adds every selected sky at its first-frame pose. No
+checked sky has more than one key on a track. Industrial, Outpost, Jungle and
+the Tutorial use this list; Railyard, Statue Park and Docks place theirs as
+ordinary objects.
+
+## Moving textures
+
+A texture body's scroll pair is signed. The update (`802ab340`) adds
+`scroll / 30000` of the texture's size every sixtieth of a second and wraps at
+one. Bodies with several images show them in order at the stored rate per second.
+
 ## Native inspection rendering
 
 `ge-render` uploads decoded corner attributes, triangle indices and padded TPL
 RGBA images through wgpu, following the surface draw state below. Sampler wrap
-modes are read from TPL. Exact filters and mips, fog, environment maps, texture
-scrolling and dynamic lights remain pending.
+modes are read from TPL. Exact filters and mips, environment maps and dynamic
+lights remain pending.
 
 ### Surface draw state
 

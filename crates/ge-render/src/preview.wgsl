@@ -11,6 +11,8 @@ override FOG_BLUE:f32 = 0.0;
 @group(0) @binding(0) var<uniform> camera:Camera;
 @group(1) @binding(0) var image:texture_2d<f32>;
 @group(1) @binding(1) var image_sampler:sampler;
+/// Texture scroll so far, in the first two lanes.
+@group(1) @binding(2) var<uniform> scroll:vec4<f32>;
 @group(2) @binding(0) var<uniform> model:Model;
 struct VertexOutput {
     @builtin(position) @invariant position:vec4<f32>,
@@ -21,7 +23,7 @@ struct VertexOutput {
 @vertex fn vs_main(@location(0) position:vec3<f32>,@location(1) uv:vec2<f32>,@location(2) color:vec4<f32>)->VertexOutput {
     var result:VertexOutput;
     result.position=camera.view_projection*model.matrix*vec4<f32>(position,1.0);
-    result.uv=uv;
+    result.uv=uv+scroll.xy;
     result.color=color;
     result.distance=result.position.w;
     return result;

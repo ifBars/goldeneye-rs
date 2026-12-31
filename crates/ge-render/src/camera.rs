@@ -1,5 +1,8 @@
 use anyhow::{Result, ensure};
 
+/// The gameplay camera's far distance.
+const GAME_FAR: f32 = 13_000.;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Camera {
     pub eye: [f32; 3],
@@ -29,7 +32,8 @@ impl Camera {
             target,
             vertical_fov_degrees: 55.0,
             near: (radius / 10000.0).max(0.01),
-            far: radius * 8.0,
+            // Skies reach far past the map, so see as far as the game does.
+            far: (radius * 8.0).max(GAME_FAR),
         })
     }
 

@@ -18,6 +18,7 @@ fn fixture() -> (Scene, BTreeMap<usize, MaterialImage>, Camera) {
     let batches = (0..2)
         .map(|i| Batch {
             model: ge_assets::transform::IDENTITY,
+            follows_camera: false,
             placement_index: None,
             entity_address: 0,
             entity_flags: 0,
@@ -41,6 +42,7 @@ fn fixture() -> (Scene, BTreeMap<usize, MaterialImage>, Camera) {
         placements_loaded: 0,
         render_placements: 0,
         navigation_placements: 0,
+        sky_instances: 0,
         nav_meshes: vec![],
         placements: vec![],
         geometry: Geometry {
@@ -69,6 +71,7 @@ fn fixture() -> (Scene, BTreeMap<usize, MaterialImage>, Camera) {
                     },
                     wrap_s: 0,
                     wrap_t: 0,
+                    motion: Motion::default(),
                 },
             )
         })
@@ -100,6 +103,15 @@ fn invalid_geometry_and_images_fail_before_gpu_use() {
     materials.get_mut(&0).unwrap().image.pixels.pop();
     assert!(validate(&scene, &materials, 65, 65).is_err());
     assert!(wrap(3).is_err());
+}
+
+#[test]
+fn textures_scroll_and_flip_through_their_frames() {
+    assert_eq!(scrolled([-0.5, 0.25], 1.), [0.5, 0.25]);
+    assert_eq!(scrolled([-0.5, 0.25], 4.), [0., 0.]);
+    let shown = [0., 0.04, 0.07, 0.11].map(|seconds| shown_frame(30., 3, seconds));
+    assert_eq!(shown, [0, 1, 2, 0]);
+    assert_eq!(shown_frame(0., 1, 9.), 0);
 }
 
 #[test]

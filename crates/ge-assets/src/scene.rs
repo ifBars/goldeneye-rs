@@ -8,6 +8,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+mod sky;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Vertex {
@@ -35,6 +36,8 @@ pub struct MaterialReference {
 #[derive(Debug, Clone, Serialize)]
 pub struct Batch {
     pub model: [f32; 16],
+    /// The model's X and Z are relative to the viewer, as for some skies.
+    pub follows_camera: bool,
     pub placement_index: Option<usize>,
     pub entity_address: usize,
     pub entity_flags: u32,
@@ -78,6 +81,8 @@ pub struct Scene {
     pub placements_loaded: usize,
     pub render_placements: usize,
     pub navigation_placements: usize,
+    /// Entities shown by the skies this map's zones select.
+    pub sky_instances: usize,
     /// Shared navmesh assets; placement status/model records locate instances.
     /// Use entity-graph for detailed JSON; scene summaries omit these arrays.
     #[serde(skip)]
@@ -314,6 +319,7 @@ fn append_placements(
     }
     scene.placements_not_loaded = placements.len() as u32 - scene.placements_loaded as u32;
     scene.placements = placements;
+    scene.sky_instances = sky::append(data, tables, textures, hash, &mut scene.geometry)?;
     Ok(())
 }
 
@@ -534,6 +540,7 @@ fn read_allow_empty(
         placements_loaded: 0,
         render_placements: 0,
         navigation_placements: 0,
+        sky_instances: 0,
         nav_meshes: vec![],
         placements: vec![],
         geometry: Geometry::new(materials, textures),
@@ -769,6 +776,7 @@ impl Reader<'_, '_> {
             );
             self.geometry.batches.push(Batch {
                 model: transform::IDENTITY,
+                follows_camera: false,
                 placement_index: None,
                 entity_address: address,
                 entity_flags: flags,
