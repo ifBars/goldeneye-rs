@@ -709,15 +709,16 @@ impl App<'_> {
         let wanted = (style == AimStyle::Centred || players > 1)
             && !self.mouse_hold_failed
             && self.active
-            && !self.options.hidden
-            && self.options.frames.is_none()
             && self.game.camera_snapshot().is_some();
+        // A probe's authored mouse still moves a held pointer.
+        let probe = self.options.hidden || self.options.frames.is_some();
+        let grab = wanted && !probe;
         let Some(state) = self.native.as_ref() else {
             return;
         };
         let window = &state.window;
-        if wanted != self.mouse_captured {
-            if wanted {
+        if grab != self.mouse_captured {
+            if grab {
                 let grabbed = window
                     .set_cursor_grab(CursorGrabMode::Locked)
                     .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
@@ -733,8 +734,8 @@ impl App<'_> {
             } else if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
                 eprintln!("cannot release the mouse cursor: {error}");
             }
-            window.set_cursor_visible(!wanted);
-            self.mouse_captured = wanted;
+            window.set_cursor_visible(!grab);
+            self.mouse_captured = grab;
         }
         // The original style needs a pointer. In a split view the held mouse
         // moves one that cannot leave its player's part of the window.

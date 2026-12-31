@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, ShotEnd};
+use ge_core::combat::{Body, ShotEnd, assist_target};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -21,12 +21,15 @@ use ge_core::mission::session::{
 };
 use ge_core::versus::Damage;
 
+use super::duel::DuelProbe;
+use super::live_input::dual_analog;
 use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
     FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, live_hud::LiveHud,
     player::update::Progress, presentation, profile::FreshCampaignProfile, world::OwnedWorld,
     world_hooks::loader::LateStatus,
 };
+use crate::gameplay_input::local_players::LocalInput;
 use crate::mission::MissionContext;
 
 #[derive(Debug, Clone)]
@@ -153,6 +156,47 @@ impl LoadedMission {
         }
     }
 
+    /// The enemy each player's aim assist reacts to, from the views the last
+    /// frame committed.
+    fn mark_enemies(&self, players: &mut [Option<LocalInput>; MAX_PLAYERS]) -> Result<()> {
+        if self.second.is_none() {
+            return Ok(());
+        }
+        let views = self.views();
+        let context = stage(&self.context, self.versus.as_ref());
+        for (slot, player) in players.iter_mut().enumerate() {
+            let Some(LocalInput { input, aim }) = player else {
+                continue;
+            };
+            aim.enemy = None;
+            let acts = self
+                .versus
+                .as_ref()
+                .is_none_or(|versus| versus.can_act(slot));
+            let assisted = dual_analog(input.device) && aim.stick.assist;
+            let view = views[slot];
+            if let (true, Some(camera), Some(point)) = (
+                assisted && acts && self.weapons[slot].ready(),
+                view.camera,
+                view.aim,
+            ) {
+                let enemies = views
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != slot)
+                    .filter_map(|(_, view)| Some(Body::player(view.pose?.position, view.crouch)));
+                let eye = camera.view.eye;
+                aim.enemy = assist_target(
+                    eye,
+                    point.direction(&camera, aim.aspect)?,
+                    enemies,
+                    |point| super::live_weapon::clear_line(context, eye, point),
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Both players' shots leave from the cameras this frame committed. Every
     /// shot meets the same two bodies, so two players can hit each other in
     /// one frame.
@@ -163,7 +207,9 @@ impl LoadedMission {
                 .as_ref()
                 .is_none_or(|versus| versus.can_act(slot))
         };
-        let duel = request.duel_probe.then(|| self.duel.trigger());
+        // The gamepad duel holds its buttons on the pad itself.
+        let duel =
+            matches!(request.duel_probe, Some(DuelProbe::Pointer)).then(|| self.duel.trigger());
         let mut shots = Vec::new();
         let mut bodies = Vec::new();
         for (slot, weapon) in self.weapons.iter_mut().enumerate() {
@@ -282,7 +328,9 @@ impl LoadedMission {
                 spawned = true;
             }
         }
-        if let (true, true, Some(pose)) = (spawned, request.duel_probe, self.player_pose(0)) {
+        if let (true, true, Some(pose)) =
+            (spawned, request.duel_probe.is_some(), self.player_pose(0))
+        {
             self.place_player(1, pose.position, pose.yaw)?;
         }
         for slot in 0..MAX_PLAYERS {
@@ -375,16 +423,21 @@ impl Retained for LoadedMission {
             return self.world.item_handler_passes();
         }
         let mut probes = [request.movement_probe; MAX_PLAYERS];
-        if request.duel_probe {
-            let poses = std::array::from_fn(|slot| self.player_pose(slot));
-            probes = super::duel::Duel::sticks(poses).map(Some);
-        }
         let mut players = request.players;
+        if let Some(probe) = request.duel_probe {
+            let poses = std::array::from_fn(|slot| self.player_pose(slot));
+            probes = super::duel::Duel::sticks(probe, poses).map(Some);
+            if let DuelProbe::Pad { assist } = probe {
+                players[0] = Some(self.duel.pad(assist));
+                probes[0] = None;
+            }
+        }
         for (player, weapon) in players.iter_mut().zip(&self.weapons) {
             if let Some(player) = player {
                 player.aim.sights = weapon.raised();
             }
         }
+        self.mark_enemies(&mut players)?;
         let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world

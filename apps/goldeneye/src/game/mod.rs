@@ -2,7 +2,7 @@
 //! All non-Send source ownership remains in its worker; only typed state/counts
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
-mod duel;
+pub(crate) mod duel;
 mod evidence;
 mod frame;
 mod host_aim;
@@ -20,6 +20,7 @@ mod resource_states;
 mod second;
 pub(crate) mod split;
 pub(crate) mod status;
+mod stick_aim;
 pub(crate) mod versus;
 pub mod view;
 mod world;
@@ -71,7 +72,7 @@ pub struct Controller {
     guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// The guns split-screen players carry when no others are chosen.
     versus_guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
-    duel_probe: bool,
+    duel_probe: Option<duel::DuelProbe>,
     /// The command line chose the level, so the menu does not.
     versus_level_fixed: bool,
     frame: frame::Evidence,
@@ -101,7 +102,7 @@ impl Controller {
             hud_probe: Default::default(),
             guns: None,
             versus_guns: None,
-            duel_probe: false,
+            duel_probe: None,
             versus_level: ge_core::versus::VersusMap::Facility.level(),
             versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
@@ -462,8 +463,8 @@ impl Controller {
     }
 
     /// Lets split-screen matches play themselves for a hidden check.
-    pub fn set_duel_probe(&mut self, enabled: bool) {
-        self.duel_probe = enabled;
+    pub fn set_duel_probe(&mut self, probe: Option<duel::DuelProbe>) {
+        self.duel_probe = probe;
     }
 
     /// The gun split-screen players carry.

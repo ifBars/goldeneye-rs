@@ -14,7 +14,7 @@ fn worker_seam_runs_source_order_without_promoting_missing_slots() {
             movement_probe: None,
             hud_event: None,
             guns: None,
-            duel_probe: false,
+            duel_probe: None,
         },
     );
     let Iteration::Ran { trace, .. } = receipt.iteration else {

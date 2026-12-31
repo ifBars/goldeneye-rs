@@ -11,6 +11,7 @@ const DT: f32 = 1. / 60.;
 const ACTOR: Actor = Actor {
     aiming: false,
     look_lock: false,
+    invert_y: false,
     turn_ramp: TurnRamp {
         remaining: 4.,
         duration: 4.,

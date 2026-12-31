@@ -68,7 +68,8 @@ pub struct PlayOptions {
     pub dev_movement_stick: Vec<f32>,
     /// Developer-only authored keyboard and mouse events for the ordinary
     /// input path, counted from the first gameplay view:
-    /// FRAME:down:KEY, FRAME:up:KEY or FRAME:cursor:X,Y (window fractions).
+    /// FRAME:down:KEY, FRAME:up:KEY, FRAME:cursor:X,Y (window fractions) or
+    /// FRAME:mouse:X,Y (raw counts, y down, as from a held mouse).
     #[arg(
         long,
         value_name = "EVENT",
@@ -79,6 +80,10 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Makes the first player of `--dev-versus-duel` a gamepad that aims down
+    /// the sights and sidesteps, with aim assist `on` or `off`.
+    #[arg(long, value_name = "ASSIST", requires = "dev_versus_duel", value_parser = ["on", "off"])]
+    pub dev_duel_pad: Option<String>,
     /// Developer-only HUD events, counted in completed mission frames:
     /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
     /// token). They bypass the mission's own triggers.
@@ -446,7 +451,16 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_guns);
-    game.set_duel_probe(options.dev_versus_duel);
+    game.set_duel_probe(
+        options
+            .dev_versus_duel
+            .then_some(match options.dev_duel_pad.as_deref() {
+                Some(assist) => crate::game::duel::DuelProbe::Pad {
+                    assist: assist == "on",
+                },
+                None => crate::game::duel::DuelProbe::Pointer,
+            }),
+    );
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
     }

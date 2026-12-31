@@ -9,9 +9,18 @@ fn pose(z: f32) -> Option<PlayerPose> {
 
 #[test]
 fn the_target_walks_ahead_and_stops() {
-    assert_eq!(Duel::sticks([pose(0.), pose(0.)]), [[0., 0.], [0., 1.]]);
-    assert_eq!(Duel::sticks([pose(0.), pose(3.)]), [[0.; 2]; 2]);
-    assert_eq!(Duel::sticks([pose(0.), None]), [[0.; 2]; 2]);
+    assert_eq!(
+        Duel::sticks(DuelProbe::Pointer, [pose(0.), pose(0.)]),
+        [[0., 0.], [0., 1.]]
+    );
+    assert_eq!(
+        Duel::sticks(DuelProbe::Pointer, [pose(0.), pose(3.)]),
+        [[0.; 2]; 2]
+    );
+    assert_eq!(
+        Duel::sticks(DuelProbe::Pointer, [pose(0.), None]),
+        [[0.; 2]; 2]
+    );
 }
 
 #[test]
@@ -27,4 +36,30 @@ fn only_the_first_player_pulls_the_trigger_and_lets_go_between_pulls() {
         before = pulled;
     }
     assert!((3..=4).contains(&pulls));
+}
+
+#[test]
+fn the_gamepad_duel_keeps_its_target_in_aim_assist_range() {
+    let walks = |z| Duel::sticks(DuelProbe::Pad { assist: true }, [pose(0.), pose(z)])[1][1];
+    assert_eq!([walks(5.), walks(8.5)], [1., 0.]);
+}
+
+#[test]
+fn the_gamepad_aims_sidesteps_and_never_looks() {
+    let mut duel = Duel::default();
+    let mut sides = [false; 2];
+    for _ in 0..2 * SIDESTEP_PERIOD {
+        let local = duel.pad(false);
+        assert!(!local.aim.stick.assist);
+        let ChannelInput::Remote(sample) = local.input.sample else {
+            panic!("a Classic record");
+        };
+        let RemoteExtension::Classic(classic) = sample.extension else {
+            panic!("a Classic record");
+        };
+        assert_eq!(classic.right_stick, [0.; 2]);
+        assert_ne!(classic.hold & ClassicButton::Zl.kpad_bit(), 0);
+        sides[usize::from(classic.left_stick[0] > 0.)] = true;
+    }
+    assert_eq!(sides, [true; 2]);
 }

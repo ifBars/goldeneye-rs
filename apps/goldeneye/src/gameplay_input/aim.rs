@@ -49,6 +49,34 @@ pub struct AimInput {
     pub aspect: f32,
     /// How the mission has the player's gun raised. The window leaves it alone.
     pub sights: Raised,
+    /// The enemy a dual-analog player's aim assist reacts to. Set by the
+    /// mission, like `sights`.
+    pub enemy: Option<[f32; 3]>,
+    pub stick: StickSettings,
+}
+
+/// A player's right-stick settings. Pairs are sideways, then up and down, in
+/// the original menu's units: 0.1 to 2 in steps of 0.025.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StickSettings {
+    pub hip: [f32; 2],
+    /// While aiming down the sights.
+    pub aimed: [f32; 2],
+    /// Pushing up looks down.
+    pub invert: bool,
+    pub assist: bool,
+}
+
+impl Default for StickSettings {
+    /// The original's new-profile values.
+    fn default() -> Self {
+        Self {
+            hip: [0.75, 0.3],
+            aimed: [0.525, 0.2],
+            invert: false,
+            assist: true,
+        }
+    }
 }
 
 /// A player aiming down the sights.
@@ -78,6 +106,8 @@ impl Default for AimInput {
             motion: [0.; 2],
             aspect: 4. / 3.,
             sights: Raised::default(),
+            enemy: None,
+            stick: StickSettings::default(),
         }
     }
 }

@@ -32,7 +32,7 @@ pub(super) struct Request {
     /// The guns each player gets when they start or respawn.
     pub guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// Developer probe: the first player shoots the second.
-    pub duel_probe: bool,
+    pub duel_probe: Option<super::duel::DuelProbe>,
     /// A bounded developer probe's HUD event.
     pub hud_event: Option<super::live_hud::probe::Event>,
 }

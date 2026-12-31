@@ -25,6 +25,8 @@ pub(super) struct Actor {
     pub aiming: bool,
     /// Byte +0xf58.
     pub look_lock: bool,
+    /// Pushing the look stick up looks down.
+    pub invert_y: bool,
     /// The ramp the reset stored; used by the first pointer frame.
     pub turn_ramp: TurnRamp,
 }
@@ -146,7 +148,7 @@ impl LiveInput {
                 restricted: false,
                 aim_mode: pointer_aim,
                 layout,
-                invert_y: false,
+                invert_y: dual && actor.invert_y,
                 actor: LookActor::Player {
                     aiming: actor.aiming,
                 },

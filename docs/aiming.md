@@ -38,11 +38,51 @@ tried and removed: the maintainer did not like how it felt.
 
 ## Aiming down the sights
 
-While the gun is raised, every style turns slower by the ratio of the narrowed
-view to the ordinary one (`AimInput::sights`), so a target crosses the screen at
-the same speed. This is a native stand-in: the original has its own set of aimed
-turn rates, which is not bound. The original pointer keeps its position; only
-the turning it causes is scaled.
+While the gun is raised, a mouse and the original pointer turn slower by the
+ratio of the narrowed view to the ordinary one (`AimInput::sights`), so a target
+crosses the screen at the same speed. This is a native stand-in. The original
+pointer keeps its position; only the turning it causes is scaled. A stick has
+the original's own aimed speeds instead.
+
+## Gamepad sticks
+
+`game/stick_aim.rs` turns the view with the original rules, in both styles:
+
+- The look stick has a dead zone of 0.12 on each axis and no response curve.
+  The remaining difference halves about every 22 ms.
+- `StickSettings` holds each player's speeds, sideways then up and down: 0.75
+  and 0.3 from the hip, 0.525 and 0.2 aimed. At full stick that is 133 and 67
+  degrees per second, and 93 and 45 aimed. It also holds invert and the aim
+  assist switch, which starts on.
+- **Aim assist slows turning** to 40% from the hip and 65% aimed, fading over
+  0.125 s, while an enemy 5.5 to 25 units away along the ground is near the aim
+  line.
+- **It pulls the view sideways** towards that enemy only while the player aims
+  down the sights and pushes the move stick: 20 degrees per second at 5.5 units
+  down to 1 at 25, times the push. Turning against the pull stops it, and the
+  sideways slowdown, for that frame.
+
+`ge_core::combat::assist_target` picks the enemy: the nearest living one within
+4 degrees of the aim line that the level does not hide. It needs a gun in hand
+that is not reloading or being switched.
+
+Two parts are native stand-ins. The original scales the aimed speeds by the
+gun's zoom with numbers that have not been read; here only views narrower than
+0.7 of the ordinary one slow them. The exact shape of its 4 degree cone is not
+confirmed.
+
+## Hidden checks
+
+These need `--hidden --mute --frames`, and split screen chosen with
+`--menu-inputs`:
+
+- `--dev-versus-duel --dev-duel-pad on` gives the first player a gamepad that
+  aims, fires and sidesteps without touching the look stick, about 8 units from
+  the target. The movement report counts `assist_slow_frames` and
+  `assist_pull_frames`. With `off` both stay zero and the view never turns.
+- `--dev-gameplay-input 60:mouse:9000,0` pushes the held original pointer to the
+  right edge of its half. `last_cursor` in the movement report ends near `[1, 0]`
+  and `turn_frames` rises.
 
 ## Two players
 
@@ -64,5 +104,4 @@ the ordinary cursor is used. F6 changes player 1's style and F7 player 2's.
 ## Not done
 
 - Turning the first-person weapon towards the aim point.
-- Aim assist for sticks. The original rule is in `ge_core::input::assist`.
 - A settings-menu entry for mouse speed, and saved or per-device sensitivity.

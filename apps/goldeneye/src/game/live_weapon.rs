@@ -145,6 +145,11 @@ impl LiveWeapon {
         }
     }
 
+    /// A gun is in hand and neither reloading nor being switched.
+    pub fn ready(&self) -> bool {
+        self.guns.ready()
+    }
+
     pub fn armed(&self) -> bool {
         self.guns.held().is_some()
     }
@@ -306,9 +311,26 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
 }
 
 /// Distance to the static level along a shot, from the maps of `context`.
+/// The level does not block the way between two points.
+pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> bool {
+    let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
+    matches!(level_parameter(context, from, delta), Ok(None))
+}
+
 fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
+    let delta = shot.direction.map(|value| value * shot.range);
+    let parameter = level_parameter(context, shot.origin, delta)?;
+    Ok(parameter.map(|parameter| parameter * shot.range))
+}
+
+/// How far along `delta` the level is met, from 0 to 1.
+fn level_parameter(
+    context: &MissionContext,
+    origin: [f32; 3],
+    delta: [f32; 3],
+) -> Result<Option<f32>> {
     let maps = context.trigger_maps()?;
-    let selected = select_loaded_world(maps.len(), shot.origin, |index| {
+    let selected = select_loaded_world(maps.len(), origin, |index| {
         let bits = maps[index].data.descriptor.declared_bounds_bits;
         Ok(StoredBounds {
             minimum: bits[0].map(f32::from_bits),
@@ -320,8 +342,8 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
     };
     let map = &maps[index];
     let line = LineSnapshot {
-        origin: shot.origin,
-        delta: shot.direction.map(|value| value * shot.range),
+        origin,
+        delta,
         constructor_delta: None,
         maximum_parameter: 1.,
         filter_slot: LINE_FILTER_SLOT,
@@ -330,9 +352,7 @@ fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> 
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
+    crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)
 }
 
 #[cfg(test)]
