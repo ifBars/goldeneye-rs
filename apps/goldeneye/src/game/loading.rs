@@ -220,7 +220,12 @@ impl LoadedMission {
         }
         let mut hits = Vec::new();
         for shot in shots {
-            let (end, board) = self.weapons[shot.shooter].resolve(map, &shot, &bodies, &boards);
+            let (end, board) = self.weapons[shot.shooter].resolve(
+                (map, self.movement.solids()),
+                &shot,
+                &bodies,
+                &boards,
+            );
             if let Some((target, _)) = board.and_then(|board| targets.get(board)) {
                 self.world.board_shot(*target);
             }

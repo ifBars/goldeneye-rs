@@ -209,8 +209,8 @@ while the trigger is active and its sequence plays. Header bit 0x20 makes it sto
 the players, with the models' own collision. Loading prints how many models were
 read and what was left out, by reason. Not built: models that move or swing (each
 keeps the pose it first appears in), sequences inside a sequence, and damage, so a
-destructible object stays as it is at frame 0. Bullets and the check for room to
-stand up do not see these objects. Kind 34 places some too, and is not built. A
+destructible object stays as it is at frame 0. They stop bullets and count as a
+ceiling when a player stands up, by the line test the level uses. Kind 34 places some too, and is not built. A
 match has none of them.
 
 The session evidence's `triggers` table shows where a chain stops. `stalls` names

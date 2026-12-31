@@ -33,10 +33,14 @@ use ge_core::{
 };
 use ge_render::Switches;
 
-use super::presentation::{ScenePayload, scene_materials};
+use super::{
+    live_weapon::LINE_FILTER_SLOT,
+    presentation::{ScenePayload, scene_materials},
+};
 use crate::{
     mesh_query::{LivePhysicsContacts, query_physics_contacts},
     mission::MissionContext,
+    world_line::{LineSnapshot, node_parameter},
 };
 
 const OWN_FILE: u32 = u32::MAX;
@@ -74,8 +78,10 @@ impl Part {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Solid {
     file: u32,
-    /// Address of its geometry.
+    /// Address of its geometry for moving bodies.
     node: u32,
+    /// The one for bullets, which a model can have apart.
+    line_node: Option<u32>,
     matrix: [f32; 16],
 }
 
@@ -423,13 +429,18 @@ fn solid(edb: &Edb, part: &Part) -> Result<Option<Solid>> {
     }
     let source = crate::geometry_source::Source(edb.geometry());
     let reference = MODEL_AT | u32::try_from(part.entity)?;
-    let node = source.reference(reference)?.context("no model")?;
-    let Some(node) = source.filter_node(node, EVERYTHING)? else {
+    let model = source.reference(reference)?.context("no model")?;
+    let Some(node) = source.filter_node(model, EVERYTHING)? else {
         return Ok(None);
+    };
+    let lines = GeometryFilter {
+        current_slot: LINE_FILTER_SLOT,
+        flags_raw: 0,
     };
     let solid = Solid {
         file: part.file,
         node,
+        line_node: source.filter_node(model, lines)?,
         matrix: part.matrix,
     };
     let everywhere = QuerySphere {
@@ -442,6 +453,20 @@ fn solid(edb: &Edb, part: &Part) -> Result<Option<Solid>> {
         ensure!(record.optional_context_key == 0, "its collision moves");
         edb.collision_mesh_at_address(record.geometry_key as usize)?;
     }
+    // Finds most models that bullets could not be tested against.
+    let [x, y, z] = everywhere.origin;
+    let line = LineSnapshot {
+        origin: [x, y + 100., z],
+        delta: [0., -200., 0.],
+        constructor_delta: None,
+        maximum_parameter: 1.,
+        filter_slot: LINE_FILTER_SLOT,
+        filter_flags: 0,
+        required_any: 0,
+        excluded_any: 0,
+        stop_first_raw: 0,
+    };
+    solid.parameter(edb, &line)?;
     Ok((!records.records().is_empty()).then_some(solid))
 }
 
@@ -455,6 +480,13 @@ const EVERYTHING: GeometryFilter = GeometryFilter {
 };
 
 impl Solid {
+    fn parameter(&self, edb: &Edb, line: &LineSnapshot) -> Result<Option<f32>> {
+        let Some(node) = self.line_node else {
+            return Ok(None);
+        };
+        node_parameter(edb, node, &self.matrix, line)
+    }
+
     fn append(
         &self,
         edb: &Edb,
@@ -477,6 +509,26 @@ impl Solid {
 }
 
 impl Solids {
+    /// Where a line first meets one of these, as a fraction of its `delta`.
+    pub fn parameter(&self, context: &MissionContext, line: &LineSnapshot) -> Result<Option<f32>> {
+        self.parameter_from(context.retained_resources(), line)
+    }
+
+    fn parameter_from(&self, resident: &[Edb], line: &LineSnapshot) -> Result<Option<f32>> {
+        let mut nearest: Option<f32> = None;
+        for solid in &self.now {
+            let met = solid.parameter(self.file(resident, solid.file)?, line)?;
+            nearest = nearest.into_iter().chain(met).reduce(f32::min);
+        }
+        Ok(nearest)
+    }
+
+    fn file<'a>(&'a self, resident: &'a [Edb], token: u32) -> Result<&'a Edb> {
+        let resident = resident.iter().find(|edb| edb.header.hash == token);
+        let edb = resident.or_else(|| self.files.get(&token));
+        edb.context("the file of a solid object is not kept")
+    }
+
     /// Adds what a moving body touches of these to `contacts`.
     pub fn collect(
         &self,
@@ -493,11 +545,7 @@ impl Solids {
         request: &ContactRequest,
         contacts: &mut LivePhysicsContacts,
     ) -> Result<()> {
-        let file = |token: u32| {
-            let resident = resident.iter().find(|edb| edb.header.hash == token);
-            let edb = resident.or_else(|| self.files.get(&token));
-            edb.context("the file of a solid object is not kept")
-        };
+        let file = |token| self.file(resident, token);
         let query = QuerySphere {
             origin: request.origin[..3].try_into()?,
             radius: request.radius,

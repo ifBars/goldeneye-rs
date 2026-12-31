@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::{
     live_input::Presses,
+    objects::Solids,
     presentation::{AimPoint, CameraSnapshot},
 };
 use crate::{
@@ -25,7 +26,7 @@ use crate::{
 const IMPACT_SECONDS: f32 = 0.6;
 const MAX_IMPACTS: usize = 8;
 /// The grenade line's component filter, the only original line caller read.
-const LINE_FILTER_SLOT: u32 = 1;
+pub(super) const LINE_FILTER_SLOT: u32 = 1;
 
 /// How a player stands this frame.
 #[derive(Debug, Clone, Copy)]
@@ -256,12 +257,12 @@ impl LiveWeapon {
     /// player's shot against the same bodies before applying any damage.
     pub fn resolve(
         &mut self,
-        context: &MissionContext,
+        level: (&MissionContext, &Solids),
         shot: &Shot,
         bodies: &[(usize, Body)],
         boards: &[Board],
     ) -> (ShotEnd, Option<usize>) {
-        let level = level_distance(context, shot);
+        let level = level_distance(level, shot);
         self.land_among(shot, level, bodies, boards)
     }
 
@@ -376,16 +377,17 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
     }
 }
 
-/// Distance to the static level along a shot, from the maps of `context`.
-fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
+/// Distance to the static level along a shot, from the maps and objects in it.
+fn level_distance(level: (&MissionContext, &Solids), shot: &Shot) -> Result<Option<f32>> {
     let delta = shot.direction.map(|value| value * shot.range);
-    let parameter = level_parameter(context, shot.origin, delta)?;
+    let parameter = level_parameter(level, shot.origin, delta)?;
     Ok(parameter.map(|parameter| parameter * shot.range))
 }
 
-/// The share of `delta` at which a line first meets the static level.
+/// The share of `delta` at which a line first meets the level or a solid
+/// object in it.
 pub(super) fn level_parameter(
-    context: &MissionContext,
+    (context, solids): (&MissionContext, &Solids),
     origin: [f32; 3],
     delta: [f32; 3],
 ) -> Result<Option<f32>> {
@@ -397,10 +399,6 @@ pub(super) fn level_parameter(
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
         origin,
         delta,
@@ -412,7 +410,14 @@ pub(super) fn level_parameter(
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)
+    let map = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let object = solids.parameter(context, &line)?;
+    Ok(map.into_iter().chain(object).reduce(f32::min))
 }
 
 #[cfg(test)]

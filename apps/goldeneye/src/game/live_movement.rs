@@ -171,7 +171,7 @@ impl StaticCollisionWorld {
         const LIFT: f32 = 0.2;
         let [x, y, z] = feet;
         let above = super::live_weapon::level_parameter(
-            context,
+            (context, &self.solids),
             [x, y + LIFT, z],
             [0., STANDING_ROOM - LIFT, 0.],
         )?;
@@ -331,6 +331,10 @@ impl LiveMovement {
     /// The placed objects the next steps cannot pass.
     pub fn set_solids(&mut self, solids: super::objects::Solids) {
         self.collision.solids = solids;
+    }
+
+    pub fn solids(&self) -> &super::objects::Solids {
+        &self.collision.solids
     }
 
     /// The closed doors the next steps cannot pass.

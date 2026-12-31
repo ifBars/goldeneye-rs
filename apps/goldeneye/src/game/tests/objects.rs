@@ -94,6 +94,7 @@ fn an_object_shows_and_blocks_only_while_its_trigger_has_it() {
         Some(Solid {
             file: FILE,
             node: 0x100,
+            line_node: None,
             matrix: moved(x),
         })
     };
@@ -124,6 +125,7 @@ fn a_body_touches_the_solid_objects_near_it_after_the_level_itself() {
     let at = |x| Solid {
         file: FILE,
         node: 0x100,
+        line_node: Some(0x100),
         matrix: moved(x),
     };
     let solids = Solids {
@@ -162,6 +164,21 @@ fn a_body_touches_the_solid_objects_near_it_after_the_level_itself() {
     let mut contacts = LivePhysicsContacts::empty();
     solids.collect_from(&[], &request, &mut contacts).unwrap();
     assert_eq!(contacts.records.len(), 1);
+
+    // The triangle lies flat at height 0, one unit wide.
+    let line = |x: f32| LineSnapshot {
+        origin: [x + 0.25, 1., 0.25],
+        delta: [0., -4., 0.],
+        constructor_delta: None,
+        maximum_parameter: 1.,
+        filter_slot: LINE_FILTER_SLOT,
+        filter_flags: 0,
+        required_any: 0,
+        excluded_any: 0,
+        stop_first_raw: 0,
+    };
+    assert_eq!(solids.parameter_from(&[], &line(50.)).unwrap(), Some(0.25));
+    assert_eq!(solids.parameter_from(&[], &line(60.)).unwrap(), None);
 
     let lost = Solids {
         files: Default::default(),

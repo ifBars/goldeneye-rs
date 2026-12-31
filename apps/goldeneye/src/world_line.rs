@@ -266,6 +266,35 @@ impl Runtime<'_> {
         Ok(())
     }
 }
+/// Where the line first meets the geometry at `node`, placed by `matrix`, as a
+/// fraction of `delta`.
+pub(crate) fn node_parameter(
+    edb: &Edb,
+    node: u32,
+    matrix: &[f32; 16],
+    input: &LineSnapshot,
+) -> Result<Option<f32>> {
+    input.validate()?;
+    let mut runtime = Runtime {
+        edb,
+        input,
+        state: State {
+            maximum_parameter: input.maximum_parameter,
+            world_bounds: line_bounds::endpoint_bounds(input.origin, input.delta, 1.)?,
+            hit: None,
+            world_normal: None,
+            binding: None,
+        },
+        meshes: crate::line_mesh::Meshes::default(),
+        roots: Vec::new(),
+    };
+    let [x, y, z] = input.origin;
+    let [dx, dy, dz] = input.delta;
+    let (origin, delta) = line_frame::working([x, y, z, 1.], [dx, dy, dz, 0.], matrix)?;
+    let hit = runtime.root(node, origin, delta)?;
+    Ok(hit.then_some(runtime.state.maximum_parameter))
+}
+
 /// Where the line first meets the map, as a fraction of `delta`.
 pub(crate) fn map_parameter(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Option<f32>> {
     let report = query_map(edb, map, input)?;
