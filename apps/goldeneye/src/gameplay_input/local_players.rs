@@ -1,0 +1,238 @@
+//! Which device drives each local player, and how each of them aims.
+//!
+//! Host policy, not reconstructed behaviour. One player follows the last
+//! device used. With two players a device belongs to one of them and stays
+//! there until it is unplugged.
+use super::{
+    aim::{AimInput, AimStyle, RADIANS_PER_COUNT},
+    devices::ChannelFrame,
+    keyboard::Activity,
+    player::{ActiveDevice, PadPresses, PlayerInput, Source},
+};
+use ge_core::input::{ControlDevice, RemoteStatus};
+
+pub const MAX_LOCAL_PLAYERS: usize = 2;
+
+/// Everything one player supplies for one frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LocalInput {
+    pub input: PlayerInput,
+    pub aim: AimInput,
+}
+
+/// A player's part of the window: x, y, width and height as fractions.
+pub type ViewArea = [f32; 4];
+pub const FULL_VIEW: ViewArea = [0., 0., 1., 1.];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Holder {
+    source: Source,
+    instance: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Player {
+    /// Used with two players.
+    holder: Option<Holder>,
+    /// The pad that last left this player. If it returns as the same device,
+    /// the player gets it back.
+    last_pad: Option<u32>,
+    aim: AimInput,
+    sensitivity: f64,
+}
+
+pub struct LocalPlayers {
+    count: usize,
+    players: [Player; MAX_LOCAL_PLAYERS],
+    /// The single player's device.
+    active: ActiveDevice,
+    presses: PadPresses,
+    /// Mouse total already shared out.
+    counts: Option<[f64; 2]>,
+}
+
+const KEYBOARD: Holder = Holder {
+    source: Source::KeyboardMouse,
+    instance: None,
+};
+
+impl LocalPlayers {
+    /// `count` is 1 or 2. Both players start with the same aim mode, style and
+    /// sensitivity.
+    pub fn new(count: usize, mode: u8, style: AimStyle, sensitivity: f64) -> Self {
+        let player = |holder| Player {
+            holder,
+            last_pad: None,
+            aim: AimInput {
+                mode,
+                style,
+                motion: [0.; 2],
+            },
+            sensitivity,
+        };
+        Self {
+            count: count.clamp(1, MAX_LOCAL_PLAYERS),
+            players: [player(Some(KEYBOARD)), player(None)],
+            active: ActiveDevice::default(),
+            presses: PadPresses::default(),
+            counts: None,
+        }
+    }
+
+    /// Changing the number of players hands the devices out again.
+    pub fn set_count(&mut self, count: usize) {
+        let count = count.clamp(1, MAX_LOCAL_PLAYERS);
+        if count != self.count {
+            self.count = count;
+            self.players[0].holder = Some(KEYBOARD);
+            self.players[1].holder = None;
+            for player in &mut self.players {
+                player.last_pad = None;
+            }
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn style(&self, player: usize) -> AimStyle {
+        self.players[player].aim.style
+    }
+
+    pub fn set_style(&mut self, player: usize, style: AimStyle) {
+        self.players[player].aim.style = style;
+    }
+
+    /// Call once per gamepad pump, with the keyboard and mouse activity since
+    /// the previous call.
+    pub fn update(&mut self, pads: &ChannelFrame, keyboard: Activity) {
+        // Both trackers run, so a change of player count sees no stale press.
+        self.active.update(pads, keyboard);
+        let pressed = self.presses.update(pads);
+        if self.count == 1 {
+            return;
+        }
+        for player in &mut self.players {
+            if let Some(Holder {
+                source: Source::Pad(channel),
+                instance,
+            }) = player.holder
+                && (pads.samples[channel as usize].is_none()
+                    || pads.instances[channel as usize] != instance)
+            {
+                player.holder = None;
+                player.last_pad = instance;
+            }
+        }
+        for (channel, _) in pressed.iter().enumerate().filter(|(_, used)| **used) {
+            let pad = Holder {
+                source: Source::Pad(channel as u8),
+                instance: pads.instances[channel],
+            };
+            if self.held(pad) {
+                continue;
+            }
+            // Its old player, then a free one; otherwise the keyboard gives way.
+            let find = |test: &dyn Fn(&Player) -> bool| self.players.iter().position(test);
+            let free = |player: &Player| player.holder.is_none();
+            let slot = find(&|player| {
+                free(player) && pad.instance.is_some() && player.last_pad == pad.instance
+            })
+            .or_else(|| find(&free))
+            .or_else(|| find(&|player| player.holder == Some(KEYBOARD)));
+            if let Some(slot) = slot {
+                self.players[slot].holder = Some(pad);
+            }
+        }
+        if keyboard == Activity::Press
+            && !self.held(KEYBOARD)
+            && let Some(free) = self
+                .players
+                .iter_mut()
+                .find(|player| player.holder.is_none())
+        {
+            free.holder = Some(KEYBOARD);
+        }
+    }
+
+    fn held(&self, holder: Holder) -> bool {
+        self.players
+            .iter()
+            .any(|player| player.holder == Some(holder))
+    }
+
+    /// The player the mouse aims for: the one on the keyboard, or else the
+    /// first Wii Remote, which has no pointer of its own in SDL.
+    pub fn mouse_player(&self, pads: &ChannelFrame) -> Option<usize> {
+        let remote = |source| match source {
+            Source::KeyboardMouse => false,
+            Source::Pad(channel) => pads.control_device(channel) == Some(ControlDevice::Remote),
+        };
+        if self.count == 1 {
+            let source = self.active.source();
+            return (source == Source::KeyboardMouse || remote(source)).then_some(0);
+        }
+        let find = |test: &dyn Fn(Source) -> bool| {
+            self.players
+                .iter()
+                .position(|player| player.holder.is_some_and(|holder| test(holder.source)))
+        };
+        find(&|source| source == Source::KeyboardMouse).or_else(|| find(&remote))
+    }
+
+    /// One frame of input for each player. `None` means the player has no
+    /// device. `counts` is the running mouse total, y down, and `views` places
+    /// each player in the window.
+    pub fn inputs(
+        &mut self,
+        pads: &ChannelFrame,
+        keyboard: RemoteStatus,
+        counts: [f64; 2],
+        views: [ViewArea; MAX_LOCAL_PLAYERS],
+    ) -> [Option<LocalInput>; MAX_LOCAL_PLAYERS] {
+        let last = self.counts.replace(counts).unwrap_or(counts);
+        let mouse = self.mouse_player(pads);
+        if let Some(player) = mouse.map(|index| &mut self.players[index]) {
+            // Counts run down the screen; aim runs up.
+            let gain = RADIANS_PER_COUNT * player.sensitivity;
+            player.aim.motion[0] += (counts[0] - last[0]) * gain;
+            player.aim.motion[1] -= (counts[1] - last[1]) * gain;
+        }
+        std::array::from_fn(|index| {
+            let player = &self.players[index];
+            let keyboard = in_view(keyboard, views[index]);
+            let input = if self.count == 1 {
+                (index == 0).then(|| self.active.player_input(pads, keyboard))
+            } else {
+                match player.holder?.source {
+                    Source::KeyboardMouse => Some(PlayerInput::keyboard_mouse(keyboard)),
+                    Source::Pad(channel) => {
+                        PlayerInput::pad(pads, channel, (mouse == Some(index)).then_some(keyboard))
+                    }
+                }
+            }?;
+            Some(LocalInput {
+                input,
+                aim: player.aim,
+            })
+        })
+    }
+}
+
+/// Moves the window pointer into one player's view. Past an edge of a split
+/// view it stays at that edge.
+fn in_view(mut sample: RemoteStatus, view: ViewArea) -> RemoteStatus {
+    if sample.pointer_valid != 0 && view != FULL_VIEW {
+        for axis in 0..2 {
+            let window = (sample.pointer[axis] + 1.) * 0.5;
+            let inside = (window - view[axis]) / view[axis + 2].max(f32::EPSILON);
+            sample.pointer[axis] = inside.clamp(0., 1.) * 2. - 1.;
+        }
+    }
+    sample
+}
+
+#[cfg(test)]
+#[path = "tests/local_players.rs"]
+mod tests;
