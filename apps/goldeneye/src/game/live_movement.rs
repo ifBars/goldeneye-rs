@@ -32,15 +32,17 @@ use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
 use super::{
-    host_aim::{Drive, HostAim},
+    host_aim::{self, Drive, HostAim},
     live_input::{Actor, LiveInput, dual_analog},
     presentation::AimPoint,
+    split::PlayerPose,
 };
 use crate::{
     game::player::MovementOwners,
     gameplay_input::{
         aim::{AimInput, AimStyle},
         devices::ChannelInput,
+        local_players::LocalInput,
         player::PlayerInput,
     },
 };
@@ -86,8 +88,6 @@ pub(crate) struct Evidence {
     pub last_missing_command_fields: Vec<String>,
     pub aim_mode: u8,
     pub aim_style: AimStyle,
-    /// Aim point relative to the view centre, in radians, x right and y up.
-    pub aim_offset: [f32; 2],
     /// The device class that drove the latest frame.
     pub device: Option<ControlDevice>,
     /// Frames with a valid window pointer.
@@ -249,6 +249,9 @@ pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
     aim_point: Option<AimPoint>,
+    /// The latest aim settings, kept while the player has no device.
+    last_aim: AimInput,
+    frozen: bool,
     held: Option<(ControlDevice, Buttons)>,
     locomotion: locomotion::State,
     look: Option<Look>,
@@ -266,28 +269,13 @@ impl LiveMovement {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
             aim_point: None,
+            last_aim: AimInput::default(),
+            frozen: false,
             held: None,
-            // The reset zeroes +0xc74/+0xc78/+0x9a4 and stores 1 at +0xc7c.
-            locomotion: locomotion::State {
-                approached_magnitude: 0.,
-                low_speed_turn: 0.,
-                direction_coordinate: 0.,
-                direction_latch: 1,
-            },
+            locomotion: standing_locomotion(),
             look: None,
             body: None,
-            motion: PlayerMotion {
-                dt: 0.,
-                local_velocity: ZERO,
-                angular_velocity: ZERO,
-                world_displacement: ZERO,
-                angular_displacement: ZERO,
-                root_motion_enabled: false,
-                facing_override: None,
-                mode_hash: locomotion::MODE_STAND_NEGATIVE,
-                local_velocity_copy: ZERO,
-                accumulated_displacement: ZERO,
-            },
+            motion: standing_motion(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
                 pending: UNBOUND.to_vec(),
@@ -308,6 +296,44 @@ impl LiveMovement {
         self.aim_point
     }
 
+    /// Ignores input until cleared; gravity and contacts still run.
+    pub fn set_frozen(&mut self, frozen: bool) {
+        self.frozen = frozen;
+    }
+
+    /// Host placement for spawns: stands the player still at `pose`, looking
+    /// level.
+    pub fn place(
+        &mut self,
+        context: &crate::mission::MissionContext,
+        owners: MovementOwners<'_>,
+        pose: PlayerPose,
+    ) -> Result<()> {
+        ensure!(
+            pose.position
+                .iter()
+                .chain([&pose.yaw])
+                .all(|n| n.is_finite()),
+            "nonfinite player placement"
+        );
+        let [x, y, z] = pose.position;
+        let position = [x, y, z, 0.].map(f32::to_bits);
+        let zone = crate::game::world::zones::player_origin(context, position)?;
+        let yaw = wrap_pitch(pose.yaw);
+        owners
+            .item
+            .set_pose(position, [0., yaw, 0., 0.].map(f32::to_bits));
+        owners.item.set_zone(zone.callback_zone);
+        for offset in [0xc5c, 0xc60, 0xc64, 0x99c, 0x9a0, 0x9a4] {
+            owners.reset.store_live_word(offset, 0)?;
+        }
+        // The next step rebuilds the body from its constructor state.
+        self.body = None;
+        self.motion = standing_motion();
+        self.locomotion = standing_locomotion();
+        Ok(())
+    }
+
     /// The device and buttons of the latest frame that read input.
     pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
         self.held
@@ -317,19 +343,28 @@ impl LiveMovement {
         &mut self,
         context: &crate::mission::MissionContext,
         owners: MovementOwners<'_>,
-        window_input: PlayerInput,
+        local: Option<LocalInput>,
         authored_probe: Option<[f32; 2]>,
-        aim: AimInput,
         elapsed: Duration,
     ) -> Result<()> {
         self.held = None;
         self.collision.validate(context)?;
+        // Motion totals run on, so a player who gets a device back or thaws
+        // does not turn by what they missed.
+        self.last_aim = local.map_or(self.last_aim, |local| local.aim);
+        let aim = self.last_aim;
+        let window_input = local
+            .filter(|_| !self.frozen)
+            .map_or_else(idle_input, |local| local.input);
         ensure!(
             aim.mode <= 1,
             "aim option {} is not reconstructed",
             aim.mode
         );
-        let motion = self.host_aim.take_motion(aim.motion);
+        let mut motion = self.host_aim.take_motion(aim.motion);
+        if self.frozen {
+            motion = [0.; 2];
+        }
         let mut input = authored_probe.map_or(window_input, |stick| {
             PlayerInput::keyboard_mouse(authored_sample(stick))
         });
@@ -349,15 +384,9 @@ impl LiveMovement {
         let dual = dual_analog(input.device);
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
-        let tuning = aim.style.tuning(dual);
-        let aim_mode = if dual || tuning.is_some() {
-            0
-        } else {
-            aim.mode
-        };
-        if tuning.is_some()
-            && let ChannelInput::Remote(remote) = &mut input.sample
-        {
+        let centred = aim.style == AimStyle::Centred;
+        let aim_mode = if dual || centred { 0 } else { aim.mode };
+        if centred && let ChannelInput::Remote(remote) = &mut input.sample {
             // Mouse motion replaces the pointer, which rests at the centre.
             remote.pointer = [0.; 2];
             remote.pointer_valid = 1;
@@ -424,7 +453,7 @@ impl LiveMovement {
         let velocity = locomotion::velocity(self.locomotion.approached_magnitude, &intake, ctx)?;
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
-        if tuning.is_some() {
+        if centred {
             let drive = if dual {
                 Drive::Stick { look: turn, rates }
             } else {
@@ -432,7 +461,7 @@ impl LiveMovement {
             };
             if !facts.turn_blocked
                 && !facts.look_lock
-                && let Some((yaw_velocity, next)) = self.host_aim.turn(aim, drive, pitch, dt)
+                && let Some((yaw_velocity, next)) = host_aim::turn(aim, drive, pitch, dt)
             {
                 ctx.yaw_velocity = yaw_velocity;
                 pitch = next;
@@ -464,19 +493,13 @@ impl LiveMovement {
                 pitch *= 0.75f64.powf(f64::from(dt) * 10.) as f32;
             }
         }
-        self.aim_point = if tuning.is_some() {
-            Some(AimPoint::Angles(self.host_aim.offset))
+        self.aim_point = if centred || dual {
+            Some(AimPoint::Angles([0.; 2]))
         } else {
-            self.host_aim.offset = [0.; 2];
-            if dual {
-                Some(AimPoint::Angles([0.; 2]))
-            } else {
-                frame
-                    .pointer_valid
-                    .then_some(AimPoint::Screen(frame.cursor))
-            }
+            frame
+                .pointer_valid
+                .then_some(AimPoint::Screen(frame.cursor))
         };
-        self.evidence.aim_offset = self.host_aim.offset;
         if ctx.yaw_velocity != 0. {
             self.evidence.turn_frames += 1;
         }
@@ -486,7 +509,7 @@ impl LiveMovement {
         let yaw_velocity = ctx.yaw_velocity;
         let gait_yaw = |velocity: f32| {
             let top = LOOK_GAIN * rates[0];
-            if tuning.is_some() {
+            if centred {
                 velocity.clamp(-top, top)
             } else {
                 velocity
@@ -750,6 +773,47 @@ fn bounded_angle(angle: f32) -> f32 {
     } else {
         angle
     }
+}
+
+/// The reset zeroes +0xc74/+0xc78/+0x9a4 and stores 1 at +0xc7c.
+fn standing_locomotion() -> locomotion::State {
+    locomotion::State {
+        approached_magnitude: 0.,
+        low_speed_turn: 0.,
+        direction_coordinate: 0.,
+        direction_latch: 1,
+    }
+}
+
+fn standing_motion() -> PlayerMotion {
+    PlayerMotion {
+        dt: 0.,
+        local_velocity: ZERO,
+        angular_velocity: ZERO,
+        world_displacement: ZERO,
+        angular_displacement: ZERO,
+        root_motion_enabled: false,
+        facing_override: None,
+        mode_hash: locomotion::MODE_STAND_NEGATIVE,
+        local_velocity_copy: ZERO,
+        accumulated_displacement: ZERO,
+    }
+}
+
+pub(super) fn item_pose(item: &ge_core::mission::player::item::Item) -> PlayerPose {
+    let [x, y, z, _] = item.position_bits().map(f32::from_bits);
+    PlayerPose {
+        position: [x, y, z],
+        yaw: f32::from_bits(item.rotation_bits()[1]),
+    }
+}
+
+/// No device: a centred stick and a pointer resting at the screen centre.
+fn idle_input() -> PlayerInput {
+    let mut sample = authored_sample([0.; 2]);
+    sample.pointer = [0.; 2];
+    sample.pointer_valid = 1;
+    PlayerInput::keyboard_mouse(sample)
 }
 
 fn authored_sample(stick: [f32; 2]) -> RemoteStatus {

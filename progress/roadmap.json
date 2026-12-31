@@ -143,7 +143,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "Hint, notice and sprite rules are tested but not drawn in the game."
+      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; an authored native reticle marks the aim point, ammo shows only for the stand-in weapon and health has no values. No original HUD art or draw rules."
     },
     {
       "id": "render.cinematics",
@@ -213,7 +213,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Tutorial triggers are constructed at load; the connected runtime, handlers and scripts are tested but unwired."
+      "basis": "Tutorial triggers are constructed at load; the runtime, handlers and scripts run in the live mission, but some kinds stall."
     },
     {
       "id": "sim.animation",
@@ -373,7 +373,7 @@
       "state": "in_progress",
       "weight": 8,
       "progress": 10,
-      "basis": "Objective and script rules are tested but unwired."
+      "basis": "Objectives and scripts run in the live mission, but none starts in the real Tutorial yet."
     },
     {
       "id": "campaign.gadgets",
@@ -450,10 +450,10 @@
       "domain": "Multiplayer",
       "title": "Local split screen",
       "acceptance": "Match player counts, viewports, input ownership, and shared simulation.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 5,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "Two players with their own devices and views walk the Tutorial; layout and rules are stand-ins."
     },
     {
       "id": "multi.rules",

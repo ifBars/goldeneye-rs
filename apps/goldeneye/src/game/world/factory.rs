@@ -1,6 +1,6 @@
 //! Typed source bindings for common shapes and required fresh animators.
 use anyhow::{Context, Result, ensure};
-use ge_assets::edb::Edb;
+use ge_assets::{edb::Edb, mission::common_shapes::Type0Geometry};
 use ge_core::mission::{
     animator,
     trigger_scripts::{Instruction, Program, State},
@@ -47,15 +47,7 @@ impl triggers::Factory for Factory<'_> {
                 && retained.binding.raw_selector == request.selector,
             "shape geometry differs from the current common binding"
         );
-        let geometry = match self.source.map_common_shape_geometry(
-            self.reference,
-            request.selector,
-            ge_assets::mission::common_shapes::Budget {
-                maps: 128,
-                selectors: 65_536,
-                addressed_bytes: 48,
-            },
-        ) {
+        let geometry = match shape_geometry(self.source, self.reference, request.selector) {
             Ok(Some(geometry)) => geometry,
             Ok(None) => anyhow::bail!("required shape geometry map is absent"),
             Err(error)
@@ -71,15 +63,9 @@ impl triggers::Factory for Factory<'_> {
             *geometry.binding() == retained.binding,
             "shape geometry locator differs from retained source"
         );
-        Ok(triggers::actor12::ProviderOutcome::Ready(
-            triggers::shape71::GeometryInput {
-                type_raw: geometry.type_raw(),
-                word_04_raw: geometry.word_04_raw(),
-                center_bits: geometry.center_bits(),
-                orientation_bits: geometry.orientation_bits(),
-                dimensions_bits: geometry.dimensions_bits(),
-            },
-        ))
+        Ok(triggers::actor12::ProviderOutcome::Ready(geometry_input(
+            &geometry,
+        )))
     }
 
     fn radius03_resource(
@@ -183,19 +169,7 @@ impl triggers::Factory for Factory<'_> {
             self.owned.values.len() < 65_536,
             "owned animator budget exhausted"
         );
-        let source = self
-            .source
-            .map_animator(
-                self.reference,
-                usize::try_from(request.index)?,
-                ge_assets::map_animator::Budget {
-                    maps: 128,
-                    animator_indices: 65_536,
-                    states: 256,
-                    instructions: 65_536,
-                    bytes: 8 * 1024 * 1024,
-                },
-            )?
+        let source = animator(self.source, self.reference, request.index)?
             .context("required map animator is absent")?;
         let header = source.header();
         // Fresh owner NULL denies create before program reads. Only the header
@@ -229,6 +203,70 @@ impl triggers::Factory for Factory<'_> {
         self.owned.programs.push(program(&source).ok());
         Ok(id)
     }
+}
+
+fn shape_geometry(
+    source: &Edb,
+    reference: u32,
+    selector: u32,
+) -> Result<Option<Type0Geometry<'_>>> {
+    source.map_common_shape_geometry(
+        reference,
+        selector,
+        ge_assets::mission::common_shapes::Budget {
+            maps: 128,
+            selectors: 65_536,
+            addressed_bytes: 48,
+        },
+    )
+}
+
+fn geometry_input(geometry: &Type0Geometry<'_>) -> triggers::shape71::GeometryInput {
+    triggers::shape71::GeometryInput {
+        type_raw: geometry.type_raw(),
+        word_04_raw: geometry.word_04_raw(),
+        center_bits: geometry.center_bits(),
+        orientation_bits: geometry.orientation_bits(),
+        dimensions_bits: geometry.dimensions_bits(),
+    }
+}
+
+/// The type0 shape a trigger's selector names in its own map.
+pub(in crate::game) fn map_shape(
+    source: &Edb,
+    reference: u32,
+    selector: u32,
+) -> Result<Option<triggers::shape71::GeometryInput>> {
+    Ok(shape_geometry(source, reference, selector)?.map(|geometry| geometry_input(&geometry)))
+}
+
+fn animator(
+    source: &Edb,
+    reference: u32,
+    index: i32,
+) -> Result<Option<ge_assets::map_animator::Animator<'_>>> {
+    source.map_animator(
+        reference,
+        usize::try_from(index)?,
+        ge_assets::map_animator::Budget {
+            maps: 128,
+            animator_indices: 65_536,
+            states: 256,
+            instructions: 65_536,
+            bytes: 8 * 1024 * 1024,
+        },
+    )
+}
+
+/// One map's script program; `None` when the map has no such script.
+pub(in crate::game) fn map_program(
+    source: &Edb,
+    reference: u32,
+    index: i32,
+) -> Result<Option<Program>> {
+    animator(source, reference, index)?
+        .map(|animator| program(&animator))
+        .transpose()
 }
 
 /// The whole program of one map animator, as the script interpreter runs it.

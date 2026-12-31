@@ -111,6 +111,17 @@ impl Owned {
         Ok(())
     }
 
+    /// The words the hint panel consults: player +0x704 and user +0x136 and
+    /// +0x137. `None` before phase 21 or while a word is unknown.
+    pub fn hud_player(&self) -> Option<crate::game::live_hud::Player> {
+        Some(crate::game::live_hud::Player {
+            owner: ge_core::hud::hints::HintOwner::Present {
+                mode_raw: self.base.word(0x704)?,
+            },
+            user_bytes: self.phase21.as_ref()?.hint_bytes()?,
+        })
+    }
+
     pub fn update_progress(&self) -> Progress {
         self.progress
     }

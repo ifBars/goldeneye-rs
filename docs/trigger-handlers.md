@@ -4,8 +4,8 @@
 Tutorial trigger kinds other than Generic and CommonBe. The shared trigger
 runtime owns those two kinds, the scheduler, the default receive slot, the
 base message handler and the inside test. The
-[trigger adapter](trigger-adapter.md) connects the two. Nothing here runs in the
-mission worker yet.
+[trigger adapter](trigger-adapter.md) connects the two. The app runs them
+[in the live level](trigger-adapter.md#in-the-live-level).
 
 ## Scheduler contract
 

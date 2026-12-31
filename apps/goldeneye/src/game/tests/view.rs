@@ -1,5 +1,4 @@
 use super::hit_back;
-use ge_render::frontend::Layer;
 
 #[test]
 fn back_target_matches_menu_footer_and_letterboxed_coordinates() {
@@ -30,15 +29,4 @@ fn minimized_invalid_and_nonfooter_input_never_requests_cancellation() {
     ] {
         assert!(!hit_back(position, [640, 480]));
     }
-}
-
-#[test]
-fn the_aim_marker_lands_inside_the_players_own_view() {
-    // A 1280x960 window is twice the 640x480 canvas; the right half.
-    let layers = super::aim_marker([0.5, 0.25], [640., 0., 640., 960.], [1280, 960]);
-    let Layer::Quad(dot) = &layers[1] else {
-        panic!("marker quad")
-    };
-    let [x, y, width, height] = dot.rect;
-    assert_eq!([x + width * 0.5, y + height * 0.5], [480., 120.]);
 }

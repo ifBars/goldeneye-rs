@@ -14,7 +14,7 @@ pub use selection::CharacterBinding;
 use std::collections::BTreeMap;
 pub use tail::TailProvider;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PendingReset {
     player: PlayerId,
     bytes: BTreeMap<u16, u8>,

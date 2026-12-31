@@ -3,6 +3,7 @@
 use anyhow::{Result, ensure};
 
 use super::super::{Session, Stage, player_load::PlayerRequest};
+use crate::profile::record::Field;
 
 /// The two reached local-user call sites use different names and record fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,14 +16,11 @@ impl Caller {
     /// Offset within the caller's shared profile-state owner, not a disc or
     /// save-file offset. Only the first four local-user ordinals read it.
     pub const fn profile_name_offset(self, ordinal: u32) -> Option<u32> {
-        if ordinal >= 4 {
-            return None;
-        }
         let field = match self {
-            Self::SessionSetup => 0x7c,
-            Self::AlternateSetup => 0x298,
+            Self::SessionSetup => Field::Name,
+            Self::AlternateSetup => Field::AlternateName,
         };
-        Some(0xe8 + ordinal * 0x590 + field)
+        field.owner_offset(ordinal)
     }
 }
 

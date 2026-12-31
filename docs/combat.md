@@ -29,7 +29,7 @@ the heights that divide the body are authored.
 ## Pickups
 
 `Ground` holds the dropped guns, which every player shares. The rules come from a static reading of the original's pickup
-routines and are not connected to the mission yet.
+routines.
 
 - A dropped gun is in reach below 1.5 units of distance and of height; the
   nearest wins. If the player owns that gun, its rounds go to their reserve up to
@@ -48,6 +48,13 @@ Chosen here, not read: Use needs a fresh press; an owned dropped gun that has
 nothing to give stays; a dropped gun is granted to an unarmed player on Use; a
 placed copy with other attachments is granted whole while there is room;
 and launcher rounds do not exist yet.
+
+In a split-screen match `game/pickups.rs` runs them for both players after the
+frame's deaths and spawns. A killed player's gun falls at their feet, drawn as a
+small box in both views, and stays until it is taken or the match ends. The
+prompt, the notes and the box are authored. Use is E, a pad's bottom face button
+or the GameCube's A. Until spawns hand out different guns, a dropped gun only
+gives ammunition, so no swap is offered. Guns placed in levels are not connected.
 
 ## In the mission
 

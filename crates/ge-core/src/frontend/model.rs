@@ -1,5 +1,8 @@
 use super::settings::Setting;
-use crate::mission::{Difficulty, session::NewGameRequest};
+use crate::{
+    mission::{Difficulty, session::NewGameRequest},
+    versus::VersusMap,
+};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -14,6 +17,10 @@ pub enum Action {
     SelectProfile,
     MissionSelect,
     Multiplayer,
+    /// Host row: the original's multiplayer pages are not reconstructed.
+    SplitScreen,
+    /// Host row: plays split screen on this map.
+    VersusMap(VersusMap),
     Options,
     Extras,
     ControlSettings,
@@ -43,6 +50,8 @@ impl Action {
             Self::SelectProfile => "Select Profile",
             Self::MissionSelect => "Mission Select",
             Self::Multiplayer => "Multiplayer",
+            Self::SplitScreen => "Split Screen",
+            Self::VersusMap(map) => map.label(),
             Self::Options => "Options",
             Self::Extras => "Extras",
             Self::ControlSettings => "Control Settings",
@@ -72,6 +81,8 @@ impl Action {
             Self::SelectProfile => "Manage game profiles.",
             Self::MissionSelect => "Choose a mission to replay.",
             Self::Multiplayer => "Play with others online or split screen.",
+            Self::SplitScreen => "Two players on this PC.",
+            Self::VersusMap(_) => "First to 10 points, or the most after 10 minutes.",
             Self::Options => "Change audio, visual, and control settings.",
             Self::Extras => "Access additional features and bonus content.",
             Self::ControlSettings => "Adjust controls and gameplay options.",
@@ -121,6 +132,9 @@ impl Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     NewGame(NewGameRequest),
+    /// Two local players on one map. A native extension. The request is for
+    /// the level the session starts through.
+    SplitScreen(NewGameRequest, VersusMap),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -161,6 +175,8 @@ pub enum Effect {
 pub enum Screen {
     MainMenu,
     NewGameDifficulty,
+    Multiplayer,
+    SplitScreenMap,
     Options,
     ControlSettings,
     ScreenSettings,
@@ -176,6 +192,8 @@ impl Screen {
         match self {
             Self::MainMenu => "Main Menu",
             Self::NewGameDifficulty => "Select Difficulty",
+            Self::Multiplayer => "Multiplayer",
+            Self::SplitScreenMap => "Select Map",
             Self::Options => "Options",
             Self::ControlSettings => "Control Settings",
             Self::ScreenSettings => "Screen Settings",

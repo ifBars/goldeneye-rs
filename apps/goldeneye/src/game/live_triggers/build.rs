@@ -1,0 +1,199 @@
+//! Builds the live triggers from the registered level.
+use std::{collections::HashMap, sync::Arc};
+
+use anyhow::{Context, Result, ensure};
+use ge_assets::{
+    edb::Edb,
+    mission::{OBJECTIVE_RESOURCE, objectives::ObjectiveSheet, trigger_sequences::TriggerSequence},
+    resource::GameAssets,
+};
+use ge_core::mission::{
+    objectives::{LoadSource, ObjectiveRegistry, ObjectiveRow},
+    triggers::{
+        Registry, Trigger, TriggerKind,
+        runtime::{Graph, NodeSeed, property},
+        shape71,
+    },
+};
+
+use super::{Level, LiveTriggers, Sequence, Shape, UnreadSequence, Volume};
+use crate::{
+    game::world::factory,
+    mission::{MissionContext, world::TriggerMap},
+};
+
+const OBJECTIVE_LIMIT: usize = 4096;
+const SEQUENCE_COMMANDS: usize = 4096;
+
+/// Identities of the admitted New Game request.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::game) struct Request {
+    pub level: u32,
+    pub difficulty: u8,
+    pub start_point: u32,
+}
+
+pub(in crate::game) fn build(
+    context: &MissionContext,
+    assets: &mut GameAssets,
+    registry: &Registry,
+    request: Request,
+) -> Result<LiveTriggers> {
+    ensure!(registry.is_complete(), "trigger registry is incomplete");
+    let maps = context.trigger_maps()?;
+    let seeds = registry
+        .objects()
+        .iter()
+        .filter(|trigger| trigger.is_registered())
+        .map(NodeSeed::from_trigger)
+        .collect::<Result<Vec<_>>>()?;
+    let mut level = Level {
+        hash: request.level,
+        difficulty: request.difficulty,
+        requested_start: request.start_point,
+        programs: HashMap::new(),
+        unread_programs: Vec::new(),
+        unread_sequences: Vec::new(),
+        volumes: HashMap::new(),
+        start_points: HashMap::new(),
+        sequences: HashMap::new(),
+    };
+    for seed in &seeds {
+        let trigger = registry.trigger(seed.id)?;
+        let map = maps
+            .iter()
+            .find(|map| map.loaded.instance == seed.map.instance)
+            .context("trigger map has no retained source")?;
+        level.volumes.insert(
+            seed.id,
+            Volume {
+                position: std::array::from_fn(|i| f32::from_bits(seed.position_bits[i])),
+                radius_squared: seed.radius_squared_bits.map(f32::from_bits),
+                shape: (seed.property_mask & property::SHAPE != 0).then(|| shape(map, trigger)),
+            },
+        );
+        if seed.property_mask & property::ANIMATOR != 0 && seed.animator_index_raw >= 0 {
+            let reference = map.data.descriptor.canonical_reference;
+            match factory::map_program(map.source, reference, seed.animator_index_raw) {
+                Ok(Some(program)) => {
+                    level.programs.insert(seed.id, Arc::new(program));
+                }
+                Ok(None) => {}
+                Err(_) => level.unread_programs.push(seed.id),
+            }
+        }
+        match seed.kind {
+            TriggerKind::StartPoint => {
+                level.start_points.insert(seed.id, seed.numeric[0]);
+            }
+            TriggerKind::Radius03 => {
+                match sequence(context, map.source, seed.word74, seed.word78) {
+                    Ok(Some(sequence)) => {
+                        level.sequences.insert(seed.id, sequence);
+                    }
+                    Ok(None) => {}
+                    Err(reason) => level.unread_sequences.push(UnreadSequence {
+                        map_selector: seed.map.map_selector,
+                        ordinal: seed.ordinal,
+                        resource: seed.word74,
+                        definition: seed.word78,
+                        reason,
+                    }),
+                }
+            }
+            _ => {}
+        }
+    }
+    for unread in &level.unread_sequences {
+        // Its trigger stalls when it reaches the spawn.
+        eprintln!(
+            "the sequence of trigger {} could not be read: {}",
+            unread.ordinal, unread.reason
+        );
+    }
+    let objectives = match objectives(assets) {
+        Ok(objectives) => Some(objectives),
+        Err(error) => {
+            eprintln!("mission objectives are unavailable: {error:#}");
+            None
+        }
+    };
+    Ok(LiveTriggers::new(Graph::new(seeds)?, level, objectives))
+}
+
+fn shape(map: &TriggerMap<'_>, trigger: &Trigger) -> Shape {
+    let common = trigger.common();
+    let placed = || -> Option<Shape> {
+        let input = factory::map_shape(
+            map.source,
+            map.data.descriptor.canonical_reference,
+            common.shape_index_raw?,
+        )
+        .ok()??;
+        shape71::placed_box(
+            input,
+            std::array::from_fn(|i| common.position_bits[i]),
+            std::array::from_fn(|i| common.rotation_bits[i]),
+        )
+        .ok()
+        .map(Shape::Box)
+    };
+    placed().unwrap_or(Shape::Unreadable)
+}
+
+/// The definition's script, from the resource the token names or, for an
+/// untyped token, the trigger's own map file. `None` when the trigger creates
+/// no sequence, which is not an error.
+fn sequence(
+    context: &MissionContext,
+    owner: &Edb,
+    token: u32,
+    definition: u32,
+) -> Result<Option<Sequence>, &'static str> {
+    if definition & 0x7f00_0000 != 0x0400_0000 {
+        return Ok(None);
+    }
+    let source = if token >> 24 == 0x01 {
+        context
+            .retained_resources()
+            .iter()
+            .find(|edb| edb.header.hash == token)
+            .ok_or("its resource is not loaded with the level")?
+    } else {
+        owner
+    };
+    let script = TriggerSequence::read(source, definition, SEQUENCE_COMMANDS)
+        .map_err(|_| "its script is malformed")?
+        .ok_or("its file has no such script")?;
+    Sequence::new(script)
+        .map(Some)
+        .ok_or("a trigger message in its script has unknown operands")
+}
+
+/// The native objective load, run once per level start.
+fn objectives(assets: &mut GameAssets) -> Result<ObjectiveRegistry> {
+    let edb = assets.load_edb(&format!("0x{OBJECTIVE_RESOURCE:08x}"))?;
+    let sheet = ObjectiveSheet::read(
+        &edb,
+        ge_assets::mission::objectives::Budget {
+            rows: OBJECTIVE_LIMIT,
+        },
+    )?;
+    let rows: Vec<ObjectiveRow> = sheet
+        .rows()
+        .iter()
+        .map(|row| ObjectiveRow {
+            key: row.key,
+            level_resource_raw: row.level_resource_raw,
+            title_text_raw: row.title_text_raw,
+            detail_text_raw: row.detail_text_raw,
+            hint_raw: row.hint_raw,
+            flag_raw: row.flag_raw,
+            difficulty_raw: row.difficulty_raw,
+            state_raw: row.state_raw,
+        })
+        .collect();
+    let mut registry = ObjectiveRegistry::new(OBJECTIVE_LIMIT, 64);
+    registry.load(LoadSource::Rows(&rows))?;
+    Ok(registry)
+}

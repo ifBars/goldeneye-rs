@@ -1,0 +1,66 @@
+//! Split-screen layout, a native stand-in: the original's two-player view
+//! rectangles and field of view are not reconstructed.
+use super::presentation::{AimPoint, CameraSnapshot};
+
+pub(crate) const MAX_PLAYERS: usize = crate::gameplay_input::local_players::MAX_LOCAL_PLAYERS;
+/// Pixels left unpainted between the two views.
+const GAP: u32 = 2;
+
+/// Where a player's feet are and which way the body faces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PlayerPose {
+    pub position: [f32; 3],
+    /// Radians; zero faces +Z.
+    pub yaw: f32,
+}
+
+/// What one player's part of the screen shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct PlayerView {
+    /// The view the latest camera update committed, with the split-screen
+    /// field of view already applied.
+    pub camera: Option<CameraSnapshot>,
+    /// Where the player aims in that view.
+    pub aim: Option<AimPoint>,
+    /// Where others see the player; `None` while dead.
+    pub pose: Option<PlayerPose>,
+    /// Where this player's recent shots landed.
+    pub impacts: super::live_weapon::Impacts,
+    pub status: super::status::PlayerStatus,
+    /// Guns on the ground, the same for every player.
+    pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
+}
+
+/// Each player's part of the window in pixels: x, y, width, height. Two
+/// players get the top and bottom halves.
+pub(crate) fn views(size: [u32; 2], players: usize) -> Vec<[u32; 4]> {
+    let [width, height] = size.map(|n| n.max(1));
+    if players < 2 || height < GAP + 2 {
+        return vec![[0, 0, width, height]; players.max(1)];
+    }
+    let half = (height - GAP) / 2;
+    vec![[0, 0, width, half], [0, height - half, width, half]]
+}
+
+/// [`views`] as fractions of the window.
+pub(crate) fn areas(size: [u32; 2], players: usize) -> [[f32; 4]; MAX_PLAYERS] {
+    let [width, height] = size.map(|n| n.max(1) as f32);
+    let views = views(size, players);
+    std::array::from_fn(|index| {
+        let [x, y, w, h] = views.get(index).copied().unwrap_or(views[0]);
+        let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
+        [x / width, y / height, w / width, h / height]
+    })
+}
+
+/// A half-height view that kept the full vertical angle would be stretched
+/// very wide, and one that kept the horizontal angle would be a slit. This
+/// shares the change between both.
+pub(crate) fn split_fov(degrees: f32) -> f32 {
+    let half = (degrees.to_radians() * 0.5).tan() * std::f32::consts::FRAC_1_SQRT_2;
+    (half.atan() * 2.).to_degrees()
+}
+
+#[cfg(test)]
+#[path = "tests/split.rs"]
+mod tests;
