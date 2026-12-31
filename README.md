@@ -58,6 +58,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
 | Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested, not wired into the game |
+| In-game sound | 🟨 **Partial**: footsteps and [event sounds](docs/in-game-sound.md) play; not yet heard with the real game; no music |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
