@@ -80,9 +80,10 @@ These need `--hidden --mute --frames`, and split screen chosen with
   aims, fires and sidesteps without touching the look stick, about 8 units from
   the target. The movement report counts `assist_slow_frames` and
   `assist_pull_frames`. With `off` both stay zero and the view never turns.
-- `--dev-gameplay-input 60:mouse:9000,0` pushes the held original pointer to the
-  right edge of its half. `last_cursor` in the movement report ends near `[1, 0]`
-  and `turn_frames` rises.
+- `--dev-gameplay-input 60:mouse:9000,9000` with the original style pushes the
+  held pointer to the bottom right corner of its half. In the movement report
+  `last_cursor` ends near `[1, 1]`, the corner of that half, `turn_frames` rises
+  and `pitch` is positive (down).
 
 ## Two players
 
