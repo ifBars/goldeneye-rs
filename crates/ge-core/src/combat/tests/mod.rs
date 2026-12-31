@@ -22,7 +22,12 @@ fn spec() -> WeaponSpec {
         magazine: 2,
         reserve: 3,
         shot_interval: 0.1,
-        reload_time: 0.5,
+        handling: Handling {
+            load: 0.3,
+            reload: 0.5,
+            lower: 0.1,
+            raise: 0.1,
+        },
         range: 50.,
         mode: FireMode::Semi,
         aimed_view: 30.,
@@ -87,7 +92,7 @@ fn a_burst_finishes_by_itself_and_stops_with_the_magazine() {
         assert!(weapon.step(PULL, DT).fired);
         let rest = (0..60)
             .map(|_| weapon.step(Controls::default(), DT))
-            .inspect(|events| assert!(!events.reload_started && !events.dry))
+            .inspect(|events| assert!(!events.dry))
             .filter(|events| events.fired)
             .count();
         1 + rest
@@ -105,11 +110,14 @@ fn a_pull_inside_the_interval_is_ignored_without_reloading() {
 #[test]
 fn an_empty_magazine_reloads_and_then_runs_dry() {
     let mut weapon = Weapon::new(spec()).unwrap();
-    for _ in 0..2 {
-        assert!(weapon.step(PULL, DT).fired);
-        idle(&mut weapon, 0.2);
-    }
-    assert!(weapon.step(PULL, DT).reload_started);
+    assert!(weapon.step(PULL, DT).fired);
+    idle(&mut weapon, 0.2);
+    assert!(weapon.step(PULL, DT).fired);
+    // By itself, once the last shot is over.
+    let waited = (0..60)
+        .take_while(|_| !weapon.step(Controls::default(), DT).reload_started)
+        .count();
+    assert!((1..20).contains(&waited), "{waited}");
     assert!(weapon.reloading());
     assert!(!weapon.step(PULL, DT).fired, "a reload blocks the trigger");
     assert_eq!(idle(&mut weapon, 0.6), 1);
@@ -122,10 +130,12 @@ fn an_empty_magazine_reloads_and_then_runs_dry() {
     );
     // A partial reload moves only what is left.
     assert!(weapon.step(PULL, DT).fired);
-    idle(&mut weapon, 0.2);
-    assert!(weapon.step(PULL, DT).fired);
     assert!(weapon.step(RELOAD, DT).reload_started);
     idle(&mut weapon, 0.6);
+    let left = weapon.ammo();
+    assert_eq!((left.magazine, left.reserve), (2, 0));
+    assert!(weapon.step(PULL, DT).fired);
+    idle(&mut weapon, 0.2);
     assert_eq!(
         weapon.ammo(),
         Ammo {
@@ -165,7 +175,10 @@ fn unusable_numbers_are_rejected() {
             ..spec()
         },
         WeaponSpec {
-            reload_time: -1.,
+            handling: Handling {
+                raise: -1.,
+                ..spec().handling
+            },
             ..spec()
         },
     ] {

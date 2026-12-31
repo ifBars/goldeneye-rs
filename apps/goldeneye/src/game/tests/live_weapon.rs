@@ -158,17 +158,19 @@ fn every_layout_switches_guns_once_per_press() {
     ] {
         let mut weapon = LiveWeapon::default();
         weapon.equip(Arsenal::new(vec![gun(1, 5), gun(2, 9)]).unwrap());
-        let mut magazine = |buttons| {
-            weapon
-                .step(0, Some((device, buttons)), centred(), DT)
-                .unwrap();
+        let mut magazine_after = |buttons| {
+            for _ in 0..60 {
+                weapon
+                    .step(0, Some((device, buttons)), centred(), DT)
+                    .unwrap();
+            }
             weapon.ammo().unwrap().magazine
         };
-        assert_eq!(magazine(Buttons::NONE), 5);
-        assert_eq!(magazine(button), 9, "{device:?}");
-        assert_eq!(magazine(button), 9, "held");
-        magazine(Buttons::NONE);
-        assert_eq!(magazine(button), 5);
+        assert_eq!(magazine_after(Buttons::NONE), 5);
+        assert_eq!(magazine_after(button), 9, "{device:?}");
+        assert_eq!(magazine_after(button), 9, "held");
+        magazine_after(Buttons::NONE);
+        assert_eq!(magazine_after(button), 5);
     }
 }
 
