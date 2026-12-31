@@ -26,7 +26,8 @@ const BANK_BYTES: u64 = 64 * 1024 * 1024;
 
 enum Request {
     Banks(Vec<u32>),
-    Sound(u32),
+    /// The epoch comes back with the reply.
+    Sound(u32, u32),
 }
 
 pub(super) enum Reply {
@@ -34,6 +35,8 @@ pub(super) enum Reply {
     Weapons(BTreeMap<u32, WeaponSounds>),
     Sound {
         sound: u32,
+        /// The library's epoch when it was asked for.
+        epoch: u32,
         program: Result<Program>,
     },
 }
@@ -41,6 +44,8 @@ pub(super) enum Reply {
 pub(super) struct Library {
     disc: PathBuf,
     banks: Vec<u32>,
+    /// Counts bank changes, so an old "not found" can be told from a new one.
+    pub epoch: u32,
     worker: Option<Worker>,
 }
 
@@ -55,6 +60,7 @@ impl Library {
         Self {
             disc,
             banks: Vec::new(),
+            epoch: 0,
             worker: None,
         }
     }
@@ -62,6 +68,7 @@ impl Library {
     /// The level's banks, searched after the common one.
     pub fn use_banks(&mut self, banks: Vec<u32>) {
         self.banks = banks;
+        self.epoch += 1;
         if let Some(worker) = &self.worker {
             worker.send(Request::Banks(self.banks.clone()));
         }
@@ -74,7 +81,7 @@ impl Library {
         }
         self.worker
             .as_ref()
-            .is_some_and(|worker| worker.send(Request::Sound(sound)))
+            .is_some_and(|worker| worker.send(Request::Sound(sound, self.epoch)))
     }
 
     pub fn poll(&self) -> Option<Reply> {
@@ -100,9 +107,14 @@ impl Worker {
                 while let Ok(request) = incoming.recv() {
                     match request {
                         Request::Banks(banks) => source.use_banks(banks),
-                        Request::Sound(sound) => {
+                        Request::Sound(sound, epoch) => {
                             let program = source.decode(sound);
-                            if outgoing.send(Reply::Sound { sound, program }).is_err() {
+                            let reply = Reply::Sound {
+                                sound,
+                                epoch,
+                                program,
+                            };
+                            if outgoing.send(reply).is_err() {
                                 break;
                             }
                         }

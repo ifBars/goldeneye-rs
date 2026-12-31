@@ -59,7 +59,9 @@ the default pistol, as does the stand-in gun, which has no source key.
 
 Banks searched, in order: `0x2d500001`, `0x2d500014`, `0x2d500019`, then the level
 row's `+0x50`, `+0x54` and `+0x58`. A gun's sounds are then looked for in the gun's
-own bank, the first word of its group 6 row.
+own bank, the last word of its group 6 row. Shared sounds and those of the starting
+guns load while the match loads; the report's `stand_in_times` lists when a made-up
+sound still had to answer.
 
 Two kinds of wave are read, and each is checked before it can be heard:
 

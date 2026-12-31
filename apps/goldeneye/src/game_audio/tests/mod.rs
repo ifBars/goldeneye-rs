@@ -201,3 +201,20 @@ fn a_muted_game_reports_what_it_would_have_played() {
     assert_eq!(evidence.sounds["0x2d700001"].triggered, 2);
     assert_eq!(evidence.sounds["0x2d700002"].triggered, 1);
 }
+
+#[test]
+fn a_sound_missing_from_the_last_levels_banks_is_asked_for_again() {
+    let mut game = audio();
+    let sound = 0x2d70_0001;
+    let missing = |epoch| Reply::Sound {
+        sound,
+        epoch,
+        program: Err(anyhow::anyhow!("absent")),
+    };
+    game.sounds.insert(sound, Slot::Loading);
+    game.library.use_banks(vec![0x2d50_1234]);
+    game.accept(missing(0));
+    assert!(matches!(game.sounds[&sound], Slot::Loading));
+    game.accept(missing(1));
+    assert!(matches!(game.sounds[&sound], Slot::Missing));
+}

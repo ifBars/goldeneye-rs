@@ -443,6 +443,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
+    playback.expect_guns(
+        weapon
+            .iter()
+            .chain([&versus_guns])
+            .flat_map(|guns| guns.guns())
+            .map(|gun| gun.id().inventory_key),
+    );
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_guns);

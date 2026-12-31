@@ -12,6 +12,7 @@ mod stand_in;
 use std::{
     collections::{BTreeMap, VecDeque},
     path::PathBuf,
+    time::Instant,
 };
 
 use ge_core::sound::{Cue, Heard, Listener, Random, SoundEvent, hear};
@@ -47,6 +48,8 @@ pub struct Evidence {
     pub missing_sounds: Vec<String>,
     /// How each kind of event was answered.
     pub cues: BTreeMap<String, CueCount>,
+    /// When the first stand-ins answered, in seconds since the level began.
+    pub stand_in_times: Vec<String>,
     /// Every sound asked for, by resource.
     pub sounds: BTreeMap<String, SoundReport>,
     pub scope: &'static str,
@@ -73,6 +76,8 @@ pub struct SoundReport {
     pub triggered: u64,
 }
 
+const STAND_IN_TIMES: usize = 32;
+
 const SCOPE: &str = "In-game cues on the host mixer. Layer choice, volumes, pitch, ranges and the nearest-listener rule follow the source. The falloff bend is a fit, footstep timing, stereo placement and random numbers are host stand-ins, and cues without a ready source sound use authored noises. Without an output, started counts the voices that would have played.";
 
 pub struct GameAudio {
@@ -83,6 +88,9 @@ pub struct GameAudio {
     arrivals: VecDeque<u32>,
     cached_samples: usize,
     stand_ins: BTreeMap<stand_in::Kind, Program>,
+    /// Guns whose sounds are wanted before anyone fires.
+    guns: Vec<u32>,
+    level_began: Instant,
     random: Random,
     reports: BTreeMap<u32, SoundReport>,
     evidence: Evidence,
@@ -97,6 +105,8 @@ impl GameAudio {
             arrivals: VecDeque::new(),
             cached_samples: 0,
             stand_ins: BTreeMap::new(),
+            guns: vec![0],
+            level_began: Instant::now(),
             random: Random::default(),
             reports: BTreeMap::new(),
             evidence: Evidence {
@@ -106,13 +116,26 @@ impl GameAudio {
         }
     }
 
+    /// The guns players start with, by inventory key.
+    pub fn expect_guns(&mut self, keys: impl IntoIterator<Item = u32>) {
+        self.guns.extend(keys);
+    }
+
+    /// Starts loading while the level does, so its first sounds are ready.
+    pub fn prepare(&mut self) {
+        for gun in self.guns.clone() {
+            self.preload(gun);
+        }
+    }
+
     /// A level named its banks: search those, and prepare the cues that are
     /// known before any of them happens.
     pub fn enter_level(&mut self, banks: Vec<u32>) {
         self.library.use_banks(banks);
         // A sound absent from the last level's banks may be in this one's.
-        self.sounds.retain(|_, slot| matches!(slot, Slot::Ready(_)));
-        self.preload(0);
+        self.sounds.retain(|_, slot| !matches!(slot, Slot::Missing));
+        self.level_began = Instant::now();
+        self.prepare();
     }
 
     fn preload(&mut self, weapon: u32) {
@@ -174,6 +197,13 @@ impl GameAudio {
             let program = self.stand_ins.entry(kind).or_insert_with(|| kind.program());
             stage.evidence.stand_ins += 1;
             stage.start(0, program, 0.);
+            if self.evidence.stand_in_times.len() < STAND_IN_TIMES {
+                let seconds = self.level_began.elapsed().as_secs_f32();
+                let cue = name(event.cue);
+                self.evidence
+                    .stand_in_times
+                    .push(format!("{seconds:.2} {cue}"));
+            }
             count(&mut self.evidence, |cue| cue.stand_in += 1);
             return;
         }
@@ -185,33 +215,10 @@ impl GameAudio {
         count(&mut self.evidence, |cue| cue.silent += 1);
     }
 
-    fn receive(&mut self) {
+    /// Takes finished sounds. Call every frame, a level being loaded or not.
+    pub fn receive(&mut self) {
         while let Some(reply) = self.library.poll() {
-            let (sound, program) = match reply {
-                Reply::Weapons(weapons) => {
-                    self.choices.weapons = weapons;
-                    self.preload(0);
-                    continue;
-                }
-                Reply::Sound { sound, program } => (sound, program),
-            };
-            let report = self.reports.entry(sound).or_default();
-            let slot = match program {
-                Ok(program) => {
-                    report.loaded = true;
-                    report.error = None;
-                    report.skipped_layers.clone_from(&program.skipped);
-                    self.cached_samples += program.samples();
-                    self.arrivals.push_back(sound);
-                    Slot::Ready(program)
-                }
-                Err(error) => {
-                    eprintln!("in-game sound {sound:#010x} unavailable: {error:#}");
-                    report.error = Some(format!("{error:#}"));
-                    Slot::Missing
-                }
-            };
-            self.sounds.insert(sound, slot);
+            self.accept(reply);
         }
         // The newest sound always stays, whatever its size.
         while self.cached_samples > CACHE_SAMPLES && self.arrivals.len() > 1 {
@@ -223,6 +230,44 @@ impl GameAudio {
                 self.cached_samples -= program.samples();
             }
         }
+    }
+
+    fn accept(&mut self, reply: Reply) {
+        let (sound, program) = match reply {
+            Reply::Weapons(weapons) => {
+                self.choices.weapons = weapons;
+                self.prepare();
+                return;
+            }
+            Reply::Sound {
+                sound,
+                epoch,
+                program: Err(_),
+            } if epoch != self.library.epoch => {
+                // Another level's banks may hold it.
+                self.sounds.remove(&sound);
+                request(&mut self.sounds, &mut self.library, sound);
+                return;
+            }
+            Reply::Sound { sound, program, .. } => (sound, program),
+        };
+        let report = self.reports.entry(sound).or_default();
+        let slot = match program {
+            Ok(program) => {
+                report.loaded = true;
+                report.error = None;
+                report.skipped_layers.clone_from(&program.skipped);
+                self.cached_samples += program.samples();
+                self.arrivals.push_back(sound);
+                Slot::Ready(program)
+            }
+            Err(error) => {
+                eprintln!("in-game sound {sound:#010x} unavailable: {error:#}");
+                report.error = Some(format!("{error:#}"));
+                Slot::Missing
+            }
+        };
+        self.sounds.insert(sound, slot);
     }
 
     pub fn evidence(&self) -> Evidence {

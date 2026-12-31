@@ -75,7 +75,7 @@ fn from_sheet(
         let words = sounds.words::<ROW_WORDS>(index)?;
         let at = |offset: usize| Some(words[offset / 4]).filter(|&sound| sound != NONE);
         let entry = WeaponSounds {
-            bank: at(0).filter(|bank| bank >> 16 == BANK_CLASS),
+            bank: at(0x64).filter(|bank| bank >> 16 == BANK_CLASS),
             split_screen_shot: [0x14, 0x18, 0x1c].into_iter().filter_map(at).collect(),
             dry_fire: at(0x2c),
             simple_reload: at(0x58),

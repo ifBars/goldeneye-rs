@@ -251,6 +251,9 @@ impl Playback {
     /// allowing the accepted menu effect to finish. Focus pause remains separate.
     pub fn set_session_suspended(&mut self, suspended: bool) -> Result<()> {
         self.session_suspended = suspended;
+        if suspended {
+            self.game_audio.prepare();
+        }
         if let Some(audio) = &mut self.audio {
             audio.stop_placed(None);
         }
@@ -271,6 +274,10 @@ impl Playback {
                 Err(error) => eprintln!("audio output lost: {error:#}"),
             }
         }
+    }
+    /// The guns players may start a game with, by inventory key.
+    pub fn expect_guns(&mut self, keys: impl IntoIterator<Item = u32>) {
+        self.game_audio.expect_guns(keys);
     }
     pub fn enter_level(&mut self, sound_banks: Vec<u32>) {
         self.game_audio.enter_level(sound_banks);
@@ -331,6 +338,7 @@ impl Playback {
     }
     pub fn tick(&mut self, elapsed: Duration) -> Result<Option<RgbaImage>> {
         self.apply_gains()?;
+        self.game_audio.receive();
         if self.session_suspended {
             self.recover_output();
             return Ok(None);

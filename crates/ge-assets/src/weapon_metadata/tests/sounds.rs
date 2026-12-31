@@ -28,7 +28,7 @@ fn fixture(sound_rows: u32) -> Vec<u8> {
             put(&mut bytes, SOUNDS + 4 + row * 0x68 + word * 4, sound);
         }
     }
-    put(&mut bytes, SOUNDS + 4, 0x2d50_0036);
+    put(&mut bytes, SOUNDS + 4 + 0x64, 0x2d50_0036);
     put(&mut bytes, SOUNDS + 4 + 0x18, NONE);
     put(&mut bytes, SOUNDS + 4 + 0x2c, NONE);
     bytes
