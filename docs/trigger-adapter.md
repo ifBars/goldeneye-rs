@@ -150,6 +150,12 @@ A sequence waits at its wait records: for a resource, a message, a time, a shot 
 forever. Messages 3 to 12 jump to its segments. The order of commands within a
 frame is the stored one.
 
+An `Actor12` spawner orders its character (`live_triggers/character.rs`) and
+hears back where it is, its script events and its end. Until something calls
+`serve_characters`, no spawn succeeds and the spawner is listed as unanswered.
+A state change (event 0x10c) puts the state in script variable 4; a death (0x103)
+carries nothing.
+
 A shooting-range target is an upright box with the original board's size
 (`live_triggers/target.rs`). It is there, and drawn, only while its sequence waits
 for a shot; the original swings the model up and down on a hinge. A player's

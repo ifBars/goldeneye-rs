@@ -6,6 +6,7 @@
 //! nobody supplies stalls only the trigger that needed it; the evidence counts
 //! every stall and every effect that was reached but not performed.
 pub(super) mod build;
+mod character;
 mod evidence;
 mod host;
 pub(super) mod pickup;
@@ -31,6 +32,8 @@ use ge_core::{
     },
 };
 
+use character::Characters;
+pub(super) use character::{CharacterOrder, CharacterReport};
 pub use evidence::Evidence;
 #[cfg(test)]
 pub use evidence::LevelExit;
@@ -107,6 +110,8 @@ pub(super) struct Volume {
     /// Row number in the source map.
     pub row: u16,
     pub position: [f32; 3],
+    /// Radians, about the upright axis.
+    pub yaw: f32,
     /// `None` when the constructor's radius is not known.
     pub radius_squared: Option<f32>,
     pub shape: Option<Shape>,
@@ -144,6 +149,7 @@ struct State {
     reference_point: Option<[f32; 3]>,
     prompt_fade: f32,
     targets_shot: u64,
+    characters: Characters,
     /// Guns now lying in the level, by their trigger.
     lying: Vec<TriggerId>,
     sequence_busy: bool,
@@ -179,6 +185,7 @@ impl LiveTriggers {
                 prompt_fade: 0.0,
                 lying: Vec::new(),
                 targets_shot: 0,
+                characters: Characters::default(),
                 sequence_busy: false,
                 starting: false,
                 tally: Tally::default(),
@@ -231,13 +238,66 @@ impl LiveTriggers {
         self.passes += 1;
         self.state.frame = self.passes;
         self.state.prompt_fade = (self.state.prompt_fade - frame.seconds).max(0.0);
+        for (trigger, report) in std::mem::take(&mut self.state.characters.reports) {
+            self.hear(frame, resources, hands.as_deref_mut(), trigger, report);
+        }
         self.drive(frame, resources, hands.as_deref_mut(), |runtime, host| {
             vec![runtime.tree_pass(host)]
         });
+        // An update without its item means the character was lost.
+        for (trigger, character) in &self.state.characters.living {
+            self.runtime.attach_item(*trigger, character.item);
+        }
         self.play_sequences(frame, resources, hands);
         let shown = std::mem::take(&mut self.state.hud);
         self.hud_requests += shown.len() as u64;
         shown
+    }
+
+    /// Applies one report of a character that still lives.
+    fn hear(
+        &mut self,
+        frame: &Frame,
+        resources: &mut dyn Resources,
+        hands: Option<&mut Hands<'_>>,
+        trigger: TriggerId,
+        report: CharacterReport,
+    ) {
+        let characters = &mut self.state.characters;
+        let Some(character) = characters.living.get_mut(&trigger) else {
+            return;
+        };
+        match report {
+            CharacterReport::Moved(position) => character.position = position,
+            CharacterReport::Gone => {
+                let item = character.item;
+                characters.living.remove(&trigger);
+                self.runtime.item_gone(trigger, item);
+            }
+            CharacterReport::Event { event, word } => {
+                self.drive(frame, resources, hands, |runtime, host| {
+                    vec![runtime.character_event(host, trigger, event, word)]
+                });
+            }
+        }
+    }
+
+    /// Lets spawners succeed. Call it once if the orders are carried out.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn serve_characters(&mut self) {
+        self.state.characters.served = true;
+    }
+
+    /// What the passes since the last call want done with characters.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn take_character_orders(&mut self) -> Vec<CharacterOrder> {
+        std::mem::take(&mut self.state.characters.orders)
+    }
+
+    /// Queues what a character did. The next pass hears it first, in order.
+    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
+    pub fn report_character(&mut self, trigger: TriggerId, report: CharacterReport) {
+        self.state.characters.reports.push((trigger, report));
     }
 
     fn play_sequences(
@@ -375,6 +435,7 @@ impl LiveTriggers {
             hud_requests: self.hud_requests,
             placed_guns: self.level.guns.len(),
             targets_shot: self.state.targets_shot,
+            characters_spawned: self.state.characters.spawned,
             sequences_playing: self.state.playing.len(),
             sequence_busy: self.state.sequence_busy,
             level_exit: self.exit.map(evidence::LevelExit::from),

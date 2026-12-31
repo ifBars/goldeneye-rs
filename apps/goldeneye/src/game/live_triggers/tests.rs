@@ -143,6 +143,7 @@ fn level() -> LiveTriggers {
             let volume = Volume {
                 row: seed.ordinal,
                 position: [f32::from_bits(seed.position_bits[0]), 0.0, 0.0],
+                yaw: 0.5,
                 radius_squared: seed.radius_squared_bits.map(f32::from_bits),
                 shape: None,
             };
@@ -600,4 +601,71 @@ fn a_shot_target_reports_its_hit_once() {
     assert_eq!(shown, [HudRequest::ShowHint(HINT)]);
     assert!(level.boards().is_empty());
     assert_eq!(level.evidence().targets_shot, 1);
+}
+
+/// Its script completes the goal when the character dies.
+#[test]
+fn a_spawned_character_is_ordered_heard_and_removed() {
+    let spawner = |level: &mut LiveTriggers| {
+        let mut seed = seed(GOAL, TriggerKind::Actor12, 0.0);
+        seed.property_mask = property::ANIMATOR;
+        seed.animator_index_raw = 0;
+        level.runtime = Runtime::new(Graph::new(vec![seed]).unwrap(), Kinds::tutorial());
+        level.runtime.set_halt_policy(HaltPolicy::Continue);
+        let mut program = (*goal_program()).clone();
+        program.event_states = [0xff; EVENT_SLOTS];
+        program.event_states[4] = 0; // 0x103
+        program.instructions = vec![
+            Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
+            Instruction::new(0x17, 0, 0, 0, 0, 0),
+        ];
+        level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+        level.serve_characters();
+    };
+    let mut level = level();
+    spawner(&mut level);
+    run(&mut level, 0.0, 4);
+    let orders = level.take_character_orders();
+    let [
+        CharacterOrder::Spawn {
+            trigger,
+            row: 1,
+            position,
+            yaw,
+        },
+    ] = orders[..]
+    else {
+        panic!("{orders:?}");
+    };
+    assert_eq!((trigger, position, yaw), (id(GOAL), [0.0; 3], 0.5));
+    run(&mut level, 0.0, 20);
+    assert!(level.take_character_orders().is_empty(), "one at a time");
+    assert_eq!(level.evidence().active_triggers, 1);
+
+    let death = CharacterReport::Event {
+        event: 0x103,
+        word: 0,
+    };
+    level.report_character(id(GOAL), CharacterReport::Moved([1.0, 0.0, 0.0]));
+    level.report_character(id(GOAL), death);
+    level.report_character(id(GOAL), CharacterReport::Gone);
+    level.report_character(id(GOAL), death);
+    run(&mut level, 0.0, 1);
+    let evidence = level.evidence();
+    assert_eq!(evidence.objectives_by_state, BTreeMap::from([(2, 1)]));
+    assert_eq!(evidence.active_triggers, 0);
+    run(&mut level, 0.0, 20);
+    assert!(level.take_character_orders().is_empty(), "it stays dead");
+    assert!(level.evidence().stalls.is_empty());
+
+    // Everybody walks away, so it fades and is taken away.
+    spawner(&mut level);
+    run(&mut level, 0.0, 4);
+    level.take_character_orders();
+    level.report_character(id(GOAL), CharacterReport::Moved([4.0, 0.0, 0.0]));
+    run(&mut level, 50.0, 40);
+    assert!(level.take_character_orders().is_empty());
+    run(&mut level, 50.0, 20);
+    let orders = level.take_character_orders();
+    assert_eq!(orders, [CharacterOrder::Remove(id(GOAL))]);
 }

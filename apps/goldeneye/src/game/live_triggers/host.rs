@@ -18,6 +18,7 @@ use ge_core::mission::{
     },
 };
 
+use super::{CharacterOrder, character::Character};
 use super::{Frame, Hands, HudRequest, Level, Resources, State, pickup, sequence::Playing};
 
 /// Identities made here start above every item and registration-time animator.
@@ -48,6 +49,32 @@ impl Host<'_, '_> {
     fn delete_sequence(&mut self, item: ItemHandle) -> bool {
         let playing = self.state.playing.iter_mut().find(|p| p.item == item);
         playing.map(|playing| playing.deleted = true).is_some()
+    }
+
+    /// Orders a trigger's character, if somebody will carry that out.
+    fn spawn(&mut self, trigger: TriggerId) -> bool {
+        let Some(volume) = self.level.volumes.get(&trigger) else {
+            return false;
+        };
+        if !self.state.characters.served {
+            return false;
+        }
+        let item = ItemHandle(self.instance());
+        let characters = &mut self.state.characters;
+        let character = Character {
+            item,
+            position: volume.position,
+            fade: 1.0,
+        };
+        characters.living.insert(trigger, character);
+        characters.spawned += 1;
+        characters.orders.push(CharacterOrder::Spawn {
+            trigger,
+            row: volume.row,
+            position: volume.position,
+            yaw: volume.yaw,
+        });
+        true
     }
 
     /// Passes a trigger's message on to its sequence.
@@ -178,6 +205,7 @@ impl Effects for Host<'_, '_> {
             }
             // Sequences have no item lists to leave.
             AttachedOp::Detach => AttachedOutcome::Done,
+            AttachedOp::Release if self.state.characters.remove(trigger) => AttachedOutcome::Done,
             AttachedOp::Release => {
                 if !item.is_some_and(|item| self.delete_sequence(item)) {
                     self.state.tally.omit("attached item release");
@@ -216,6 +244,20 @@ impl Services for Host<'_, '_> {
             }
             Work::Trigger(Request::ItemDelete(item))
                 if self.delete_sequence(ItemHandle(item.0)) => {}
+            Work::Kind(KindEffect::Actor12MarkActor) => {
+                self.state.characters.remove(trigger);
+            }
+            Work::Kind(KindEffect::Actor12SetFade { value_bits }) => {
+                if let Some(character) = self.state.characters.living.get_mut(&trigger) {
+                    character.fade = f32::from_bits(value_bits);
+                }
+            }
+            Work::Kind(KindEffect::Actor12OrderPlayer)
+                if self.state.characters.living.contains_key(&trigger) =>
+            {
+                let order = CharacterOrder::FacePlayer(trigger);
+                self.state.characters.orders.push(order);
+            }
             // Only the gun itself is drawn; its item is not built.
             Work::Kind(KindEffect::RangeSpawn) if self.level.guns.contains_key(&trigger) => {
                 if !self.state.lying.contains(&trigger) {
@@ -266,6 +308,16 @@ impl Services for Host<'_, '_> {
             KindEffect::Actor12InWindow => {
                 return self.player_inside(trigger).map(KindReply::Flag);
             }
+            KindEffect::Actor12Spawn if self.spawn(trigger) => {
+                return Some(KindReply::Flag(true));
+            }
+            // A living character is awake, and every room is resident.
+            KindEffect::Actor12ActorIdle => return Some(KindReply::Flag(false)),
+            KindEffect::Actor12ActorResident => return Some(KindReply::Flag(true)),
+            KindEffect::Actor12Fade => {
+                let character = self.state.characters.living.get(&trigger)?;
+                return Some(KindReply::Value(character.fade.to_bits()));
+            }
             KindEffect::PickupTake { .. } => {
                 let reply = self.take(trigger, effect);
                 if reply.is_none() {
@@ -284,6 +336,10 @@ impl Services for Host<'_, '_> {
             return None;
         };
         Some(KindReply::Spawned(Some(HandlerItem(item.0))))
+    }
+    fn actor_position(&mut self, trigger: TriggerId) -> Option<[f32; 3]> {
+        let character = self.state.characters.living.get(&trigger)?;
+        Some(character.position)
     }
     fn player_exists(&mut self) -> Option<bool> {
         Some(true)

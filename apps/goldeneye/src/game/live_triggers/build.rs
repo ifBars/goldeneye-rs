@@ -76,6 +76,7 @@ pub(in crate::game) fn build(
             Volume {
                 row: seed.ordinal,
                 position: std::array::from_fn(|i| f32::from_bits(seed.position_bits[i])),
+                yaw: f32::from_bits(trigger.common().rotation_bits[1]),
                 radius_squared: seed.radius_squared_bits.map(f32::from_bits),
                 shape: (seed.property_mask & property::SHAPE != 0).then(|| shape(map, trigger)),
             },
