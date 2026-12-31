@@ -26,6 +26,8 @@ fn spec() -> WeaponSpec {
         range: 50.,
         mode: FireMode::Semi,
         aimed_view: 30.,
+        hip: STAND_IN_STEADINESS,
+        aimed: STAND_IN_STEADINESS,
     }
 }
 

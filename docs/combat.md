@@ -26,6 +26,10 @@ the heights that divide the body are authored.
   the original. The view narrows from 49 degrees to the gun's own angle, which
   comes from its row. The easing between them is authored. Reloading, switching
   and falling lower the gun.
+- `Accuracy` runs from 0 to 1 and opens or closes the reticle. Running, falling
+  and each shot lower it, and standing still brings it back, by the original's
+  formula. The numbers for each gun are authored until the columns in its row are
+  told apart. Shots do not spread: they go exactly where the reticle points.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.

@@ -110,6 +110,9 @@ fn spec(row: &CombatRow) -> Result<WeaponSpec> {
         range: row.projectile_speed * row.projectile_life,
         mode,
         aimed_view: row.multiplayer_aimed_view,
+        // The row has its own; which column is which is still open.
+        hip: STAND_IN_PISTOL.hip,
+        aimed: STAND_IN_PISTOL.aimed,
     })
 }
 

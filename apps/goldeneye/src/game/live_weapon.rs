@@ -5,7 +5,10 @@
 use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
-    combat::{Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, StepEvents, resolve_shot},
+    combat::{
+        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, Steadiness,
+        StepEvents, resolve_shot,
+    },
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
@@ -72,6 +75,7 @@ pub(super) struct View {
 pub(super) struct LiveWeapon {
     guns: Arsenal,
     sights: Sights,
+    accuracy: Accuracy,
     presses: Presses,
     impacts: Impacts,
     events: StepEvents,
@@ -82,6 +86,7 @@ impl LiveWeapon {
     /// Replaces everything carried, as on a spawn.
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
+        self.accuracy = Accuracy::default();
         self.evidence.ammo = self.ammo();
     }
 
@@ -92,8 +97,15 @@ impl LiveWeapon {
     }
 
     /// Raises or lowers the gun, after [`Self::step`]. `steady` is false for a
-    /// player who cannot aim now.
-    pub fn aim(&mut self, held: Option<(ControlDevice, Buttons)>, steady: bool, dt: f32) {
+    /// player who cannot aim now, and `push` is how far the move stick is
+    /// pushed, from 0 to 1.
+    pub fn aim(
+        &mut self,
+        held: Option<(ControlDevice, Buttons)>,
+        steady: bool,
+        push: f32,
+        dt: f32,
+    ) {
         let pressed = held.is_some_and(|(device, held)| held.contains(aim_button(device)));
         let gun = self
             .guns
@@ -101,6 +113,29 @@ impl LiveWeapon {
             .filter(|_| pressed && steady && self.guns.ready());
         self.sights.step(gun.map(|gun| gun.spec().aimed_view), dt);
         self.evidence.aimed_frames += u64::from(self.sights.aiming());
+        if let Some(numbers) = self.steadiness() {
+            let push = if steady { push } else { 1. };
+            self.accuracy.step(&numbers, push, self.events.fired, dt);
+        }
+    }
+
+    fn steadiness(&self) -> Option<Steadiness> {
+        let spec = self.guns.held()?.spec();
+        Some(if self.sights.aiming() {
+            spec.aimed
+        } else {
+            spec.hip
+        })
+    }
+
+    /// How steady the gun is, from 0 to 1, for the reticle's arms. `None`
+    /// without a gun.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "The match display will draw it.")
+    )]
+    pub fn accuracy(&self) -> Option<f32> {
+        Some(self.accuracy.value(&self.steadiness()?))
     }
 
     pub fn raised(&self) -> Raised {

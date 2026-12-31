@@ -2,6 +2,8 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
+use super::Steadiness;
+
 /// Damage by distance, as fractions of full health: flat up to the near
 /// distance, linear to the far one and flat beyond.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -60,6 +62,8 @@ pub struct WeaponSpec {
     pub mode: FireMode,
     /// View angle while aiming, top to bottom, in degrees.
     pub aimed_view: f32,
+    pub hip: Steadiness,
+    pub aimed: Steadiness,
 }
 
 /// Seconds of summed frame times that may be missing when a wait ends.
@@ -75,6 +79,20 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     range: 200.,
     mode: FireMode::Semi,
     aimed_view: 35.,
+    hip: STAND_IN_STEADINESS,
+    aimed: Steadiness {
+        still: 1.,
+        moving: 0.9,
+        ..STAND_IN_STEADINESS
+    },
+};
+
+/// Authored, like the pistol.
+pub const STAND_IN_STEADINESS: Steadiness = Steadiness {
+    still: 0.9,
+    moving: 0.7,
+    kick: 0.5,
+    recovery_seconds: 0.8,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -137,6 +155,10 @@ impl Weapon {
         ensure!(
             spec.aimed_view > 0. && spec.aimed_view < 180.,
             "weapon aimed view is not an angle"
+        );
+        ensure!(
+            spec.hip.usable() && spec.aimed.usable(),
+            "weapon accuracy numbers are out of range"
         );
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
         ensure!(

@@ -189,7 +189,7 @@ impl LoadedMission {
             });
             let held = held.filter(|_| acts);
             shots.extend(weapon.step(slot, held, sight, dt)?);
-            weapon.aim(held, !movement.falling(), dt);
+            weapon.aim(held, !movement.falling(), movement.push(), dt);
         }
         let map = stage(&self.context, self.versus.as_ref());
         let mut hits = Vec::new();

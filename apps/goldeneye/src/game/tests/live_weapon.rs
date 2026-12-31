@@ -176,7 +176,7 @@ fn every_layout_aims_while_the_button_is_held_and_the_gun_is_ready() {
             for _ in 0..count {
                 let held = Some((device, buttons));
                 weapon.step(0, held, centred(), DT).unwrap();
-                weapon.aim(held, steady, DT);
+                weapon.aim(held, steady, 0., DT);
             }
             weapon.raised()
         };
@@ -192,4 +192,22 @@ fn every_layout_aims_while_the_button_is_held_and_the_gun_is_ready() {
         frames(Buttons::NONE, true, 30);
         assert!(!frames(button | reload, true, 1).aiming, "{device:?}");
     }
+}
+
+#[test]
+fn accuracy_drops_with_a_shot_a_run_or_a_fall() {
+    let after = |buttons, steady, push| {
+        let mut weapon = armed();
+        let held = Some((ControlDevice::Remote, buttons));
+        weapon.step(0, held, centred(), DT).unwrap();
+        weapon.aim(held, steady, push, DT);
+        weapon.accuracy().unwrap()
+    };
+    let rest = after(Buttons::NONE, true, 0.);
+    assert_eq!(rest, STAND_IN_PISTOL.hip.still);
+    assert!(after(Buttons::B, true, 0.) < rest);
+    assert!(after(Buttons::NONE, true, 1.) < rest);
+    assert!(after(Buttons::NONE, false, 0.) < rest);
+    assert!(after(Buttons::Z, true, 0.) > rest);
+    assert_eq!(LiveWeapon::default().accuracy(), None);
 }

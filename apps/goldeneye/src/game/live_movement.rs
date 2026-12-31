@@ -348,6 +348,12 @@ impl LiveMovement {
         self.held
     }
 
+    /// How far the move stick was pushed in the last frame, from 0 to 1.
+    pub fn push(&self) -> f32 {
+        let [x, y] = self.evidence.last_move;
+        x.hypot(y).min(1.)
+    }
+
     pub fn crouch(&self) -> Crouch {
         self.crouch
     }
