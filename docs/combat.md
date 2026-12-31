@@ -22,6 +22,14 @@ the heights that divide the body are authored.
   in hand. These rules follow the original; the half second a switch takes and
   the switch button (the 1 key, a pad's top face button) are authored. Nothing
   places or drops guns in the world yet.
+- `Sights` raises the gun while aim is held: 0.24 seconds in and 0.2 out, as in
+  the original. The view narrows from 49 degrees to the gun's own angle, which
+  comes from its row. The easing between them is authored. Reloading, switching
+  and falling lower the gun.
+- `Accuracy` runs from 0 to 1 and opens or closes the reticle. Running, falling
+  and each shot lower it, and standing still brings it back, by the original's
+  formula. The numbers for each gun are authored until the columns in its row are
+  told apart. Shots do not spread: they go exactly where the reticle points.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
@@ -42,18 +50,24 @@ steps it after that player's camera is committed:
    filter. Characters, moving objects and glass are not tested. If the query
    fails, the shot passes through walls; the frame evidence counts such failures
    and the first one is printed.
-4. An orange dot marks each impact for 0.6 seconds, visible through walls.
+4. Aim is the right mouse button or the left trigger. `LiveWeapon::raised` hands
+   the zoom to the player's camera and to the next frame's movement, which walks
+   at the aiming speed. See [aiming](aiming.md) for how it slows turning.
+5. An orange dot marks each impact for 0.6 seconds, visible through walls.
 
 A match must resolve every player's shot against the same bodies before it
 applies damage, so frame order cannot decide a duel.
 
 The Tutorial player starts with item `02000830`, which has no ammunition, so
 nothing changes in New Game by default. `play --stand-in-weapon` starts it with
-the P99, and `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun.
+the P99, `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun, and
+`=loadout` with the main gun and sidearm of a new profile's multiplayer loadout
+(row `7d09001f` of sheet `14000038` in `0109003c`). Perks and equipment in that
+row are not read. Attachments are kept on the gun but change nothing yet.
 
 ## Numbers from the disc
 
-`weapon_metadata::find_combat` reads a gun's row and `game/original_gun.rs`
+`weapon_metadata::find_combat_row` reads a gun's row and `game/original_gun.rs`
 turns it into a `WeaponSpec`: starting mode, rate of fire, magazine, reserve and
 the multiplayer damage by distance. Damage in the sheet counts against a health
 of 100; `ge_core::combat` uses fractions of full health. Range is the bullet's
@@ -62,8 +76,8 @@ once.
 
 ## Not done
 
-- Reload times, spread, recoil, bullet flight, damage zones and sounds.
+- Reload times, spread and its change while aiming, recoil, bullet flight, damage zones and sounds.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
 - Pickups in the world, dropped guns and grenades.
-- A weapon model, muzzle flash and the ammunition display.
+- A model for each gun (every gun looks like the [pistol](split-screen.md#characters)) and muzzle flash.

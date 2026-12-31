@@ -1,5 +1,6 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
+use crate::character::{DrawnArms, DrawnPlayers, Grip, Placement, Stance};
+use crate::game::live_weapon::GunView;
 use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
 use crate::menu::{
@@ -279,7 +280,9 @@ impl GameplayGpu {
         self.last_encode = Instant::now();
         if let Some(characters) = &mut self.characters {
             for (player, view) in views.iter().enumerate() {
-                let stance = if view.crouched {
+                let stance = if view.falling {
+                    Stance::Falling
+                } else if view.crouch > 0.5 {
                     Stance::Crouched
                 } else {
                     Stance::Standing
@@ -312,6 +315,8 @@ impl GameplayGpu {
                     others.push(Figure {
                         feet: pose.position,
                         yaw: pose.yaw,
+                        height: ge_core::combat::Body::player(pose.position, view.crouch).height
+                            / ge_core::combat::STAND_IN_BODY.height,
                         color: PLAYER_COLORS[other],
                     });
                 }
@@ -321,8 +326,25 @@ impl GameplayGpu {
             // A living player with a weapon sees their own hands.
             let armed = view.status.ammo.is_some() && view.pose.is_some();
             if let Some(arms) = self.arms.as_mut().filter(|_| armed) {
+                let GunView {
+                    raised,
+                    shots,
+                    busy,
+                } = view.gun;
+                let grip = Grip {
+                    raised,
+                    shots,
+                    busy,
+                };
                 let view = (&camera.view, matrix);
-                arms.encode(queue, encoder, [color, depth], view, target, seconds)?;
+                arms.encode(
+                    queue,
+                    encoder,
+                    [color, depth],
+                    view,
+                    target,
+                    (grip, seconds),
+                )?;
             }
         }
         Ok(())
@@ -852,7 +874,13 @@ impl App<'_> {
             return Ok(());
         }
         let now = Instant::now();
+        let ran = self.game.frames_ran();
         self.game.poll()?;
+        if !self.game.is_active() {
+            self.keyboard_mouse.forget_unread();
+        } else if self.game.frames_ran() > ran {
+            self.keyboard_mouse.sample_read();
+        }
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
@@ -883,7 +911,9 @@ impl App<'_> {
                 player.aim.aspect = width as f32 / height as f32;
             }
         }
-        self.game.request_frame(now, players, self.movement_probe)?;
+        if self.game.request_frame(now, players, self.movement_probe)? {
+            self.keyboard_mouse.sample_sent();
+        }
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted
@@ -1015,8 +1045,9 @@ impl App<'_> {
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
                     } else if self.game.is_active() {
-                        // A held cursor is not pointing at anything.
-                        if !self.mouse_captured
+                        // A click fires once the player sees through their eyes,
+                        // so the Back label works only while loading.
+                        if self.game.camera_snapshot().is_none()
                             && self.last_cursor.is_some_and(|position| {
                                 crate::game::view::hit_back([position.x, position.y], size)
                             })

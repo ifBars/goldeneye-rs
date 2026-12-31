@@ -23,6 +23,7 @@ use ge_core::{
             record::{ContactRecord, RecordTriangle, TriangleSource},
             request::ContactRequest,
         },
+        crouch::Crouch,
         locomotion,
         math::{Vec4, ZERO},
         stick::{self, Intake},
@@ -249,7 +250,6 @@ pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
     aim_point: Option<AimPoint>,
-    crouched: bool,
     /// The latest aim settings, kept while the player has no device.
     last_aim: AimInput,
     frozen: bool,
@@ -258,6 +258,9 @@ pub(super) struct LiveMovement {
     look: Option<Look>,
     body: Option<PathBody>,
     motion: PlayerMotion,
+    fall: super::live_fall::LiveFall,
+    crouch: Crouch,
+    presses: super::live_input::Presses,
     collision: StaticCollisionWorld,
     evidence: Evidence,
     pending: BTreeSet<&'static str>,
@@ -270,7 +273,6 @@ impl LiveMovement {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
             aim_point: None,
-            crouched: false,
             last_aim: AimInput::default(),
             frozen: false,
             held: None,
@@ -278,6 +280,9 @@ impl LiveMovement {
             look: None,
             body: None,
             motion: standing_motion(),
+            fall: Default::default(),
+            crouch: Crouch::default(),
+            presses: Default::default(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
                 pending: UNBOUND.to_vec(),
@@ -291,11 +296,6 @@ impl LiveMovement {
 
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
-    }
-
-    /// Whether the player crouched in the last step.
-    pub fn crouched(&self) -> bool {
-        self.crouched
     }
 
     /// Where the player aims in the view this frame commits.
@@ -337,6 +337,8 @@ impl LiveMovement {
         // The next step rebuilds the body from its constructor state.
         self.body = None;
         self.motion = standing_motion();
+        self.fall = Default::default();
+        self.crouch = Crouch::default();
         self.locomotion = standing_locomotion();
         Ok(())
     }
@@ -344,6 +346,26 @@ impl LiveMovement {
     /// The device and buttons of the latest frame that read input.
     pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
         self.held
+    }
+
+    /// How far the move stick was pushed in the last frame, from 0 to 1.
+    pub fn push(&self) -> f32 {
+        let [x, y] = self.evidence.last_move;
+        x.hypot(y).min(1.)
+    }
+
+    pub fn crouch(&self) -> Crouch {
+        self.crouch
+    }
+
+    /// The player left the ground in a fall and cannot aim.
+    pub fn falling(&self) -> bool {
+        self.fall.falling()
+    }
+
+    /// Damage from falls since the last call, as a fraction of full health.
+    pub fn take_fall_damage(&mut self) -> Option<f32> {
+        self.fall.take_damage()
     }
 
     pub fn step(
@@ -368,7 +390,11 @@ impl LiveMovement {
             "aim option {} is not reconstructed",
             aim.mode
         );
-        let mut motion = self.host_aim.take_motion(aim.motion);
+        let zoom = aim.sights.zoom;
+        let mut motion = self
+            .host_aim
+            .take_motion(aim.motion)
+            .map(|angle| angle * zoom);
         if self.frozen {
             motion = [0.; 2];
         }
@@ -399,7 +425,6 @@ impl LiveMovement {
             remote.pointer_valid = 1;
         }
         let settings = player_turn_settings(&facts, aim_mode, dual)?;
-        self.crouched = facts.crouched;
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
                 || format!("player word {offset:#x} is unknown"),
@@ -424,6 +449,15 @@ impl LiveMovement {
             dt,
         )?;
         self.held = Some((input.device, frame.held));
+        // The body keeps its standing collision shape, so wherever the player
+        // is there is room to stand up.
+        self.crouch.step(
+            self.presses.pressed(self.held, crouch_button(input.device)),
+            !self.fall.falling(),
+            || true,
+            dt,
+        );
+        self.presses.end_frame(self.held);
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
         }
@@ -445,10 +479,10 @@ impl LiveMovement {
         let intake = movement_intake(command.raw_move, command.movement)?;
 
         // 8010c880: velocity, then the turn and pitch rates.
-        let rates = turn_rate(settings, facts.look_lock, aim_mode);
+        let rates = turn_rate(settings, facts.look_lock, aim_mode).map(|rate| rate * zoom);
         let mut ctx = locomotion::Context {
             dt,
-            speed_factor: facts.speed_factor(),
+            speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming),
             yaw_velocity: 0.,
             turn_rate: rates[0],
             unclamped_move: false,
@@ -597,6 +631,11 @@ impl LiveMovement {
         // 8012a1d0 with +0x57c clear.
         self.motion.dt = dt;
         self.motion.local_velocity = velocity.local_velocity;
+        if let Some(displacement) = self.fall.displacement(dt) {
+            // 80121500 replaces the steered velocity while airborne.
+            self.motion.local_velocity = ZERO;
+            self.motion.world_displacement = displacement;
+        }
         self.motion.angular_velocity = [0., yaw_velocity, 0., 0.];
         self.motion.mode_hash = facts.primary_mode;
         let item = owners.item;
@@ -671,6 +710,10 @@ impl LiveMovement {
             pose.position[1] - before4[1],
             pose.position[2] - before4[2],
         ];
+        if dt > 0. {
+            let velocity = std::array::from_fn(|i| (pose.position[i] - before4[i]) / dt);
+            self.fall.observe(body, velocity, dt);
+        }
         if body.contact & CONTACT_GROUND != 0 {
             self.evidence.grounded_frames += 1;
             if self.evidence.last_step[1].abs() <= 1e-4 {
@@ -790,6 +833,15 @@ fn standing_locomotion() -> locomotion::State {
         low_speed_turn: 0.,
         direction_coordinate: 0.,
         direction_latch: 1,
+    }
+}
+
+/// Crouch in the fresh profile's preset for each device.
+const fn crouch_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote => Buttons::C,
+        ControlDevice::Classic => Buttons::A,
+        ControlDevice::GameCube => Buttons::ONE_X,
     }
 }
 

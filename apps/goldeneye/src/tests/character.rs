@@ -66,17 +66,23 @@ fn rig(bone: u8) -> Rig {
         )
         .unwrap(),
         joints: vec![[0.; 3]; 4],
+        carried: 0,
     }
 }
 
 /// Each clip lifts the root to its own height: 0 and 20 for the poses, 30 for
-/// the fall, and 100 times (1 + direction) plus the gait for a step. Steps also
+/// a death, 40 to 60 in the air, and 100 times (1 + direction) plus the gait for a step. Steps also
 /// carry it 7 units aside.
 fn model() -> Model {
     Model {
         rig: rig(0),
         poses: [clip(&[[0., 0.]]), clip(&[[0., 20.]])],
-        fall: clip(&[[0., 30.], [0., 31.]]),
+        die: clip(&[[0., 30.], [0., 31.]]),
+        air: [
+            clip(&[[0., 40.]]),
+            clip(&[[0., 50.]]),
+            clip(&[[0., 60.], [0., 60.]]),
+        ],
         steps: (0..8)
             .map(|direction| {
                 std::array::from_fn(|gait| {
@@ -243,11 +249,62 @@ fn arms_sit_on_the_view_wherever_it_looks() {
         up: [0., 1., 0.],
         fov_degrees: 50.,
     };
-    let corner = |target| arms.corners(0., &view(target)).unwrap()[0].position;
+    let still = ArmsMotion::default();
+    let corner = |target| {
+        arms.corners(&still, Grip::default(), &view(target))
+            .unwrap()[0]
+            .position
+    };
     near(corner([10., 20., 25.]), [10.25, 20.5, 29.]);
     // Looking along +X, right is +Z.
     near(corner([12., 20., 30.]), [11., 20.5, 30.25]);
-    assert!(arms.corners(0., &view([10., 20., 30.])).is_err());
+    assert!(
+        arms.corners(&still, Grip::default(), &view([10., 20., 30.]))
+            .is_err()
+    );
+    // Aimed, the top of the gun is on the line of sight.
+    let held = |motion: &ArmsMotion, grip| {
+        arms.corners(motion, grip, &view([10., 20., 25.])).unwrap()[0].position
+    };
+    let aimed = Grip {
+        raised: 1.,
+        ..Grip::default()
+    };
+    near(held(&still, aimed), [10., 20., 29.]);
+    // Halfway through a reload the arms are down, and back up at its end.
+    let busy = |done| Grip {
+        busy: Some(done),
+        ..Grip::default()
+    };
+    assert!(held(&still, busy(0.5))[1] < 20.2);
+    near(held(&still, busy(1.)), [10.25, 20.5, 29.]);
+    // A shot pushes them back, once.
+    let mut motion = ArmsMotion::default();
+    let fired = Grip {
+        shots: 1,
+        ..Grip::default()
+    };
+    motion.step(fired, 0.01);
+    assert!(held(&motion, fired)[2] > 29.02);
+    motion.step(fired, 1.);
+    near(held(&motion, fired), [10.25, 20.5, 29.]);
+}
+
+#[test]
+fn a_fall_leaves_the_ground_drops_and_lands() {
+    let model = model();
+    let mut animator = Animator::default();
+    let mut height = |stance, frames| {
+        let mut height = 0.;
+        for _ in 0..frames {
+            height = animator.step(&model, at(0., 0.), stance, 1. / 60.).unwrap()[0].position[1];
+        }
+        height - 5.
+    };
+    assert!(height(Stance::Falling, 9) > 30.);
+    assert_eq!(height(Stance::Falling, 30), 50.);
+    assert_eq!(height(Stance::Standing, 20), 60.);
+    assert_eq!(height(Stance::Standing, 30), 0.);
 }
 
 #[test]
@@ -456,7 +513,7 @@ fn each_view_draws_the_other_player_where_they_stand() {
             [&color, &depth],
             (&camera, look(40.)),
             view,
-            0.,
+            (Grip::default(), 0.),
         )
         .unwrap();
         queue.submit(Some(encoder.finish()));

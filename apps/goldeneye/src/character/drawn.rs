@@ -1,5 +1,5 @@
 //! The local players' characters and first-person arms on the GPU.
-use super::{Animator, Arms, Model, Placement, Rig, Stance};
+use super::{Animator, Arms, ArmsMotion, Grip, Model, Placement, Rig, Stance};
 use anyhow::{Context, Result};
 use ge_core::camera::CameraView;
 use ge_render::{Clear, GpuScene, ViewTarget};
@@ -102,8 +102,7 @@ impl DrawnPlayers {
 /// One posed copy of the arms for each local player's view.
 pub struct DrawnArms {
     arms: Box<Arms>,
-    /// Each player's copy, and the time since it was first drawn.
-    players: Vec<(GpuScene, f32)>,
+    players: Vec<(GpuScene, ArmsMotion)>,
 }
 
 impl DrawnArms {
@@ -115,7 +114,12 @@ impl DrawnArms {
         players: usize,
     ) -> Result<Self> {
         let players = (0..players)
-            .map(|_| Ok((arms.rig.upload(device, queue, format)?, 0.)))
+            .map(|_| {
+                Ok((
+                    arms.rig.upload(device, queue, format)?,
+                    ArmsMotion::default(),
+                ))
+            })
             .collect::<Result<_>>()?;
         Ok(Self { arms, players })
     }
@@ -131,14 +135,14 @@ impl DrawnArms {
         [color, depth]: [&wgpu::TextureView; 2],
         (camera, matrix): (&CameraView, [f32; 16]),
         view: ViewTarget,
-        seconds: f32,
+        (grip, seconds): (Grip, f32),
     ) -> Result<()> {
-        let (scene, time) = self
+        let (scene, motion) = self
             .players
             .get_mut(view.index)
             .context("drawn arms index is out of range")?;
-        *time += seconds;
-        scene.update_vertices(queue, &self.arms.corners(*time, camera)?)?;
+        motion.step(grip, seconds);
+        scene.update_vertices(queue, &self.arms.corners(motion, grip, camera)?)?;
         scene.update_view(queue, view.index, matrix)?;
         scene.encode_view(encoder, color, depth, Clear::Depth, view);
         Ok(())

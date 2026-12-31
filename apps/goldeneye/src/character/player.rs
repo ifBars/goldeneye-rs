@@ -24,6 +24,8 @@ pub enum Stance {
     #[default]
     Standing,
     Crouched,
+    /// In the air.
+    Falling,
     Dead,
 }
 
@@ -56,7 +58,9 @@ pub struct Model {
     pub rig: Rig,
     /// Standing and crouched with a pistol.
     pub(super) poses: [Clip; 2],
-    pub(super) fall: Clip,
+    pub(super) die: Clip,
+    /// Legs leaving the ground, falling and landing.
+    pub(super) air: [Clip; 3],
     /// By direction, clockwise from ahead, then by [`Gait`].
     pub(super) steps: Vec<[Clip; 4]>,
 }
@@ -66,7 +70,10 @@ const RESOURCE: u32 = 0x010a_003e;
 const SKIN: u32 = 0x0d00_025d;
 const ANIMATIONS: u32 = 0x0102_0017;
 const POSES: [u32; 2] = [0x8300_004b, 0x8300_0068];
-const FALL: u32 = 0x8300_0118;
+const DIE: u32 = 0x8300_0118;
+const AIR: [u32; 3] = [0x8300_00d6, 0x8300_00d5, 0x8300_00d4];
+/// The original leaves the first of those after five frames.
+const TAKE_OFF_SECONDS: f32 = 5. / 30.;
 const STEPS: [[u32; 4]; 8] = [
     [0x8300_0013, 0x8300_0014, 0x8300_0020, 0x8300_002a],
     [0x8300_0007, 0x8300_0008, 0x8300_0023, 0x8300_002d],
@@ -91,9 +98,11 @@ impl Model {
         let skin = select(&edb, SKIN)?;
         let clip = |reference| load_clip(&edb, &skin, &owner, reference);
         let [stand, crouch] = POSES.map(clip);
+        let [leave, fall, land] = AIR.map(clip);
         Ok(Self {
             poses: [stand?, crouch?],
-            fall: clip(FALL)?,
+            die: clip(DIE)?,
+            air: [leave?, fall?, land?],
             steps: STEPS
                 .into_iter()
                 .map(|row| {
@@ -138,6 +147,8 @@ pub struct Animator {
     pub(super) action: Action,
     /// Since the stance began.
     seconds: f32,
+    /// The stance began with a landing.
+    landed: bool,
     /// How far through a step the legs are, from 0 to 1. A change of direction
     /// or gait keeps it.
     phase: f32,
@@ -157,6 +168,7 @@ impl Default for Animator {
                 step: None,
             },
             seconds: 0.,
+            landed: false,
             phase: 0.,
             fade: None,
             last: None,
@@ -180,8 +192,10 @@ impl Animator {
             if action != self.action {
                 self.fade = Some((self.locals(model), 0.));
                 if action.stance != self.action.stance {
+                    self.landed = self.action.stance == Stance::Falling;
                     self.seconds = 0.;
                 }
+                self.landed &= action.step.is_none();
                 if self.action.step.is_none() {
                     self.phase = 0.;
                 }
@@ -220,32 +234,50 @@ impl Animator {
     fn choose(&self, yaw: f32, stance: Stance) -> Action {
         let [x, z] = self.velocity;
         let speed = x.hypot(z);
-        let step = (stance != Stance::Dead && speed > MOVING_SPEED).then(|| {
-            let (sin, cos) = yaw.sin_cos();
-            // Right is +X for a character that faces +Z.
-            let angle = (x * cos - z * sin).atan2(x * sin + z * cos);
-            // Stay with a direction a little past its share, so that one near
-            // the edge does not flicker.
-            let kept = self.action.step.map(|(kept, _)| kept).filter(|&kept| {
-                let off = angle - kept as f32 * FRAC_PI_4;
-                ((off + PI).rem_euclid(TAU) - PI).abs() < FRAC_PI_4 * 0.65
+        let step = (!matches!(stance, Stance::Dead | Stance::Falling) && speed > MOVING_SPEED)
+            .then(|| {
+                let (sin, cos) = yaw.sin_cos();
+                // Right is +X for a character that faces +Z.
+                let angle = (x * cos - z * sin).atan2(x * sin + z * cos);
+                // Stay with a direction a little past its share, so that one near
+                // the edge does not flicker.
+                let kept = self.action.step.map(|(kept, _)| kept).filter(|&kept| {
+                    let off = angle - kept as f32 * FRAC_PI_4;
+                    ((off + PI).rem_euclid(TAU) - PI).abs() < FRAC_PI_4 * 0.65
+                });
+                let direction =
+                    kept.unwrap_or_else(|| (angle / FRAC_PI_4).round().rem_euclid(8.) as usize);
+                (direction, Gait::of(stance == Stance::Crouched, speed))
             });
-            let direction =
-                kept.unwrap_or_else(|| (angle / FRAC_PI_4).round().rem_euclid(8.) as usize);
-            (direction, Gait::of(stance == Stance::Crouched, speed))
-        });
         Action { stance, step }
+    }
+
+    /// The movement clip the legs play now, if any.
+    fn legs(&self, model: &Model) -> Option<Vec<LocalPose>> {
+        let [leave, fall, land] = &model.air;
+        if let Some((direction, gait)) = self.action.step {
+            let clip = &model.steps[direction][gait as usize];
+            return Some(clip.at(self.phase * clip.seconds(), true));
+        }
+        match self.action.stance {
+            Stance::Falling if self.seconds < TAKE_OFF_SECONDS => {
+                Some(leave.at(self.seconds, false))
+            }
+            Stance::Falling => Some(fall.at(self.seconds - TAKE_OFF_SECONDS, true)),
+            Stance::Standing if self.landed && self.seconds < land.seconds() => {
+                Some(land.at(self.seconds, false))
+            }
+            _ => None,
+        }
     }
 
     fn locals(&self, model: &Model) -> Vec<LocalPose> {
         let mut locals = match self.action.stance {
-            Stance::Standing => model.poses[0].at(self.seconds, true),
+            Stance::Standing | Stance::Falling => model.poses[0].at(self.seconds, true),
             Stance::Crouched => model.poses[1].at(self.seconds, true),
-            Stance::Dead => model.fall.at(self.seconds, false),
+            Stance::Dead => model.die.at(self.seconds, false),
         };
-        if let Some((direction, gait)) = self.action.step {
-            let clip = &model.steps[direction][gait as usize];
-            let mut legs = clip.at(self.phase * clip.seconds(), true);
+        if let Some(mut legs) = self.legs(model) {
             // Most of these clips carry the character along; the game's own
             // movement already does.
             legs[0].translation_bits[0] = 0;

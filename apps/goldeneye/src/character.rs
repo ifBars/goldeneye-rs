@@ -5,7 +5,7 @@ mod drawn;
 mod player;
 
 use anyhow::{Context, Result, ensure};
-pub use arms::Arms;
+pub use arms::{Arms, ArmsMotion, Grip};
 pub use drawn::{DrawnArms, DrawnPlayers};
 use ge_assets::{
     edb::Edb,
@@ -94,6 +94,8 @@ pub struct Rig {
     pub materials: BTreeMap<usize, MaterialImage>,
     skeleton: Skeleton,
     joints: Vec<[f32; 3]>,
+    /// Where the carried mesh's corners begin.
+    carried: usize,
 }
 
 /// A rigid mesh carried by a tagged bone.
@@ -136,6 +138,7 @@ impl Rig {
             .context("carried weapon is absent")?;
         let mut weapon = guns.entity_geometry_at(entity)?;
         let first_binding = geometry.texture_bindings.len();
+        let first_carried = geometry.vertices.len();
         materials.extend(
             self::materials(assets, &guns, &weapon)?
                 .into_iter()
@@ -168,6 +171,7 @@ impl Rig {
             materials,
             skeleton: skeleton(skin, &bind_locals(edb, skin)?)?,
             joints,
+            carried: first_carried,
         })
     }
 

@@ -57,6 +57,7 @@ fn fixture() -> Vec<u8> {
             (at as f32 + 10.).to_bits(),
         );
     }
+    put(&mut b, 0x604 + 0x84 + 0x4c, 33f32.to_bits());
     put(&mut b, 0x804 + 0x24 + 0x18, 0x0200_0aa1);
     put(&mut b, 0x804 + 0x24 + 0x1c, 0x0200_0aa2);
     b
@@ -86,11 +87,14 @@ fn every_field_comes_from_its_own_group_and_row() {
         far: first + 3.,
     };
     assert_eq!((row.single_player, row.multiplayer), (set(1.), set(10.)));
+    assert_eq!(row.multiplayer_aimed_view, 33.);
     assert_eq!(
         (row.reserve_key, row.magazine_key),
         (0x0200_0aa1, 0x0200_0aa2)
     );
     assert!(find_combat(&edb, 0x0200_0001, 4).unwrap().is_none());
+    assert_eq!(find_combat_row(&edb, KEY, 4).unwrap(), Some(row));
+    assert!(find_combat_row(&edb, ITEM + 1, 4).unwrap().is_none());
 }
 
 #[test]

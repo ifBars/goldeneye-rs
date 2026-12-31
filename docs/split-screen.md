@@ -44,8 +44,8 @@ rules. Movement, zones and scenes only read the `MissionContext` they are given.
 
 ## Shooting
 
-Each spawn hands out a full gun: the Sigmus 9, or the one `--stand-in-weapon`
-names. After both players have moved, `LoadedMission::weapon_pass` steps both
+Each spawn hands out full guns: the default multiplayer loadout's main gun and
+sidearm, or the ones `--stand-in-weapon` names. After both players have moved, `LoadedMission::weapon_pass` steps both
 weapons, tests every shot against the match map and the same two bodies, and
 passes the frame's damage to the match at once. A dead player neither shoots nor
 gets hit. Fire is left mouse or the right trigger; reload is R or the left face
@@ -68,7 +68,8 @@ pose, shot marks and the health, ammunition and score its half shows.
 Each half shows the other player as James Bond holding a pistol, posed on the CPU
 from decoded clips (`character/player.rs`). The legs step in one of eight
 directions, running, walking or crouched, at the speed the player really moves.
-The upper body keeps the pistol stance. A dead player falls where they last
+The upper body keeps the pistol stance. In a fall the legs play the clips for
+leaving the ground, falling and landing. A dead player falls where they last
 stood. If the model cannot load, a plain box figure (`ge-render/src/figure.rs`)
 stands in.
 
@@ -82,8 +83,10 @@ animation tables. The rest is a stand-in:
   does not drive drawn characters yet. The speeds that switch between running and
   walking, and the fades, are authored.
 - Aiming up or down does not move the other player's arms.
-- A player's own arms play one idle clip, fixed to the view. Firing, reloading and
-  aiming do not move them. They draw over walls.
+- A player's own arms play one idle clip, fixed to the view. A shot pushes them
+  back, aiming slides the top of the gun onto the line of sight, and a reload or
+  switch dips them out of sight. These movements are authored; the original plays
+  a clip for each. The arms draw over walls.
 - Lighting is missing. Vertex colors are doubled instead.
 - There is no muzzle flash, and every weapon looks like the pistol.
 
