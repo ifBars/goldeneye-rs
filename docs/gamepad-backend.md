@@ -14,9 +14,11 @@ Code lives in `apps/goldeneye/src/gameplay_input`:
 | `devices.rs` | Host-neutral snapshot, family classification, channel table, frame |
 | `wii.rs` | Wii Remote, Nunchuk, Classic Controller and GameCube records |
 | `gamepad.rs` | Generic pads as a Classic Controller through port bindings |
+| `player.rs` | Which device drives the player, and gamepads in the host menus |
 
 **Status:** the native menu window pumps the backend from `about_to_wait`.
-Gameplay does not consume its frames yet. Build and synthetic mapping tests
+Its frames navigate the menus and drive walking and looking in the Tutorial.
+Player actions are not bound for any device. Build and synthetic mapping tests
 pass. No device family has been tested on real hardware, so none is claimed
 as supported.
 
@@ -98,6 +100,45 @@ origin data.
 - A malformed bindings file is reported and left untouched. The backend then
   stays off.
 
+## Active device and menus
+
+There is one local player, and the last device used drives it. This is host
+policy; the original assigns controllers before a mission.
+
+- A gamepad takes over on a fresh button press or a stick push past the
+  original direction threshold, so stick drift does not count.
+- The keyboard and mouse take over on a new key or button press, or when the
+  cursor has moved 5% of the window. They also take over when the active pad
+  disconnects.
+- SDL has no Wii Remote pointer, so the mouse cursor stands in for it while a
+  Remote (without a Classic Controller) is active. Moving the mouse then does
+  not take the player away from the Remote.
+- Switching devices releases the old channel and requests the look reader's
+  smoothing reset when the dual-analog flag changes.
+
+In the menus every connected pad navigates with the D-pad or left stick, with a
+400 ms delay and then a 120 ms repeat. Generic pads confirm with the bottom face
+button and go back with the right one. GameCube pads and Wii Remotes use their
+printed A and B. Start continues the title. In a mission Start returns to the
+menu, like Esc, until the pause menu exists.
+
+## Dual-analog movement and look
+
+`apps/goldeneye/src/game/live_input.rs` runs the reconstructed readers for the
+active device. A Classic or GameCube record sets the player's dual-analog flag:
+
+- the fresh profile's layout moves with stick 1 and looks with stick 2;
+- the look pair is the look reader's smoothed output, with no pointer filter or
+  four-second turn ramp;
+- turn rates come from profile floats `0x104/0x108`.
+
+Two points are inferred, not read from the original:
+
+- The intake (`80108350`) is assumed to use the command's look pair unchanged
+  when the command cursor is not a screen position.
+- The pointer aim option is assumed to be zero for a dual-analog player, as both
+  readers gate it that way. `--aim-mode 1` therefore has no effect on a pad.
+
 ## Integration seam
 
 `SdlInput::pump(focused)` returns a `ChannelFrame` with eight optional
@@ -147,5 +188,6 @@ least one device.
 | Wii Remote + Classic | | | | | | | | | not tested |
 | Wii Remote via DolphinBar (HID mode) | | | | | | | | | not tested |
 
-Gameplay does not consume the frames yet. Until it does, check each column
-against `ChannelFrame` in a debugger or a local diagnostic build.
+Sticks and triggers can be checked in the Tutorial and the menus. Gameplay does
+not act on the other buttons yet; check those against `ChannelFrame` in a
+debugger or a local diagnostic build.

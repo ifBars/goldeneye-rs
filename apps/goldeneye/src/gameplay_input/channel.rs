@@ -3,6 +3,7 @@
 //! Native no-sample reads deliberately retain state. Windows focus loss and
 //! confirmed device removal instead release the channel. Keep that host policy
 //! here, without changing the source translator or inventing a device sample.
+use super::devices::ChannelInput;
 use ge_core::input::{
     Buttons, ChannelState, PointerSample, RemoteFrameContext, RemoteStatus, UpdateOutcome,
 };
@@ -53,6 +54,23 @@ impl HostChannel {
             return HostUpdate::ReleasedDisconnected;
         }
         HostUpdate::Translated(self.state.update_remote(sample, context))
+    }
+
+    /// [`Self::frame`] for a record of either bank. A GameCube record goes
+    /// through the PAD reader, everything else through the Remote reader.
+    pub fn frame_device(
+        &mut self,
+        connected: bool,
+        sample: Option<&ChannelInput>,
+        context: RemoteFrameContext,
+    ) -> HostUpdate {
+        match sample {
+            Some(ChannelInput::GameCube(pad)) if self.focused && connected => {
+                HostUpdate::Translated(self.state.update_gamecube(Some(pad)))
+            }
+            Some(ChannelInput::Remote(status)) => self.frame(connected, Some(status), context),
+            _ => self.frame(connected, None, context),
+        }
     }
 
     fn release(&mut self) {

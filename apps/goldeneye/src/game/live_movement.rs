@@ -10,13 +10,9 @@ use ge_core::{
     animation::rotation::euler_order4_matrix,
     camera::{BobGlobals, BobPosture, BobPresets, BobState, update_bob_state},
     input::{
-        AutoCentre, CommandExtras, DEFAULT_AXIS_REMAP, Extrapolation, LOOK_GAIN, LayoutInputs,
-        LookActor, LookInputs, LookLayout, LookOutcome, LookState, LookTuning, MoveInputs,
-        PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep, PlayerCommand, PlayerTurnSets, PointerInputs,
-        PointerOutcome, PointerStage, PointerState, ProfileControlFloats, RemoteExtension,
-        RemoteFrameContext, RemoteStatus, TurnRamp, TurnSettings, TurnSettingsInputs, auto_level,
-        command_actions, pointer_turn, read_look_with_pointer, read_move, resolve_look_layout,
-        step_pitch, turn_rate, turn_settings, wrap_pitch, yaw_input,
+        ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep, PlayerTurnSets,
+        ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings, TurnSettingsInputs,
+        auto_level, step_pitch, turn_rate, turn_settings, wrap_pitch, yaw_input,
     },
     movement::{
         body::{CONTACT_GROUND, CONTACT_TOUCH, FrameTiming, ItemPose, PathBody},
@@ -34,7 +30,8 @@ use ge_core::{
 use serde::Serialize;
 use std::{cell::RefCell, collections::BTreeSet, f32::consts::FRAC_PI_4, time::Duration};
 
-use crate::{game::player::MovementOwners, gameplay_input::channel::HostChannel};
+use super::live_input::{Actor, LiveInput, dual_analog};
+use crate::{game::player::MovementOwners, gameplay_input::player::PlayerInput};
 
 /// `8010c290` speed factors (`806e947c..806e9488`) by crouch and aim.
 pub(in crate::game) const STAND_SPEED: f32 = 4.2;
@@ -48,7 +45,7 @@ const UNBOUND: [&str; 3] = [
     "third_person_pose_80132340",
     "aim_bone_offsets_80138ef0_8013ce30",
 ];
-const SCOPE: &str = "Window keyboard and mouse stand for the first Wii Remote and Nunchuk. The Nunchuk stick is the move input and the mouse cursor is the IR pointer: the pointer filter and the original edge-turn curve rate the view. On foot the commit uses the original 8010c880 velocity (the source clears root motion in this state), then physics and static Tutorial contacts run. The host selects aim option 0 unless the fresh profile's mode 1 is requested, and starts from new-profile turn settings. No reference trajectory or look rate has been compared.";
+const SCOPE: &str = "The last device used drives the player. Window keyboard and mouse stand for the first Wii Remote and Nunchuk: the Nunchuk stick is the move input and the mouse cursor is the IR pointer, and the pointer filter and the original edge-turn curve rate the view. A Classic Controller or GameCube record moves with the left stick and looks with the smoothed right stick at the fresh profile's dual-analog rates. On foot the commit uses the original 8010c880 velocity (the source clears root motion in this state), then physics and static Tutorial contacts run. The host selects aim option 0 unless the fresh profile's mode 1 is requested, and starts from new-profile turn settings. No reference trajectory or look rate has been compared.";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub(crate) struct Evidence {
@@ -76,6 +73,8 @@ pub(crate) struct Evidence {
     pub last_move: [f32; 2],
     pub last_missing_command_fields: Vec<String>,
     pub aim_mode: u8,
+    /// The device class that drove the latest frame.
+    pub device: Option<ControlDevice>,
     /// Frames with a valid window pointer.
     pub pointer_frames: u64,
     /// Frames whose pointer rate turned the item.
@@ -225,10 +224,6 @@ impl TriangleSource for LiveTriangleProvider<'_> {
 
 /// Look state the source keeps on the player between frames.
 struct Look {
-    /// Player +0x50/+0x54.
-    cursor: [f32; 2],
-    pointer: PointerState,
-    ramp: TurnRamp,
     /// Player +0xdc8, the mode 1 and 2 auto-level delay.
     level_delay: f32,
     /// The standing view bob preset the reset stored at +0xeb0.
@@ -236,8 +231,7 @@ struct Look {
 }
 
 pub(super) struct LiveMovement {
-    channel: HostChannel,
-    previous_move: [f32; 2],
+    input: LiveInput,
     locomotion: locomotion::State,
     look: Option<Look>,
     body: Option<PathBody>,
@@ -251,8 +245,7 @@ impl LiveMovement {
     pub fn build(context: &crate::mission::MissionContext) -> Result<Self> {
         let collision = StaticCollisionWorld::build(context)?;
         Ok(Self {
-            channel: HostChannel::new(DEFAULT_AXIS_REMAP),
-            previous_move: [0.; 2],
+            input: LiveInput::new(),
             // The reset zeroes +0xc74/+0xc78/+0x9a4 and stores 1 at +0xc7c.
             locomotion: locomotion::State {
                 approached_magnitude: 0.,
@@ -293,23 +286,16 @@ impl LiveMovement {
         &mut self,
         context: &crate::mission::MissionContext,
         owners: MovementOwners<'_>,
-        window_sample: RemoteStatus,
+        window_input: PlayerInput,
         authored_probe: Option<[f32; 2]>,
         aim_mode: u8,
         elapsed: Duration,
     ) -> Result<()> {
         self.collision.validate(context)?;
         ensure!(aim_mode <= 1, "aim option {aim_mode} is not reconstructed");
-        let sample = authored_probe.map_or(window_sample, authored_sample);
-        self.channel.frame(
-            true,
-            Some(&sample),
-            RemoteFrameContext {
-                classic_allowed: true,
-                home_suppressed: false,
-                auxiliary: 0,
-            },
-        );
+        let input = authored_probe.map_or(window_input, |stick| {
+            PlayerInput::keyboard_mouse(authored_sample(stick))
+        });
         self.evidence.translated_frames += 1;
         self.evidence.aim_mode = aim_mode;
         let facts = owners.facts;
@@ -321,25 +307,12 @@ impl LiveMovement {
             self.publish_pending();
             return Ok(());
         }
-        let axes = std::array::from_fn(|index| self.channel.state().axis(index).unwrap_or(0.));
         let dt = elapsed.as_secs_f32().clamp(0., 0.1);
-        let movement = read_move(
-            MoveInputs {
-                axes,
-                held: self.channel.state().held[0],
-                preset_key: 0x7c30_0002,
-                dual_analog: false,
-                restricted: false,
-                aim_mode,
-                layout: LookLayout::SecondStick,
-                player_actor_aiming: Some(facts.aiming),
-                frame_step: dt,
-                time_scale: 1.,
-            },
-            self.previous_move,
-        );
-        self.previous_move = movement.smoothed;
-        let settings = player_turn_settings(&facts, aim_mode)?;
+        let dual = dual_analog(input.device);
+        // The pointer aim option has no meaning for a dual-analog player; the
+        // readers gate it the same way.
+        let aim_mode = if dual { 0 } else { aim_mode };
+        let settings = player_turn_settings(&facts, aim_mode, dual)?;
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
                 || format!("player word {offset:#x} is unknown"),
@@ -348,96 +321,37 @@ impl LiveMovement {
         let look_state = match &mut self.look {
             Some(look) => look,
             none => none.insert(Look {
-                // Host start: the centred cursor with an idle filter.
-                cursor: [0.5; 2],
-                pointer: PointerState {
-                    pointer: [0.5; 2],
-                    previous_pointer: [0.5; 2],
-                    target: [0.5; 2],
-                    held: [0.5; 2],
-                    idle: 0.,
-                    gesture_hold: 0.,
-                    blend: 0.,
-                },
-                ramp: facts.turn_ramp,
                 level_delay: reset_word(0xdc8)?,
                 bob_standing: [reset_word(0xeb0)?, reset_word(0xeb4)?, reset_word(0xeb8)?],
             }),
         };
-        // 801ca8b0: the look reader runs the pointer filter on this path.
-        let pointer = self.channel.state().pointer;
-        let (outcome, filtered) = read_look_with_pointer(
-            LookInputs {
-                axes,
-                held: self.channel.state().held[0],
-                preset_key: 0x7c30_0002,
-                dual_analog: false,
-                restricted: false,
-                aim_mode,
-                layout: resolve_look_layout(LayoutInputs {
-                    restricted: false,
-                    restricted_row: None,
-                    dual_analog: false,
-                    gamecube_channel: false,
-                    wii_layout: 0,
-                    gamecube_layout: 0,
-                    aim_mode,
-                    actor_layout_locked: Some(facts.look_lock),
-                }),
-                invert_y: false,
-                actor: LookActor::Player {
-                    aiming: facts.aiming,
-                },
-                stick_cursor: true,
+        let frame = self.input.frame(
+            &input,
+            Actor {
+                aiming: facts.aiming,
+                look_lock: facts.look_lock,
+                turn_ramp: facts.turn_ramp,
             },
-            LookState {
-                look: [0.; 2],
-                cursor: Some(look_state.cursor),
-                reset_smoothing: false,
-            },
-            LookTuning::RETAINED,
-            PointerStage {
-                state: look_state.pointer,
-                inputs: PointerInputs {
-                    sample: pointer.valid.then_some(pointer.position),
-                    smoothing: settings.pointer_smoothing(),
-                    frame_step: dt,
-                    time_scale: 1.,
-                    auto_centre: AutoCentre::PROFILE_DEFAULT,
-                    // Consulted only with auto-centre off.
-                    extrapolation: Extrapolation::Unavailable,
-                },
-            },
-        );
-        let (LookOutcome::Frame(frame), Some(PointerOutcome::Frame(filtered))) =
-            (outcome, filtered)
-        else {
-            anyhow::bail!("player pointer filter did not return a frame");
-        };
-        look_state.pointer = filtered.state;
-        look_state.cursor = filtered.cursor;
-        if pointer.valid {
+            settings,
+            aim_mode,
+            dt,
+        )?;
+        if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
         }
-        let command = PlayerCommand::build(
-            movement,
-            LookOutcome::Frame(frame),
-            command_actions(&Default::default()),
-            CommandExtras::default(),
-        );
+        let command = frame.command;
+        let turn = frame.look;
+        self.evidence.device = Some(input.device);
         self.evidence.command_frames += 1;
         self.evidence.last_move = command.movement;
-        self.evidence.last_cursor = filtered.cursor;
+        self.evidence.last_cursor = frame.cursor;
+        self.evidence.last_look = turn;
         self.evidence.last_missing_command_fields = command
             .missing()
             .into_iter()
             .map(|field| format!("{field:?}"))
             .collect();
 
-        // 80108350: on the pointer path the cursor becomes the look pair
-        // through virtual +0x1b8. The fresh profile enables the pointer.
-        let turn = pointer_turn(filtered.cursor, settings, true, &mut look_state.ramp, dt);
-        self.evidence.last_look = turn;
         // This is the exact known pair-B slice. Unknown command fields remain
         // recorded above and are not filled with invented values.
         let intake = movement_intake(command.raw_move, command.movement)?;
@@ -461,7 +375,7 @@ impl LiveMovement {
         let mut pitch = reset_word(0xc64)?;
         if !facts.turn_blocked {
             ctx.yaw_velocity = yaw_input(turn[0], 0., LOOK_GAIN, false) * rates[0];
-            if !filtered.auto_centred {
+            if !frame.auto_centred {
                 pitch = step_pitch(PitchStep {
                     pitch,
                     look_y: turn[1],
@@ -481,7 +395,7 @@ impl LiveMovement {
                     velocity.approached_magnitude,
                     dt,
                 );
-            } else if filtered.auto_centred {
+            } else if frame.auto_centred {
                 // A lost pointer levels mode 0 (0x80104b80 toward zero).
                 pitch *= 0.75f64.powf(f64::from(dt) * 10.) as f32;
             }
@@ -705,6 +619,7 @@ impl LiveMovement {
 fn player_turn_settings(
     facts: &crate::game::player::MovementFacts,
     aim_mode: u8,
+    dual_analog: bool,
 ) -> Result<TurnSettings> {
     let floats = ProfileControlFloats::PROFILE_DEFAULT;
     // Virtual +0x144 returns nonzero outside pointer modes 1 and 2.
@@ -719,8 +634,8 @@ fn player_turn_settings(
         aim_mode,
         alternate_aim: None,
         player_sets: Some(PlayerTurnSets {
-            unaimed: floats.unaimed(false, PROFILE_DEFAULT_SETTINGS_BYTE),
-            aimed: floats.aimed(false, PROFILE_DEFAULT_SETTINGS_BYTE),
+            unaimed: floats.unaimed(dual_analog, PROFILE_DEFAULT_SETTINGS_BYTE),
+            aimed: floats.aimed(dual_analog, PROFILE_DEFAULT_SETTINGS_BYTE),
         }),
         alternate_aim_set: None,
         pointer_mode_set: None,

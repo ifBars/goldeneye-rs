@@ -208,6 +208,9 @@ fn developer_world_cameras_accept_bounded_inside_level_requests_before_asset_acc
                 "--frames",
                 "20",
                 "--mute",
+                // Hosts without LOCALAPPDATA have no default settings path.
+                "--settings-file",
+                "nonexistent-developer-camera.json",
             ])
             .args(flags)
             .output()

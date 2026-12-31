@@ -4,6 +4,7 @@
 mod actors;
 mod evidence;
 mod frame;
+mod live_input;
 mod live_movement;
 mod loading;
 mod player;
@@ -307,7 +308,7 @@ impl Controller {
     pub fn request_frame(
         &mut self,
         requested_at: Instant,
-        input: ge_core::input::RemoteStatus,
+        input: crate::gameplay_input::player::PlayerInput,
         movement_probe: Option<[f32; 2]>,
         aim_mode: u8,
     ) -> Result<bool> {

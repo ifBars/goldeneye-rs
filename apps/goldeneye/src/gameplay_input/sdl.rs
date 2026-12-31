@@ -129,7 +129,7 @@ impl SdlInput {
             hotplug,
             ..ChannelFrame::default()
         };
-        for device in self.devices.values_mut() {
+        for (&instance, device) in &mut self.devices {
             device.mapper.focus(focused);
             let snapshot = if focused {
                 snapshot(&device.pad)
@@ -139,6 +139,8 @@ impl SdlInput {
             let channel = device.channel as usize;
             frame.samples[channel] = Some(device.mapper.sample(&snapshot));
             frame.families[channel] = Some(device.family);
+            frame.instances[channel] = Some(instance);
+            frame.snapshots[channel] = Some(snapshot);
         }
         self.frame = frame;
         &self.frame
