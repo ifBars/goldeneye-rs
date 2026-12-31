@@ -10,6 +10,7 @@ mod evidence;
 mod host;
 pub(super) mod pickup;
 mod sequence;
+mod target;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -18,6 +19,7 @@ use std::{
 
 use ge_core::{
     collision::OrientedBox,
+    combat::Board,
     mission::{
         objectives::ObjectiveRegistry,
         trigger_handlers::LevelChange,
@@ -58,6 +60,15 @@ pub(super) struct Frame {
     pub player: Player,
     pub seconds: f32,
     pub time_scale: f32,
+}
+
+/// How the player stands, from the live player rather than its reset words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct Stance {
+    /// +0xc54.
+    pub crouched: bool,
+    /// +0xd00, aiming down the sights.
+    pub aiming: bool,
 }
 
 /// The shared resource-state values triggers read and write.
@@ -132,6 +143,7 @@ struct State {
     next_instance: u64,
     reference_point: Option<[f32; 3]>,
     prompt_fade: f32,
+    targets_shot: u64,
     /// Guns now lying in the level, by their trigger.
     lying: Vec<TriggerId>,
     sequence_busy: bool,
@@ -166,6 +178,7 @@ impl LiveTriggers {
                 reference_point: None,
                 prompt_fade: 0.0,
                 lying: Vec::new(),
+                targets_shot: 0,
                 sequence_busy: false,
                 starting: false,
                 tally: Tally::default(),
@@ -304,6 +317,27 @@ impl LiveTriggers {
         }
     }
 
+    /// The boards that wait for a shot, each with the trigger it belongs to.
+    pub fn boards(&self) -> Vec<(TriggerId, Board)> {
+        let waiting = self.state.playing.iter().filter(|p| p.wants_shot());
+        waiting
+            .filter_map(|playing| {
+                let position = self.level.volumes.get(&playing.owner)?.position;
+                let node = self.runtime.graph().get(playing.owner)?;
+                Some((playing.owner, target::board(node.word78(), position)))
+            })
+            .collect()
+    }
+
+    /// A player's bullet met the board of this trigger.
+    pub fn shot(&mut self, trigger: TriggerId) {
+        let playing = self.state.playing.iter_mut();
+        for playing in playing.filter(|p| p.owner == trigger && p.wants_shot()) {
+            playing.shot();
+            self.state.targets_shot += 1;
+        }
+    }
+
     /// Where placed guns lie now, for drawing.
     pub fn lying(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
         let volumes = &self.level.volumes;
@@ -340,6 +374,7 @@ impl LiveTriggers {
             objective_changes: self.state.tally.objective_changes.clone(),
             hud_requests: self.hud_requests,
             placed_guns: self.level.guns.len(),
+            targets_shot: self.state.targets_shot,
             sequences_playing: self.state.playing.len(),
             sequence_busy: self.state.sequence_busy,
             level_exit: self.exit.map(evidence::LevelExit::from),

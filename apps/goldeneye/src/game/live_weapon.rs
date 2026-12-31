@@ -6,8 +6,8 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
-        StepEvents, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights,
+        Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -242,9 +242,31 @@ impl LiveWeapon {
         context: &MissionContext,
         shot: &Shot,
         bodies: &[(usize, Body)],
-    ) -> ShotEnd {
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
         let level = level_distance(context, shot);
-        self.land(shot, level, bodies)
+        self.land_among(shot, level, bodies, boards)
+    }
+
+    /// Also returns the board the shot ended on, if it met one. A board stops
+    /// a shot as the level does.
+    fn land_among(
+        &mut self,
+        shot: &Shot,
+        level: Result<Option<f32>>,
+        bodies: &[(usize, Body)],
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
+        // Without the level, a board behind a wall must not count.
+        let nearest = match &level {
+            Ok(limit) => nearest_board(shot, *limit, boards.iter().copied()),
+            Err(_) => None,
+        };
+        let Some((board, distance)) = nearest else {
+            return (self.land(shot, level, bodies), None);
+        };
+        let end = self.land(shot, Ok(Some(distance)), bodies);
+        (end, matches!(end, ShotEnd::World { .. }).then_some(board))
     }
 
     fn land(

@@ -551,3 +551,53 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
     assert_eq!((ammo.magazine, ammo.reserve), (5, 9));
     assert_eq!(evidence.objectives_by_state, BTreeMap::from([(2, 1)]));
 }
+
+/// A target that waits for a shot, then completes the goal.
+#[test]
+fn a_shot_target_reports_its_hit_once() {
+    let mut level = level();
+    let mut target = seed(GOAL, TriggerKind::Generic, 0.0);
+    target.radius_squared_bits = Some(f32::MAX.to_bits());
+    target.kind_seed = KindSeed::Generic {
+        radius_bits: 0,
+        resource: 0,
+    };
+    target.word78 = DEFINITION;
+    target.links[0] = Link::Trigger(id(TIP));
+    let mut tip = seed(TIP, TriggerKind::CommonBe, 0.0);
+    tip.header = header::DISABLED;
+    tip.numeric[0] = HINT;
+    level.runtime = Runtime::new(Graph::new(vec![target, tip]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    let command = |frame, action| SequenceCommand { frame, action };
+    let sequence = Sequence::new(TriggerSequence {
+        duration_frames: 30,
+        frames_per_second: 30.0,
+        commands: vec![
+            command(5, SequenceAction::Wait(Wait::Shot(4))),
+            command(
+                6,
+                SequenceAction::Message {
+                    message: ENABLE,
+                    selector: 0x4901_0000,
+                },
+            ),
+        ],
+        unread_commands: 0,
+    })
+    .unwrap();
+    level.level.sequences = HashMap::from([(id(GOAL), sequence)]);
+
+    run(&mut level, 0.0, 5);
+    assert!(level.boards().is_empty(), "it is not up yet");
+    assert!(run(&mut level, 0.0, 60).is_empty());
+    let boards = level.boards();
+    assert_eq!(boards.len(), 1);
+    assert_eq!(boards[0].0, id(GOAL));
+    level.shot(id(GOAL));
+    level.shot(id(TIP));
+    let shown = run(&mut level, 0.0, 10);
+    assert_eq!(shown, [HudRequest::ShowHint(HINT)]);
+    assert!(level.boards().is_empty());
+    assert_eq!(level.evidence().targets_shot, 1);
+}

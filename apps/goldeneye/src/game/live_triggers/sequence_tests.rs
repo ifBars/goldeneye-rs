@@ -143,3 +143,18 @@ fn messages_three_to_twelve_jump_to_a_segment() {
     assert_eq!(run(&mut target, 10), [9]);
     assert!(target.ended());
 }
+
+#[test]
+fn only_a_shot_at_a_waiting_target_opens_its_wait() {
+    let mut target = play(vec![wait(2, Wait::Shot(0xc)), message(3, 7)]);
+    assert!(!target.wants_shot());
+    run(&mut target, 5);
+    assert!(target.wants_shot());
+    target.shot();
+    assert_eq!(run(&mut target, 3), [7]);
+    assert!(!target.wants_shot());
+    // Something else has to hit this one.
+    let mut other = play(vec![wait(2, Wait::Shot(0x8))]);
+    run(&mut other, 5);
+    assert!(!other.wants_shot());
+}

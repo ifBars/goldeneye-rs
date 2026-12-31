@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, ShotEnd};
+use ge_core::combat::{Board, Body, ShotEnd};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -193,9 +193,19 @@ impl LoadedMission {
             weapon.aim(held, stance, dt);
         }
         let map = stage(&self.context, self.versus.as_ref());
+        let targets = if self.versus.is_none() {
+            self.world.boards()
+        } else {
+            Vec::new()
+        };
+        let boards: Vec<Board> = targets.iter().map(|(_, board)| *board).collect();
         let mut hits = Vec::new();
         for shot in shots {
-            if let ShotEnd::Player(hit) = self.weapons[shot.shooter].resolve(map, &shot, &bodies) {
+            let (end, board) = self.weapons[shot.shooter].resolve(map, &shot, &bodies, &boards);
+            if let Some(board) = board {
+                self.world.board_shot(targets[board].0);
+            }
+            if let ShotEnd::Player(hit) = end {
                 hits.push(Damage {
                     attacker: Some(hit.shooter),
                     victim: hit.target,
@@ -386,7 +396,13 @@ impl Retained for LoadedMission {
         } else {
             Vec::new()
         };
+        let boards = if self.versus.is_none() {
+            self.world.boards()
+        } else {
+            Vec::new()
+        };
         for (slot, view) in views.iter_mut().enumerate() {
+            view.boards = std::array::from_fn(|at| boards.get(at).map(|(_, board)| *board));
             view.status.pickup = self.pickups.note(slot);
             view.guns = self.pickups.shown(&placed);
         }
@@ -412,8 +428,12 @@ impl Retained for LoadedMission {
         if self.versus.is_some() || self.hud.holds_mission() {
             return Ok(());
         }
+        let stance = super::live_triggers::Stance {
+            crouched: self.movement.crouch().crouched(),
+            aiming: self.weapons[0].raised().aiming,
+        };
         let mut hands = self.pickups.hands(0, &mut self.weapons[0]);
-        let requests = self.world.trigger_pass(&input.step, &mut hands)?;
+        let requests = self.world.trigger_pass(&input.step, stance, &mut hands)?;
         let taken = hands.taken;
         self.pickups.placed(0, taken);
         let request = self

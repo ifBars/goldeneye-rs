@@ -33,6 +33,8 @@ impl Sequence {
     }
 }
 
+/// Hit type of a bullet a player fired.
+const PLAYER_BULLET: u32 = 4;
 /// Message code of the first segment, and how many codes jump.
 const FIRST_SEGMENT: u16 = 3;
 const SEGMENTS: u16 = 10;
@@ -60,6 +62,8 @@ pub(super) struct Playing {
     arrived: Vec<Message>,
     restarted: bool,
     forgotten: bool,
+    /// A player's bullet met the object since the last wait passed.
+    shot: bool,
     /// From 0 to 1, for random waits. The host's own.
     roll: f32,
 }
@@ -78,6 +82,7 @@ impl Playing {
             arrived: Vec::new(),
             restarted: false,
             forgotten: false,
+            shot: false,
             roll: (mixed >> 40) as f32 / 0x100_0000 as f32,
         }
     }
@@ -115,7 +120,22 @@ impl Playing {
     fn forget(&mut self) {
         self.waited = None;
         self.arrived.clear();
+        self.shot = false;
         self.forgotten = true;
+    }
+
+    /// Whether the sequence now waits for a player's bullet.
+    pub fn wants_shot(&self) -> bool {
+        let next = self.sequence.commands.get(self.next);
+        let wait = next.map(|command| command.action);
+        !self.deleted
+            && self.waited.is_some()
+            && matches!(wait, Some(SequenceAction::Wait(Wait::Shot(mask))) if mask & PLAYER_BULLET != 0)
+    }
+
+    /// A player's bullet met the object.
+    pub fn shot(&mut self) {
+        self.shot = true;
     }
 
     /// Whether the trigger's own mark of a message is used up. Reading it
@@ -187,8 +207,8 @@ impl Playing {
             Wait::Code(code) => self.arrived.iter().any(|m| m.raw() as u16 == code),
             Wait::Seconds(seconds) => waited >= seconds,
             Wait::RandomSeconds([from, to]) => waited >= from + (to - from) * self.roll,
-            // Shots do not reach objects yet.
-            Wait::Shot(_) | Wait::Forever => false,
+            Wait::Shot(mask) => self.shot && mask & PLAYER_BULLET != 0,
+            Wait::Forever => false,
         }
     }
 

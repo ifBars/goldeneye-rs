@@ -86,6 +86,8 @@ pub struct Evidence {
     pub hud_requests: u64,
     /// Guns placed in the level whose numbers are known.
     pub placed_guns: usize,
+    /// Shots that met a waiting target.
+    pub targets_shot: u64,
     pub sequences_playing: usize,
     pub sequence_busy: bool,
     pub level_exit: Option<LevelExit>,

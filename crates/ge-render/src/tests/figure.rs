@@ -7,6 +7,7 @@ fn figure() -> Figure {
         feet: [0.; 3],
         yaw: 0.,
         height: 1.,
+        size: [1.; 2],
         color: [1., 0.5, 0.],
     }
 }
@@ -133,4 +134,21 @@ fn a_crouched_figure_is_shorter_and_keeps_its_width() {
     };
     assert!((bounds(&low, 1)[1] - 1.75 * 0.6).abs() < 1e-5);
     assert_eq!(bounds(&low, 0), bounds(&figure(), 0));
+}
+
+#[test]
+fn a_board_takes_its_size_from_the_figure() {
+    let board = Figure {
+        shape: Shape::Board,
+        feet: [1., 2., 3.],
+        height: 1.5,
+        size: [0.2, 0.6],
+        ..figure()
+    };
+    let near = |[low, high]: [f32; 2], expected: [f32; 2]| {
+        (low - expected[0]).abs() < 1e-5 && (high - expected[1]).abs() < 1e-5
+    };
+    assert!(near(bounds(&board, 0), [0.9, 1.1]));
+    assert!(near(bounds(&board, 1), [2., 3.5]));
+    assert!(near(bounds(&board, 2), [2.7, 3.3]));
 }
