@@ -118,7 +118,6 @@ impl LiveWeapon {
     }
 
     /// What the player carries, for pickups and drops.
-    #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
     }

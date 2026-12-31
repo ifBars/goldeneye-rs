@@ -1,3 +1,5 @@
+mod pickup;
+
 use super::*;
 
 const DT: f32 = 1. / 60.;

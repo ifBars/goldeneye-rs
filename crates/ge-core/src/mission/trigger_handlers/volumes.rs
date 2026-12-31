@@ -1,6 +1,6 @@
 //! Small volume kinds whose slots reduce to an inside test plus one opaque
-//! effect: Radius74 (`8056cf18`), Shape71 (`8056cd34`) and AuxAc (`8056cf70`).
-//! All three use the default receive slot.
+//! effect: Radius74 (`8056cf18`), Radius88, Shape71 (`8056cd34`) and AuxAc
+//! (`8056cf70`). All of them use the default receive slot.
 use super::contract::*;
 use crate::mission::objectives::typed_token;
 
@@ -25,6 +25,26 @@ pub fn radius74_active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) 
     if rt.disabled() || !inside(host, slot, InsideQuery::Plain)? {
         return Ok(Status::Deactivate);
     }
+    Ok(Status::Unchanged)
+}
+
+/// Radius88 inactive poll: the player's entry shows an overlay floor. Its slots
+/// come from a described behaviour; that a disabled one stays out follows its
+/// sibling kinds.
+pub fn radius88_inactive_poll<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcome {
+    if rt.disabled() || !inside(host, Slot::InactivePoll, InsideQuery::Plain)? {
+        return Ok(Status::Unchanged);
+    }
+    Ok(Status::Activate)
+}
+
+/// Radius88 active update: draws every frame until the player leaves.
+pub fn radius88_active_update<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H) -> Outcome {
+    let slot = Slot::ActiveUpdate;
+    if rt.disabled() || !inside(host, slot, InsideQuery::Plain)? {
+        return Ok(Status::Deactivate);
+    }
+    effect(host, slot, KindEffect::Radius88Draw)?;
     Ok(Status::Unchanged)
 }
 
