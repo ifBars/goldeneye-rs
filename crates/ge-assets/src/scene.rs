@@ -38,6 +38,8 @@ pub struct Batch {
     pub placement_index: Option<usize>,
     pub entity_address: usize,
     pub entity_flags: u32,
+    /// Mesh +8. Nonzero values replace distance in translucent draw order.
+    pub sort_priority: i16,
     pub index_format_raw: u32,
     pub binding_index: usize,
     pub raw_binding_index: u16,
@@ -602,6 +604,7 @@ impl Reader<'_, '_> {
         let b = self.b;
         b.range(address, 0xb4)?;
         let flags = b.u32(address + 4)?;
+        let sort_priority = b.u16(address + 8)? as i16;
         let positions = b.relative(address + 0x5c)?;
         let uv_pool = b.relative(address + 0x60)?;
         let color_pool = b.relative(address + 0x64)?;
@@ -722,6 +725,7 @@ impl Reader<'_, '_> {
                 placement_index: None,
                 entity_address: address,
                 entity_flags: flags,
+                sort_priority,
                 index_format_raw: format,
                 binding_index: binding,
                 raw_binding_index,
