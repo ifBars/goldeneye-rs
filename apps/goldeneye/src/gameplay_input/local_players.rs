@@ -4,7 +4,7 @@
 //! device used. With two players a device belongs to one of them and stays
 //! there until it is unplugged.
 use super::{
-    aim::{AimInput, AimStyle, RADIANS_PER_COUNT},
+    aim::{AimInput, AimStyle, RADIANS_PER_COUNT, StickSettings},
     devices::ChannelFrame,
     keyboard::Activity,
     player::{ActiveDevice, PadPresses, PlayerInput, Source},
@@ -115,6 +115,14 @@ impl LocalPlayers {
             return (player == 0).then(|| self.active.source());
         }
         self.players[player].holder.map(|holder| holder.source)
+    }
+
+    pub fn set_stick(&mut self, player: usize, stick: StickSettings) {
+        self.players[player].aim.stick = stick;
+    }
+
+    pub fn sensitivity(&self, player: usize) -> f64 {
+        self.players[player].sensitivity
     }
 
     /// Call once per gamepad pump, with the keyboard and mouse activity since

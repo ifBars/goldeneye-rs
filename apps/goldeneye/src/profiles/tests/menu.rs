@@ -185,6 +185,49 @@ fn speeds_move_in_steps_and_stop_at_the_ends() {
 }
 
 #[test]
+fn controller_look_offers_the_originals_speeds_and_switches() {
+    let mut menu = Menu::list(profiles(&["Ana"]), [None; 2], Some(0));
+    open_controls(&mut menu);
+    press(&mut menu, &[Input::Up, Input::Up, Input::Confirm]);
+    let marks = |menu: &Menu| -> Vec<String> {
+        menu.rows().into_iter().filter_map(|row| row.mark).collect()
+    };
+    let defaults = ["0.750", "0.300", "0.525", "0.200", "Off", "On"];
+    assert_eq!(marks(&menu), defaults);
+    press(&mut menu, &[Input::Right, Input::Right, Input::Left]);
+    assert_eq!(marks(&menu)[0], "0.775");
+    press(&mut menu, &[Input::Left; 40]);
+    assert_eq!(marks(&menu)[0], "0.100");
+    assert_eq!(menu.input(Input::Left), Outcome::Effect(Effect::None));
+    press(&mut menu, &[Input::Right; 90]);
+    assert_eq!(marks(&menu)[0], "2.000");
+    assert_eq!(menu.input(Input::Confirm), Outcome::Effect(Effect::None));
+    press(
+        &mut menu,
+        &[Input::Up, Input::Confirm, Input::Up, Input::Left],
+    );
+    assert_eq!(marks(&menu)[4..], ["On", "Off"]);
+    menu.input(Input::Back);
+    assert_eq!(menu.cursor(), 4);
+    let stick = StickSettings {
+        hip: [2., 0.3],
+        invert: true,
+        assist: false,
+        ..StickSettings::default()
+    };
+    assert_eq!(
+        menu.input(Input::Back),
+        Outcome::Command(Command::SaveSettings(
+            0,
+            Settings {
+                stick: Some(stick),
+                ..styled(AimStyle::Centred)
+            }
+        ))
+    );
+}
+
+#[test]
 fn a_control_waits_for_a_key_and_keeps_it_until_saved() {
     let mut menu = Menu::list(profiles(&["Ana"]), [None; 2], Some(0));
     open_controls(&mut menu);
