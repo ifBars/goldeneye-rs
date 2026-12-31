@@ -116,7 +116,7 @@ impl Owned {
     pub fn hud_player(&self) -> Option<crate::game::live_hud::Player> {
         Some(crate::game::live_hud::Player {
             owner: ge_core::hud::hints::HintOwner::Present {
-                mode_raw: self.reset.word(0x704)?,
+                mode_raw: self.base.word(0x704)?,
             },
             user_bytes: self.phase21.as_ref()?.hint_bytes()?,
         })

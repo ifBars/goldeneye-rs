@@ -78,3 +78,31 @@ fn setup_rows_step_at_their_arrows_and_move_on_when_clicked() {
     state.input(Input::Down);
     assert_eq!(at(&state, 575., 410.), Some(Hit::Increase(1)));
 }
+
+#[test]
+fn profile_pages_take_clicks_on_rows_and_speed_arrows() {
+    use crate::profiles::store::{Profile, Settings};
+    use ge_core::{frontend::Input, profile::Name};
+    let profile = Profile {
+        id: "a".into(),
+        name: Name::new("Ana").unwrap(),
+        settings: Settings::default(),
+    };
+    let mut page = Menu::list(vec![profile], [None; 2], Some(0));
+    page.select_index(2);
+    page.input(Input::Confirm);
+    let at = |x, y| page_hit([x, y], [640, 480], &page);
+    assert_eq!(at(435., 120.), Some(Hit::Row(0)), "no value to change");
+    assert_eq!(at(300., 147.), Some(Hit::Row(1)));
+    assert_eq!(at(435., 147.), Some(Hit::Decrease(1)));
+    assert_eq!(at(575., 147.), Some(Hit::Increase(1)));
+    assert_eq!(at(120., 410.), Some(Hit::Back));
+    assert_eq!(at(300., 290.), None, "below the last row");
+}
+
+#[test]
+fn long_text_shrinks_to_its_room_and_short_text_does_not() {
+    assert_eq!(fitted(100., 138., 25.), 25.);
+    assert_eq!(fitted(172.5, 138., 25.), 20.);
+    assert_eq!(fitted(1000., 100., 20.), 8., "still visible");
+}

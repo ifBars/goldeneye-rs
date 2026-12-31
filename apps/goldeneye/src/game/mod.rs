@@ -10,6 +10,7 @@ mod live_fall;
 pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
+mod live_triggers;
 pub(crate) mod live_weapon;
 mod loading;
 mod match_display;
@@ -322,6 +323,14 @@ impl Controller {
                         self.views = receipt.views;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
+                        }
+                    }
+                    if self.frame.level_exited() {
+                        // The next level is not built, so the mission ends here.
+                        self.views = Default::default();
+                        if let Some(snapshot) = self.snapshot.as_mut() {
+                            snapshot.stage = SessionStage::LevelExited;
+                            snapshot.camera_ready = false;
                         }
                     }
                 }

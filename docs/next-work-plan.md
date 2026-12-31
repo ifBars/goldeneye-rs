@@ -17,17 +17,21 @@ same path, covered only by synthetic tests. See
 Resume here, roughly in this order:
 
 1. Play New Game by hand and record what feels or looks wrong.
-2. Bind the trigger runtime, handlers and scripts to the live world, then
-   objectives and hints, through to the Tutorial's level change.
+2. Run the Tutorial's triggers, objectives and hints against the real level.
+   They are bound to the live world, but no objective starts there yet. Read the
+   session evidence for stalls, then supply the
+   [inputs still missing](trigger-adapter.md#in-the-live-level) for the level
+   change.
 3. Draw the first-person arms and weapon, characters and the HUD. Hint and
-   notice text draws once something requests it. Arms, weapon and characters
+   notice text draws when a trigger requests it. Arms, weapon and characters
    wait on the skin [vertex binding](asset-formats.md#skin-mesh-parts-binding-data-unresolved).
 4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground
    probes and falling (`8010dbe0`), the walking animation action (`80132e00`)
    and the third-person pose (`80132340`).
 
 The table lists `ge-core` rule modules. Movement, camera, input, frame pacing and
-contacts now run in part of the live path, and so does the text HUD; triggers and objectives do not.
+contacts now run in part of the live path, and so do the text HUD, triggers and
+objectives.
 The track sections below predate that wiring:
 
 | System | Module | Doc |
@@ -48,7 +52,7 @@ The original main menu has a Select Profile entry, and the player constructor
 reads the profile name. Profiles are therefore part of the reconstruction, not
 only a host feature. They also unblock the critical path.
 
-**Status:** profiles with a name and an aiming style are saved on Windows, chosen
+**Status:** profiles with a name, aiming style and controls are saved on Windows, chosen
 in Select Profile and asked for on the first launch. See
 [player profiles](profiles.md), which lists what still needs analysis.
 
@@ -119,7 +123,7 @@ Native evidence keeps using the hidden, muted New Game probes and exact gates.
 **Status:** the backend, mapping and synthetic tests are in place, and gamepads
 navigate the menus and walk and look in the Tutorial; see
 [gamepad backend](gamepad-backend.md). Player actions are not bound for any
-device, bindings are not per profile, and no family has been tested on real
+device, and no family has been tested on real
 hardware.
 
 ### Backend choice

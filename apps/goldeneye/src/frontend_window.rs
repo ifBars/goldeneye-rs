@@ -3,11 +3,18 @@ use crate::game::{
     split::{self, PlayerView},
     status::Scene,
 };
-use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
+use crate::gameplay_input::{
+    aim::AimStyle,
+    bindings::Input as Binding,
+    controls::{Device, PadCapture, Pressed},
+    local_players::LocalPlayers,
+    player::{MenuPress, Source},
+};
 use crate::menu::{
     session::Session,
     view::{Hit, hit},
 };
+use crate::profiles::menu::Menu;
 use crate::{frontend::Assets, frontend_playback::Playback};
 use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
@@ -77,7 +84,8 @@ pub struct GameSession {
     pub movement_probe: Option<[f32; 2]>,
     pub aim_mode: u8,
     pub aim_style: Option<AimStyle>,
-    pub mouse_sensitivity: f64,
+    /// Replaces the saved mouse speeds.
+    pub mouse_sensitivity: Option<f64>,
     pub gameplay_input: crate::gameplay_input::script::Script,
     pub menu: Session,
     pub game: crate::game::Controller,
@@ -118,8 +126,9 @@ pub fn run(
             1,
             session.aim_mode,
             session.aim_style.unwrap_or_default(),
-            session.mouse_sensitivity,
+            session.mouse_sensitivity.unwrap_or(1.),
         ),
+        mouse_speed_override: session.mouse_sensitivity,
         mouse_captured: false,
         gameplay_input: session.gameplay_input,
         keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse::new(
@@ -142,6 +151,7 @@ pub fn run(
         gamepads: start_gamepads(options),
         pads: Default::default(),
         menu_pad: Default::default(),
+        pad_capture: Default::default(),
         last_pump: Instant::now(),
     };
     let window_result = event_loop.run_app(&mut app);
@@ -615,6 +625,7 @@ struct App<'a> {
     movement_probe: Option<[f32; 2]>,
     /// `--aim-style`, until the player changes style with a key.
     aim_override: [Option<AimStyle>; 2],
+    mouse_speed_override: Option<f64>,
     /// Each local player's device and aiming style.
     local_players: LocalPlayers,
     /// The window holds and hides the cursor.
@@ -638,6 +649,7 @@ struct App<'a> {
     /// The latest pumped gamepad frame; empty without a backend.
     pads: crate::gameplay_input::devices::ChannelFrame,
     menu_pad: crate::gameplay_input::player::MenuPad,
+    pad_capture: PadCapture,
     last_pump: Instant,
 }
 
@@ -651,18 +663,14 @@ fn aim_style_key(key: PhysicalKey) -> Option<usize> {
 }
 
 /// Bounded and hidden probes must not depend on host devices, so they never
-/// start the gamepad backend. A malformed bindings file is reported and left
-/// untouched; the backend then stays off.
+/// start the gamepad backend. Each pad gets its player's bindings later.
 #[cfg(windows)]
 fn start_gamepads(options: &Options) -> Option<crate::gameplay_input::sdl::SdlInput> {
     use crate::gameplay_input::{bindings, sdl::SdlInput};
     if options.hidden || options.frames.is_some() {
         return None;
     }
-    let result = bindings::default_path()
-        .and_then(|path| bindings::load(&path))
-        .and_then(|bindings| SdlInput::new(bindings.gamepad));
-    match result {
+    match SdlInput::new(bindings::Bindings::default().gamepad) {
         Ok(input) => Some(input),
         Err(error) => {
             eprintln!("gamepad input unavailable: {error:#}");
@@ -711,7 +719,49 @@ impl App<'_> {
                 style => style,
             };
             self.local_players.set_style(player, style);
+            let speed = self
+                .mouse_speed_override
+                .unwrap_or_else(|| self.menu.profiles.mouse_speed(player));
+            self.local_players.set_mouse_speed(player, speed);
         }
+    }
+    /// Gives every device the bindings of the player who uses it.
+    fn sync_bindings(&mut self) {
+        for player in 0..self.local_players.count() {
+            let bindings = self.menu.profiles.bindings(player);
+            // A single player can pick up any device at any time.
+            let source =
+                (self.local_players.count() > 1).then(|| self.local_players.source(player));
+            if matches!(source, None | Some(Some(Source::KeyboardMouse))) {
+                self.keyboard_mouse.set_bindings(&bindings.keyboard);
+            }
+            #[cfg(windows)]
+            if let Some(gamepads) = &mut self.gamepads {
+                for channel in 0..8 {
+                    if source.is_none() || source == Some(Some(Source::Pad(channel))) {
+                        gamepads.set_bindings(channel, &bindings.gamepad);
+                    }
+                }
+            }
+        }
+    }
+    /// The device a Controls page is waiting for.
+    fn listening(&self) -> Option<Device> {
+        self.menu.profiles.page().and_then(Menu::listening)
+    }
+    /// Gives the waiting Controls page its key or button.
+    fn bind(&mut self, pressed: Option<Pressed>) -> Result<()> {
+        if let Some(page) = self.menu.profiles.page_mut() {
+            match pressed {
+                Some(pressed) => {
+                    if page.bind(pressed) {
+                        self.playback.menu_effect(Effect::Accept)?;
+                    }
+                }
+                None => page.set_notice("That key cannot be used. Try another one.".into()),
+            }
+        }
+        Ok(())
     }
     /// The centred style holds the cursor while a mission is on
     /// screen and a player aims with the mouse. Hidden and bounded probes never touch the host cursor.
@@ -773,7 +823,21 @@ impl App<'_> {
         self.last_pump = now;
         self.local_players
             .update(&self.pads, self.keyboard_mouse.take_activity());
-        let Some(press) = self.menu_pad.frame(&self.pads, elapsed) else {
+        self.sync_bindings();
+        let press = self.menu_pad.frame(&self.pads, elapsed);
+        let captured = self.pad_capture.frame(&self.pads);
+        if let Some(device) = self.listening() {
+            if let Some(button) = captured.filter(|_| device == Device::Gamepad) {
+                return self.bind(Some(Pressed::Pad(button)));
+            }
+            let cancel = press == Some(MenuPress::Start)
+                || (device == Device::KeyboardMouse && press == Some(MenuPress::Menu(Input::Back)));
+            if cancel {
+                self.input(Input::Back)?;
+            }
+            return Ok(());
+        }
+        let Some(press) = press else {
             return Ok(());
         };
         match (self.playback.stage(), press) {
@@ -992,7 +1056,17 @@ impl App<'_> {
             WindowEvent::MouseInput { state, button, .. } => {
                 self.keyboard_mouse
                     .mouse_button(button, state == ElementState::Pressed);
-                if state != ElementState::Pressed || button != MouseButton::Left {
+                let on_back = || {
+                    self.last_cursor.is_some_and(|position| {
+                        hit([position.x, position.y], size, &self.menu) == Some(Hit::Back)
+                    })
+                };
+                if state == ElementState::Pressed
+                    && self.listening() == Some(Device::KeyboardMouse)
+                    && !on_back()
+                {
+                    self.bind(Some(Pressed::Key(Binding::Mouse(button))))?;
+                } else if state != ElementState::Pressed || button != MouseButton::Left {
                     redraw = false;
                 } else {
                     if self.playback.stage() == Stage::Title {
@@ -1067,6 +1141,18 @@ impl App<'_> {
                     {
                         if !event.repeat {
                             self.next_aim_style(player);
+                        }
+                    } else if let Some(device) = self.listening() {
+                        if event.repeat {
+                            redraw = false;
+                        } else if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                            self.input(Input::Back)?;
+                        } else if device == Device::KeyboardMouse {
+                            let key = match event.physical_key {
+                                PhysicalKey::Code(code) => Binding::from_key(code),
+                                PhysicalKey::Unidentified(_) => None,
+                            };
+                            self.bind(key.map(Pressed::Key))?;
                         }
                     } else if !self.game.is_active()
                         && let Some(page) = self.menu.profiles.page_mut()

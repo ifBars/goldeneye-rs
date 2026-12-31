@@ -3,8 +3,14 @@ use std::collections::BTreeMap;
 use ge_assets::frontend_font::{FontBody, FrontendFont, Glyph};
 use ge_core::hud::hints::{HINT_BODY_TOKENS, PROMPT_TEXT_TOKEN};
 
-use super::{probe::Script, *};
-use crate::hud::{HudFont, SOLID, TextSource};
+use ge_core::input::{DeviceType, RemoteStatus};
+
+use super::{probe::Script, stage::Stage, *};
+use crate::{
+    game::live_triggers::HudRequest,
+    gameplay_input::player::PlayerInput,
+    hud::{HudFont, SOLID, TextSource},
+};
 
 const COMPACT: u32 = 0x4700_0001;
 const BLOCKING: u32 = 0x4700_0002;
@@ -203,4 +209,80 @@ fn authored_events_are_ordered_and_handed_over_once() {
     for bad in ["5", "x:hint:0", "5:hint:a", "5:notice:zz", "5:sound:1"] {
         assert!(Script::parse(&[bad.into()]).is_err(), "{bad}");
     }
+}
+
+const NO_PRESS: u32 = 0;
+const REMOTE_A: u32 = 0x0800;
+const REMOTE: ControlDevice = ControlDevice::Remote;
+
+fn stage_input(hold: u32) -> PlayerInput {
+    PlayerInput::keyboard_mouse(RemoteStatus::from_hold(hold, 0, DeviceType::Nunchuk))
+}
+
+#[test]
+fn a_blocking_hint_holds_the_mission_until_a_fresh_press() {
+    let mut stage = Stage::new(Some(hud()));
+    let idle = stage_input(NO_PRESS);
+    let held = stage_input(REMOTE_A);
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(COMPACT)]);
+    assert!(!stage.holds_mission());
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
+    assert!(stage.holds_mission());
+    // A button that was already down when the hint came up does not dismiss it.
+    for _ in 0..3 {
+        stage.advance(PRESENT, REMOTE, &[Some(held), None], 0.6);
+        assert!(stage.holds_mission());
+    }
+    stage.advance(PRESENT, REMOTE, &[Some(idle), None], 0.1);
+    assert!(stage.holds_mission());
+    stage.advance(PRESENT, REMOTE, &[Some(held), None], 0.1);
+    assert!(!stage.holds_mission());
+    assert!(stage.take_frame().is_some());
+    assert!(stage.take_frame().is_none());
+}
+
+#[test]
+fn either_split_screen_player_can_continue() {
+    let mut stage = Stage::new(Some(hud()));
+    let idle = Some(stage_input(NO_PRESS));
+    let held = Some(stage_input(REMOTE_A));
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
+    stage.advance(PRESENT, REMOTE, &[None, idle], 2.0);
+    assert!(stage.holds_mission());
+    stage.advance(PRESENT, REMOTE, &[None, held], 0.1);
+    assert!(!stage.holds_mission());
+}
+
+#[test]
+fn trigger_requests_reach_the_hud_in_order() {
+    let mut stage = Stage::new(Some(hud()));
+    let input = stage_input(NO_PRESS);
+    let requests = [
+        HudRequest::Notice(NOTICE),
+        HudRequest::ShowHint(BLOCKING),
+        HudRequest::HideHint(BLOCKING),
+    ];
+    stage.request(PRESENT, REMOTE, &requests);
+    assert!(!stage.holds_mission());
+    stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
+    let evidence = stage.take_frame().unwrap().evidence;
+    assert_eq!((evidence.notices, evidence.hints_shown), (1, 1));
+}
+
+#[test]
+fn a_mission_without_a_hud_never_waits() {
+    let mut stage = Stage::new(None);
+    let input = stage_input(NO_PRESS);
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
+    assert!(!stage.holds_mission());
+    stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
+    assert!(stage.take_frame().is_none());
+
+    // A HUD that fails is dropped and clears what was drawn.
+    let mut stage = Stage::new(Some(hud()));
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
+    stage.queue(Some(probe::Event::Hint(9)));
+    stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
+    assert!(!stage.holds_mission());
+    assert_eq!(stage.take_frame(), Some(Default::default()));
 }

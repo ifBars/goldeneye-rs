@@ -460,7 +460,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
             movement_probe,
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
-            mouse_sensitivity: options.mouse_sensitivity.unwrap_or(1.),
+            mouse_sensitivity: options.mouse_sensitivity,
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,

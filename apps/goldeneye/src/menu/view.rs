@@ -30,8 +30,21 @@ pub fn layers(assets: &Assets, state: &State, profiles: &Profiles, elapsed: f64)
     circle(&mut q, 185., 140., 19., BLUE);
     circle(&mut q, 185., 140., 7., WHITE);
     circle(&mut q, 185., 140., 3., [0.05, 0.10, 0.13, 1.]);
-    let title = page.map_or_else(|| state.title().to_owned(), Menu::title);
-    assets.text(&mut q, &title, 160., 38., 25., WHITE);
+    if let Some(page) = page {
+        // Host titles can be long; keep them clear of the lines at x 305.
+        let title = page.title();
+        let height = fitted(text_width(&assets.font, &title, 25.), 138., 25.);
+        assets.text(
+            &mut q,
+            &title,
+            160.,
+            38. + (25. - height) * 0.8,
+            height,
+            WHITE,
+        );
+    } else {
+        assets.text(&mut q, state.title(), 160., 38., 25., WHITE);
+    }
     assets.text(&mut q, "Profile:", 160., 73., 23., WHITE);
     let player = profiles
         .name(0)
@@ -161,9 +174,22 @@ fn profile_page(assets: &Assets, out: &mut Vec<Layer>, page: &Menu) {
         };
         sprite(out, 0, [213., y, 370., 25.], back);
         assets.text(out, &row.label, 220., y + 1., 23., color);
-        if let Some(mark) = &row.mark {
-            let x = 575. - text_width(&assets.font, mark, 18.);
-            assets.text(out, mark, x, y + 3., 18., color);
+        if row.slider {
+            assets.text(out, "<", 431., y + 2., 18., color);
+            assets.text(
+                out,
+                row.mark.as_deref().unwrap_or(""),
+                480.,
+                y + 1.,
+                18.,
+                color,
+            );
+            assets.text(out, ">", 570., y + 2., 18., color);
+        } else if let Some(mark) = &row.mark {
+            let room = 345. - text_width(&assets.font, &row.label, 23.);
+            let height = fitted(text_width(&assets.font, mark, 18.), room, 18.);
+            let x = 575. - text_width(&assets.font, mark, height);
+            assets.text(out, mark, x, y + 3. + (18. - height) * 0.8, height, color);
         }
     }
     if first > 0 {
@@ -173,6 +199,15 @@ fn profile_page(assets: &Assets, out: &mut Vec<Layer>, page: &Menu) {
         assets.text(out, "More below", 106., 280., 16., WHITE);
     }
     description(assets, out, &page.description());
+}
+
+/// The text height at which `width`, measured at `height`, fits in `room`.
+fn fitted(width: f32, room: f32, height: f32) -> f32 {
+    if width > room {
+        height * (room / width).max(0.4)
+    } else {
+        height
+    }
 }
 
 fn paragraph_rows(assets: &Assets, text: &str, width: f32, height: f32) -> usize {
@@ -380,7 +415,8 @@ fn page_hit(position: [f64; 2], size: [u32; 2], page: &Menu) -> Option<Hit> {
         };
     }
     let row = row_at(point).filter(|&row| row < VISIBLE_ROWS)? + page.first();
-    (row < page.rows().len()).then_some(Hit::Row(row))
+    let rows = page.rows();
+    Some(adjust_hit(rows.get(row)?.slider, point[0], row))
 }
 
 fn state_hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
@@ -416,14 +452,19 @@ fn state_hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
         } else {
             Hit::Row(row)
         })
-    } else if item.value.is_some() && x >= 425. {
-        Some(if x < 510. {
-            Hit::Decrease(row)
-        } else {
-            Hit::Increase(row)
-        })
     } else {
-        Some(Hit::Row(row))
+        Some(adjust_hit(item.value.is_some(), x, row))
+    }
+}
+
+/// The arrows of a row with a value change it.
+fn adjust_hit(slider: bool, x: f64, row: usize) -> Hit {
+    if !slider || x < 425. {
+        Hit::Row(row)
+    } else if x < 510. {
+        Hit::Decrease(row)
+    } else {
+        Hit::Increase(row)
     }
 }
 

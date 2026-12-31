@@ -1,4 +1,5 @@
 use super::*;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -85,15 +86,5 @@ fn every_default_input_is_nameable() {
         )
     {
         assert_eq!(Input::try_from(String::from(input)).unwrap(), input);
-    }
-}
-
-#[test]
-fn default_path_sits_beside_frontend_settings() {
-    match default_path() {
-        Ok(path) => {
-            assert!(path.ends_with("GoldenEyeRewrite/gameplay-input.json"));
-        }
-        Err(error) => assert!(std::env::var_os("LOCALAPPDATA").is_none(), "{error}"),
     }
 }

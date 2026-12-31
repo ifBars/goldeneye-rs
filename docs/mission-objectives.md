@@ -32,17 +32,18 @@ Typed tokens follow the native admission rule. A token survives only when its
 high halfword matches the expected prefix and its low halfword is nonzero;
 any other token becomes key zero before lookup.
 
-These rules are not yet wired into the mission worker. Several inputs remain
+The mission worker runs these rules with its
+[live triggers](trigger-adapter.md#in-the-live-level). Several inputs remain
 unresolved:
 
 - Which runtime value supplies the active difficulty byte. The native code
   compares against a mission-owner halfword's low byte, and the link to the
-  menu difficulty is unverified.
+  menu difficulty is unverified. The app passes the New Game difficulty.
 - The script content that issues objective commands. Commands are opcodes of
   the per-trigger script interpreter. A trigger whose mask has bit 26 and a
   non-negative script index starts that interpreter on activation. Opcode
   0xb7 runs the state command and 0xba the second command family. The
-  script table and interpreter are now reconstructed as unwired rules; see
+  script table and interpreter are reconstructed and run live; see
   docs/trigger-scripts.md.
 - The Tutorial's mission-end trigger. The mission-flow end request takes a
   reason code. Reason 2 changes to the frontend level `01080004`; the others
