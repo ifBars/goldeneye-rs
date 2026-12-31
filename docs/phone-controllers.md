@@ -38,6 +38,7 @@ be the wrong one. `--phone-address 192.168.1.5` chooses another.
 | Fire, Aim | Right trigger, left trigger |
 | Use, Crouch, Reload | A, B, X |
 | Throw, Melee, Swap | Right shoulder, left shoulder, Y |
+| Scores, held | Back |
 | Hold to leave | Start |
 
 A drag that begins on a button still turns the view, so one thumb can fire and
