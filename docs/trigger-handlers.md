@@ -64,6 +64,12 @@ SourceNull rows create no runtime object.
   and it relays messages to links 0–6.
 - Resource08 counts messages: 0x53 decrements, 0x64 resets, anything else
   increments. Reaching numeric0 while idle activates it and sends its message.
+- Switch9a turns on the rows under it, and with them an area. It is on while
+  the numbered flag in numeric0 is set and numeric1 is empty or names the
+  difficulty being played. Turning off runs the exits of the rows under it.
+- Doorway99 notes which side of its normal the player enters from. When they
+  leave on the other side it stores the side they came from in the flag in
+  numeric1. Being disabled stores nothing.
 - Common09 sends numeric0 to link 0, numeric1 to link 1 and so on, on message
   0x10.
 - AD spawns its actor group once, on message or entry. The spawned and gone

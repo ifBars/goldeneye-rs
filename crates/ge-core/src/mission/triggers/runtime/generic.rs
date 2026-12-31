@@ -1,6 +1,6 @@
 //! Generic (class 1e000001/subtype 1f000001) runtime: a radius volume that
-//! activates while the reference point is inside, optionally plays sounds,
-//! and spawns an attached item from its model token on entry.
+//! activates while the reference point is inside, keeps its state in an
+//! optional numbered flag, and spawns an attached item from its model token on entry.
 
 use super::{
     AttachedOp, Cx, Halt, Inside, KindRuntime, KindSeed, Message, Pending, Response, code, flags,
@@ -35,11 +35,11 @@ fn generic_fields(cx: &Cx<'_>, id: TriggerId) -> Result<(u32, u32), Halt> {
     }
 }
 
-fn play(cx: &mut Cx<'_>, id: TriggerId, resource: u32, index: i32) -> Result<(), Halt> {
+fn store(cx: &mut Cx<'_>, id: TriggerId, resource: u32, value: i32) -> Result<(), Halt> {
     cx.applied(
         id,
-        |host| host.play_sound(id, resource, index),
-        "trigger sound",
+        |host| host.store_flag(id, resource, value),
+        "trigger flag",
     )
 }
 
@@ -109,8 +109,8 @@ impl KindRuntime for GenericRuntime {
         if resource != 0 {
             let value = cx
                 .host
-                .sound_variant(resource)
-                .ok_or_else(|| Halt::unavailable(id, "sound variant provider"))?;
+                .flag_value(resource)
+                .ok_or_else(|| Halt::unavailable(id, "trigger flag provider"))?;
             cx.graph.node_mut(id).variant_byte = (value % 10) as u8;
         }
         Self::enter(cx, id, radius_bits)?;
@@ -128,8 +128,8 @@ impl KindRuntime for GenericRuntime {
         };
         cx.graph.node_mut(id).mode_byte = mode;
         if resource != 0 {
-            let index = i32::from(cx.graph.node(id).variant_byte) + offset;
-            play(cx, id, resource, index)?;
+            let value = i32::from(cx.graph.node(id).variant_byte) + offset;
+            store(cx, id, resource, value)?;
         }
         Ok(Response::Keep)
     }
@@ -139,12 +139,12 @@ impl KindRuntime for GenericRuntime {
         if resource != 0 {
             let muted = cx
                 .host
-                .sound_muted()
-                .ok_or_else(|| Halt::unavailable(id, "sound mute byte"))?;
+                .flag_writes_muted()
+                .ok_or_else(|| Halt::unavailable(id, "flag mute byte"))?;
             if !muted {
                 let node = cx.graph.node(id);
-                let index = i32::from(node.variant_byte) + i32::from(node.mode_byte as i8);
-                play(cx, id, resource, index)?;
+                let value = i32::from(node.variant_byte) + i32::from(node.mode_byte as i8);
+                store(cx, id, resource, value)?;
             }
         }
         cx.common_exit(id)

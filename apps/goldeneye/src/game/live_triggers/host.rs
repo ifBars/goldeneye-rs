@@ -144,17 +144,19 @@ impl Environment for Host<'_, '_> {
             .as_ref()?
             .contains(point)
     }
-    fn sound_muted(&mut self) -> Option<bool> {
+    fn flag_writes_muted(&mut self) -> Option<bool> {
         Some(false)
     }
-    fn sound_variant(&mut self, resource: u32) -> Option<u32> {
+    fn flag_value(&mut self, resource: u32) -> Option<u32> {
         self.resources.read(resource)
     }
 }
 
 impl Effects for Host<'_, '_> {
-    fn play_sound(&mut self, _: TriggerId, _: u32, _: i32) -> Applied {
-        self.state.tally.omit("sound");
+    fn store_flag(&mut self, _: TriggerId, flag: u32, value: i32) -> Applied {
+        if !self.resources.write(flag, value as u32) {
+            self.state.tally.omit("trigger flag");
+        }
         Applied::Done
     }
     fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome {
@@ -358,6 +360,15 @@ impl Services for Host<'_, '_> {
             // The files are read when something asks for them, so the step's
             // load is always over.
             KindEffect::Radius74Step => return Some(KindReply::Flag(true)),
+            KindEffect::DoorwayBehind => {
+                let volume = self.level.volumes.get(&trigger)?;
+                let behind = ge_core::mission::trigger_handlers::range_use::behind(
+                    volume.position,
+                    volume.yaw,
+                    self.state.reference_point?,
+                );
+                return Some(KindReply::Flag(behind));
+            }
             // Every room is resident.
             KindEffect::Actor12InWindow => {
                 return self.player_inside(trigger).map(KindReply::Flag);

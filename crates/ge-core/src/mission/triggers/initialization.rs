@@ -19,7 +19,17 @@ impl Trigger {
                 .expect("constructed subtypeAC")
                 .initialize(self.common.numeric[1]),
             TriggerKind::Shape71 => return self.initialize_shape71(factory),
-            TriggerKind::StartPoint | TriggerKind::CommonBe | TriggerKind::Common09 => {}
+            TriggerKind::StartPoint
+            | TriggerKind::CommonBe
+            | TriggerKind::Common09
+            | TriggerKind::Doorway99 => {}
+            // An enabled switch is built active; its first update tests it.
+            TriggerKind::Switch9a => {
+                self.runtime_flags_raw = super::active91::initialize_runtime_flags(
+                    self.runtime_header_flags_raw,
+                    self.runtime_flags_raw,
+                );
+            }
             TriggerKind::Radius74 => {
                 let state = super::radius74::State::from_serialized(
                     self.common.numeric[0],
@@ -62,7 +72,7 @@ impl Trigger {
                         resource,
                         fallback: 0,
                     };
-                    match factory.radius03_resource(request)? {
+                    match factory.resource_value(request)? {
                         super::actor12::ProviderOutcome::Ready(value) => self
                             .radius03
                             .as_mut()
@@ -86,10 +96,30 @@ impl Trigger {
                 self.runtime_numeric[1] = state.resource_reference();
                 self.generic = Some(state);
                 if state.requires_resource_provider() {
-                    return Ok(Some(Unsupported::GenericResource {
+                    let resource = state.resource_reference();
+                    let request = super::radius03::Request {
                         trigger: self.id,
-                        resource: state.resource_reference(),
-                    }));
+                        map: self.map,
+                        ordinal: self.ordinal,
+                        zone: self.zone,
+                        resource,
+                        fallback: 0,
+                    };
+                    match factory.resource_value(request)? {
+                        super::actor12::ProviderOutcome::Ready(value) => {
+                            self.runtime_header_flags_raw = self
+                                .generic
+                                .as_mut()
+                                .expect("owned generic")
+                                .complete(value, self.runtime_header_flags_raw);
+                        }
+                        super::actor12::ProviderOutcome::Unavailable => {
+                            return Ok(Some(Unsupported::GenericResource {
+                                trigger: self.id,
+                                resource,
+                            }));
+                        }
+                    }
                 }
             }
             TriggerKind::Resource08 => {

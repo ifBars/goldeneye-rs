@@ -10,7 +10,7 @@ struct Provider {
 }
 
 impl Factory for Provider {
-    fn radius03_resource(
+    fn resource_value(
         &mut self,
         request: radius03::Request,
     ) -> anyhow::Result<ProviderOutcome<u32>> {

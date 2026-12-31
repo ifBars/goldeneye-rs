@@ -15,7 +15,7 @@ pub enum KindSeed {
     Generic {
         /// The original's +0x98 radius (f32 bits).
         radius_bits: u32,
-        /// Typed sound resource reference, zero when absent.
+        /// Numbered flag that remembers this trigger, zero when absent.
         resource: u32,
     },
     /// No kind-specific runtime fields beyond the common record.
@@ -89,7 +89,7 @@ impl NodeSeed {
                     .generic()
                     .ok_or_else(|| anyhow::anyhow!("generic trigger lacks derived state"))?;
                 let Some([mode, variant]) = state.mode_bytes() else {
-                    bail!("generic sound provider bytes are unresolved");
+                    bail!("generic flag bytes are unresolved");
                 };
                 (
                     Some(state.radius_squared_bits()),
@@ -219,6 +219,12 @@ fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
             trigger.shape71().map(|state| state.radius_squared_bits()),
             none,
         ),
+        TriggerKind::Doorway99 => (
+            Some(super::super::area::doorway_radius_squared_bits(
+                trigger.common().numeric[0],
+            )),
+            [0, crate::mission::trigger_handlers::area::NO_SIDE],
+        ),
         TriggerKind::Range0c => {
             let state = built(trigger.range0c())?;
             (
@@ -252,6 +258,7 @@ fn derived(trigger: &Trigger) -> Result<(Option<u32>, [u8; 2])> {
         | TriggerKind::CommonBe
         | TriggerKind::Active91
         | TriggerKind::Common09
-        | TriggerKind::Common8A => (None, none),
+        | TriggerKind::Common8A
+        | TriggerKind::Switch9a => (None, none),
     })
 }

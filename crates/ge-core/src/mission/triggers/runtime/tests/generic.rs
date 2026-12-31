@@ -155,7 +155,7 @@ fn unavailable_variant_provider_halts_before_activation() {
     let report = rt.tree_pass(&mut host);
     assert_eq!(
         report.halted.unwrap().reason,
-        Pending::Unavailable("sound variant provider")
+        Pending::Unavailable("trigger flag provider")
     );
     assert_eq!(state_of(&rt, 1), 0);
 }

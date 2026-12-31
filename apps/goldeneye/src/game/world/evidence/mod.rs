@@ -539,6 +539,8 @@ impl Audit {
                 TriggerKind::Shape71 => shape71_triggers += 1,
                 TriggerKind::Radius88 => radius88_triggers += 1,
                 TriggerKind::AuxAc => auxac_triggers += 1,
+                // Not in the Tutorial, whose tables this evidence describes.
+                TriggerKind::Switch9a | TriggerKind::Doorway99 => {}
             }
             active_triggers += usize::from(trigger.runtime_flags_raw() & 1 != 0);
             self.hash.trigger_state(trigger);

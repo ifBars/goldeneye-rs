@@ -29,6 +29,8 @@ impl Fingerprint {
             TriggerKind::Shape71 => 17,
             TriggerKind::Radius88 => 18,
             TriggerKind::AuxAc => 19,
+            TriggerKind::Switch9a => 20,
+            TriggerKind::Doorway99 => 21,
         });
         self.byte(trigger.factory_status().raw());
         self.flag(trigger.registration_status().is_some());

@@ -19,7 +19,7 @@ mod adapter;
 mod base;
 mod common_be;
 mod creation;
-mod flags;
+pub(super) mod flags;
 mod generic;
 mod graph;
 mod host;

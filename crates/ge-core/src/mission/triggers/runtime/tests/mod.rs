@@ -89,16 +89,16 @@ impl Environment for FakeHost {
     fn shape_contains(&mut self, _: TriggerId, _: [f32; 3]) -> Option<bool> {
         self.shape
     }
-    fn sound_muted(&mut self) -> Option<bool> {
+    fn flag_writes_muted(&mut self) -> Option<bool> {
         self.muted
     }
-    fn sound_variant(&mut self, _: u32) -> Option<u32> {
+    fn flag_value(&mut self, _: u32) -> Option<u32> {
         self.variant
     }
 }
 
 impl Effects for FakeHost {
-    fn play_sound(&mut self, trigger: TriggerId, resource: u32, index: i32) -> Applied {
+    fn store_flag(&mut self, trigger: TriggerId, resource: u32, index: i32) -> Applied {
         self.calls.push(Call::Sound {
             trigger: trigger.get(),
             resource,

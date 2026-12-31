@@ -197,6 +197,7 @@ pub enum Missing {
     /// Level identity or application-owner level state.
     Level,
     FrameTime,
+    Difficulty,
     /// The native path continues into code this lane has not decoded.
     UndecodedPath(u32),
 }
@@ -365,6 +366,8 @@ pub trait Host {
     fn frame_seconds_bits(&mut self) -> Option<u32>;
     /// Time scale `r13-0x711c`, as f32 bits.
     fn time_scale_bits(&mut self) -> Option<u32>;
+    /// The mission's difficulty, 0 to 3 (halfword `805de6cc`).
+    fn active_difficulty(&mut self) -> Option<u8>;
 }
 
 /// Kind-specific operations with opaque native bodies. Each names its native
@@ -424,6 +427,9 @@ pub enum KindEffect {
     },
     /// Radius74 step `80032a30`. Reply: Flag (true keeps the trigger active).
     Radius74Step,
+    /// Whether the player is behind a doorway or on its plane, by the row's
+    /// yaw and without height. Reply: Flag.
+    DoorwayBehind,
     /// Radius88: draw this floor of the map overlay for one frame.
     Radius88Draw,
     /// Shape71 global set `805cdaa4`: append when absent.

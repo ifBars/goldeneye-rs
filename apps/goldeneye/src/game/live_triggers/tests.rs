@@ -895,3 +895,41 @@ fn a_cover_comes_off_once_and_leaves_the_player_crouched() {
     assert_eq!(hear(0x10), (0, false));
     assert_eq!(hear(0x11), (0, false), "it does not come back");
 }
+
+/// Walking through the doorway stores the side it came from in a flag, which
+/// turns on an area whose own trigger then remembers itself in another flag.
+#[test]
+fn a_doorway_turns_on_an_area_and_a_generic_remembers_its_visit() {
+    const AREA: u32 = 0x4200_0005;
+    const VISIT: u32 = 0x4200_0006;
+    let mut doorway = seed(GOAL, TriggerKind::Doorway99, 0.0);
+    doorway.numeric[1] = AREA;
+    doorway.variant_byte = 0xff;
+    let mut switch = seed(CUE, TriggerKind::Switch9a, 0.0);
+    switch.radius_squared_bits = None;
+    switch.numeric[0] = AREA;
+    let mut child = seed(TIP, TriggerKind::Generic, 1.0);
+    child.parent = Some(id(CUE));
+    child.mode_byte = 10;
+    child.kind_seed = KindSeed::Generic {
+        radius_bits: 2.0f32.to_bits(),
+        resource: VISIT,
+    };
+    let mut level = level();
+    let graph = Graph::new(vec![doorway, switch, child]).unwrap();
+    level.runtime = Runtime::new(graph, Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    // `at` looks along +Z, but these volumes look along 0.5 radians.
+    let mut values = Values::default();
+    let mut walk = |to: &[f32]| {
+        for x in to {
+            level.pass(&at(*x), &mut values, None);
+        }
+        (values.0.get(&AREA).copied(), values.0.get(&VISIT).copied())
+    };
+    // From in front to behind: side 0 is stored and the area stays off.
+    assert_eq!(walk(&[9.0, 1.5, 1.5, -1.5, -9.0, -9.0]), (Some(0), None));
+    // Back again: the area is on, and its trigger is entered and left.
+    let back = walk(&[-1.5, 1.5, 9.0, 9.0, 1.5, 1.5, 9.0, 9.0]);
+    assert_eq!(back, (Some(1), Some(10)));
+}

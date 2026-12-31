@@ -15,6 +15,7 @@ mod contract;
 pub mod a3;
 pub mod actor12;
 pub mod ad;
+pub mod area;
 pub mod messages;
 pub mod radius03;
 pub mod radius06;
@@ -57,7 +58,10 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
         TriggerKind::A3 | TriggerKind::Radius06 | TriggerKind::Radius74 | TriggerKind::Radius88 => {
             [Here, Here, DefaultReceive]
         }
-        TriggerKind::Shape71 | TriggerKind::AuxAc => [Here, Here, DefaultReceive],
+        TriggerKind::Shape71
+        | TriggerKind::AuxAc
+        | TriggerKind::Switch9a
+        | TriggerKind::Doorway99 => [Here, Here, DefaultReceive],
         TriggerKind::Active91
         | TriggerKind::Resource08
         | TriggerKind::Common09
@@ -109,6 +113,10 @@ pub fn dispatch<H: Host + ?Sized>(
         (K::Shape71, Slot::InactivePoll) => volumes::shape71_inactive_poll(rt, host),
         (K::AuxAc, Slot::ActiveUpdate) => volumes::aux_ac_active_update(rt, host),
         (K::AuxAc, Slot::InactivePoll) => volumes::aux_ac_inactive_poll(rt, host),
+        (K::Switch9a, Slot::ActiveUpdate) => area::switch_active_update(rt, host),
+        (K::Switch9a, Slot::InactivePoll) => area::switch_inactive_poll(rt, host),
+        (K::Doorway99, Slot::ActiveUpdate) => area::doorway_active_update(rt, host),
+        (K::Doorway99, Slot::InactivePoll) => area::doorway_inactive_poll(rt, host),
         (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::ActiveUpdate) => {
             Ok(relay::constant_active_update())
         }

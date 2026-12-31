@@ -122,6 +122,14 @@ impl Descriptor {
     pub fn is_aux_ac(self) -> bool {
         self.class == 0x1e00_0007 && self.subtype == 0x1f00_00ac
     }
+    /// An area switch.
+    pub fn is_switch9a(self) -> bool {
+        self.class == 0x1e00_0004 && self.subtype == 0x1f00_009a
+    }
+    /// A doorway between areas.
+    pub fn is_doorway99(self) -> bool {
+        self.class == 0x1e00_0004 && self.subtype == 0x1f00_0099
+    }
     /// Exact factory path returns no object, not an unsupported host kind.
     pub fn is_source_null(self) -> bool {
         self.class == 0x1e00_0004 && self.subtype == 0x1f00_00a1
@@ -168,6 +176,10 @@ impl Descriptor {
             Some(TriggerKind::Radius88)
         } else if self.is_aux_ac() {
             Some(TriggerKind::AuxAc)
+        } else if self.is_switch9a() {
+            Some(TriggerKind::Switch9a)
+        } else if self.is_doorway99() {
+            Some(TriggerKind::Doorway99)
         } else {
             None
         }
@@ -198,6 +210,8 @@ pub enum TriggerKind {
     Shape71,
     Radius88,
     AuxAc,
+    Switch9a,
+    Doorway99,
 }
 
 impl TriggerKind {
@@ -222,7 +236,9 @@ impl TriggerKind {
             | Self::Radius74
             | Self::Shape71
             | Self::Radius88
-            | Self::AuxAc => FactoryStatus::Status1,
+            | Self::AuxAc
+            | Self::Switch9a
+            | Self::Doorway99 => FactoryStatus::Status1,
         }
     }
 }
@@ -291,9 +307,10 @@ pub trait Factory {
     ) -> Result<super::actor12::ProviderOutcome<super::shape71::GeometryInput>> {
         Ok(super::actor12::ProviderOutcome::Unavailable)
     }
+    /// Value of the numbered flag (`4200xxxx`) a Radius03 or Generic names.
     /// A missing owner is distinct from an authoritative lookup miss in an
     /// existing retained owner. The source caller requests fallback0.
-    fn radius03_resource(
+    fn resource_value(
         &mut self,
         _request: super::radius03::Request,
     ) -> Result<super::actor12::ProviderOutcome<u32>> {

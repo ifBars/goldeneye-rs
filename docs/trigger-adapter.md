@@ -67,12 +67,12 @@ work issued before a halt. None of it has happened.
 
 ### `Environment`
 
-`reference_point`, `room_visible`, `shape_contains`, `sound_muted` and
-`sound_variant`.
+`reference_point`, `room_visible`, `shape_contains`, `flag_writes_muted` and
+`flag_value`.
 
 ### `Effects`
 
-`play_sound`, `show_tutorial_hint`, `after_tutorial_hint`,
+`store_flag`, `show_tutorial_hint`, `after_tutorial_hint`,
 `hide_tutorial_hint` and `attached`.
 
 `start_animator` must look up the script program for the request and return
@@ -223,6 +223,9 @@ These answers are host choices or inferences, not reconstructed behaviour:
 - Only a Radius03 records that its sequence ended; a Generic just lets go of it.
 - A sequence file the level did not retain is read once at load.
 - Actor12's frame test counts tree passes, and its room test always passes.
+- A Generic that names a numbered flag (numeric1) keeps its state there: tens 10
+  for enabled and 20 for disabled, and a ones digit. It is restored when the
+  level is built. The byte that stops the write on exit is always clear here.
 - A Generic whose sequence cannot be read goes on without it.
 - Scripts are told that the attempt began at New Game's start point, because no
   checkpoint is stored.
