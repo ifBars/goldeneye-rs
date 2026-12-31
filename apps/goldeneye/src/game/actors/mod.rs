@@ -23,7 +23,7 @@ pub(super) struct Definitions {
 
 impl Definitions {
     pub fn bind(context: &MissionContext) -> Result<Self> {
-        let edb = context.actor_definition_source();
+        let edb = context.actor_definition_source()?;
         let view = View::read(
             edb,
             source::Budget {
@@ -157,7 +157,7 @@ impl Definitions {
     }
 
     pub fn refresh(&mut self, context: &MissionContext, actor_ready: bool) -> Result<()> {
-        let edb = context.actor_definition_source();
+        let edb = context.actor_definition_source()?;
         let view = View::read(
             edb,
             source::Budget {

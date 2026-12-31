@@ -88,6 +88,11 @@ enum Command {
         #[command(flatten)]
         options: mission::cli::Options,
     },
+    /// Report the maps, trigger types and possible spawn points of multiplayer levels.
+    VersusMaps {
+        #[command(flatten)]
+        options: mission::arena::Options,
+    },
     /// Check the local title visual program through repeated holds, color loops and its outro.
     FrontendTitleAudit {
         disc: PathBuf,
@@ -424,6 +429,7 @@ fn main() -> Result<()> {
     }) {
         Command::Play { options } => frontend::run(options)?,
         Command::MissionContext { options } => mission::cli::run(options)?,
+        Command::VersusMaps { options } => mission::arena::run(options)?,
         Command::FrontendTitleAudit { disc, output } => {
             let mut assets = GameAssets::open(&disc, "Filelist.bin")?;
             anyhow::ensure!(

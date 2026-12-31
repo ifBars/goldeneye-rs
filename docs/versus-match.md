@@ -1,0 +1,42 @@
+# Local versus match
+
+`ge_core::versus` holds the rules for a small local match: health, death,
+respawn, score, a time limit and the end of the match. It lets two people play
+before the original's multiplayer flow is reconstructed. It adds nothing to the
+parity estimate.
+
+Two rules follow the original, from static reading only: the 4.5 second respawn
+and the free-for-all spawn choice in `versus/spawn.rs`. The other values in
+`Rules::STAND_IN` are authored: 10 kills to win, 10 minutes, 1.5 seconds of
+protection after a spawn, and health that returns 5 seconds after the last
+damage.
+
+The caller owns everything outside the rules:
+
+1. Resolve the frame's shots against the living players, then pass all the damage
+   to `Match::apply_hits` at once. Two players can kill each other in one frame.
+2. After the players have moved, call `Match::step` with the elapsed time and
+   each player's pose. The first step spawns everyone.
+3. Apply the returned events. A spawn places the player and gives a fresh weapon.
+4. Ignore a player's actions while `Match::can_act` is false.
+
+A kill counts for the attacker. Killing yourself or dying to the world counts for
+nobody. A tie at the end is a draw.
+
+## Maps
+
+Multiplayer levels are ordinary mission resources: a small mode file linked to
+the map's geometry. Their level rows name no character, so the campaign loader
+refuses them. `MissionContext::load_maps` loads only the maps, and
+`mission::arena` reads the spawn points. SpawnPoint is native trigger type 53,
+packed like a StartPoint; property 0 is zero for a normal respawn point and one
+for an opening point in team modes. No trigger or script of the level runs.
+
+Check levels against your own game image without starting the game:
+
+```powershell
+.\target\release\goldeneye.exe versus-maps '.\GoldenEye 007 (USA) (En,Fr).rvz' --level 01a2000d
+```
+
+The report holds counts and load errors, never coordinates. Facility's
+free-for-all level is `01a2000d`.
