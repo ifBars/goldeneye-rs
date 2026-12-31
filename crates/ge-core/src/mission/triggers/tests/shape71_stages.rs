@@ -75,3 +75,17 @@ fn unsupported_type_is_not_an_initialized_default_shape() {
         ((-2.0f32).to_bits(), 4.0f32.to_bits())
     );
 }
+
+#[test]
+fn a_placed_box_moves_with_its_trigger_and_keeps_its_extents() {
+    let bits = |values: [f32; 3]| values.map(f32::to_bits);
+    let mut geometry = input();
+    geometry.center_bits = bits([1.0, 0.0, 0.0]);
+    geometry.dimensions_bits = bits([1.0, 2.0, 3.0]);
+    let placed = placed_box(geometry, bits([10.0, 20.0, 30.0]), [0; 3]).unwrap();
+    assert_eq!(placed.center, [11.0, 20.0, 30.0]);
+    assert_eq!(placed.axes, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+    assert_eq!(placed.half_extents, [1.0, 2.0, 3.0]);
+    geometry.type_raw = 3;
+    assert!(placed_box(geometry, [0; 3], [0; 3]).is_err());
+}

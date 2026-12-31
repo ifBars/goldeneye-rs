@@ -3,6 +3,7 @@
 mod math;
 
 use super::{Factory, MapContext, Trigger, TriggerId, Unsupported, actor12::ProviderOutcome};
+use crate::collision::OrientedBox;
 use anyhow::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +51,33 @@ impl Geometry {
             Self::Type2 { .. } => 2,
         }
     }
+}
+
+/// The box a type0 descriptor describes at a trigger's placement. Its extents
+/// are read as the half extents the type-2 collision shape uses.
+pub fn placed_box(
+    input: GeometryInput,
+    position_bits: [u32; 3],
+    rotation_bits: [u32; 3],
+) -> Result<OrientedBox> {
+    let placement = math::placement(position_bits, rotation_bits)?;
+    let Geometry::Type2 {
+        center_bits,
+        axis_a_bits,
+        axis_b_bits,
+        dimensions_bits,
+    } = math::transform(math::materialize(input)?, &placement)?
+    else {
+        anyhow::bail!("trigger shape is not a box");
+    };
+    let vector = |bits: [u32; 4]| std::array::from_fn(|i| f32::from_bits(bits[i]));
+    let placed = OrientedBox {
+        center: vector(center_bits),
+        axes: [vector(axis_a_bits), vector(axis_b_bits)],
+        half_extents: dimensions_bits.map(f32::from_bits),
+    };
+    placed.validate()?;
+    Ok(placed)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

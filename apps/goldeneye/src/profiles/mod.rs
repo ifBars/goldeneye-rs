@@ -6,7 +6,10 @@
 pub mod menu;
 pub mod store;
 
-use crate::gameplay_input::aim::AimStyle;
+use crate::gameplay_input::{
+    aim::AimStyle,
+    bindings::{self, Bindings},
+};
 use anyhow::Result;
 use ge_core::{
     frontend::{Effect, Input},
@@ -14,7 +17,7 @@ use ge_core::{
 };
 use menu::{Command, Menu, Outcome};
 use std::path::PathBuf;
-use store::{Profile, Slots, Store};
+use store::{Profile, Settings, Slots, Store};
 
 #[derive(clap::Args, Default)]
 pub struct ProfileOptions {
@@ -34,11 +37,21 @@ pub enum Closed {
     Backed,
 }
 
+/// What Select Profile shows after a change.
+enum Next {
+    /// The list, or one profile's page.
+    Open(Option<usize>),
+    /// The page that is already open.
+    Stay,
+}
+
 pub struct Profiles {
     /// `None` keeps everything in memory only.
     store: Option<Store>,
     profiles: Vec<Profile>,
     slots: Slots,
+    /// `gameplay-input.json`, for guests and profiles without their own.
+    shared: Bindings,
     page: Option<Menu>,
     /// The player being asked the first-time questions.
     asking: Option<usize>,
@@ -54,6 +67,13 @@ impl Profiles {
                 .ok(),
             None => None,
         };
+        // A damaged file is reported and left unchanged.
+        let shared = root.as_ref().map(|root| {
+            bindings::load(&root.join("gameplay-input.json")).unwrap_or_else(|error| {
+                eprintln!("using the default controls: {error:#}");
+                Bindings::default()
+            })
+        });
         let mut this = match root.map(Store::open) {
             Some(loaded) => {
                 for problem in &loaded.problems {
@@ -63,6 +83,7 @@ impl Profiles {
             }
             None => Self::new(None, Vec::new(), Slots::default()),
         };
+        this.shared = shared.unwrap_or_default();
         // Answers for this run only are not worth a question.
         let ask = options.first_time_questions;
         for slot in &mut this.slots {
@@ -77,6 +98,7 @@ impl Profiles {
             store,
             profiles,
             slots,
+            shared: Bindings::default(),
             page: None,
             asking: None,
         }
@@ -95,7 +117,11 @@ impl Profiles {
 
     pub fn open_list(&mut self) {
         self.asking = None;
-        self.page = Some(Menu::list(self.profiles.clone(), self.players(), None));
+        self.page = Some(self.list(None));
+    }
+
+    fn list(&self, open: Option<usize>) -> Menu {
+        Menu::list(self.profiles.clone(), self.players(), open).with_shared(self.shared.clone())
     }
 
     /// The open page, which takes all menu input.
@@ -115,9 +141,27 @@ impl Profiles {
     /// `None` when this player has not chosen.
     pub fn aim_style(&self, player: usize) -> Option<AimStyle> {
         match self.player(player) {
-            Some(index) => self.profiles[index].aim,
+            Some(index) => self.profiles[index].settings.aim_style,
             None => self.slots[player].guest_aim,
         }
+    }
+
+    fn settings(&self, player: usize) -> Option<&Settings> {
+        self.player(player)
+            .map(|index| &self.profiles[index].settings)
+    }
+
+    /// 1 is the ordinary speed.
+    pub fn mouse_speed(&self, player: usize) -> f64 {
+        self.settings(player)
+            .and_then(|settings| settings.mouse_speed)
+            .unwrap_or(1.)
+    }
+
+    pub fn bindings(&self, player: usize) -> &Bindings {
+        self.settings(player)
+            .and_then(|settings| settings.bindings.as_ref())
+            .unwrap_or(&self.shared)
     }
 
     /// Saves a style changed during play. A failed write is reported and the
@@ -125,7 +169,7 @@ impl Profiles {
     pub fn set_aim_style(&mut self, player: usize, aim: AimStyle) {
         let saved = match self.player(player) {
             Some(index) => {
-                self.profiles[index].aim = Some(aim);
+                self.profiles[index].settings.aim_style = Some(aim);
                 self.save_profile(&self.profiles[index])
             }
             None => {
@@ -156,12 +200,19 @@ impl Profiles {
                 (Effect::Back, Some(Closed::Backed))
             }
             Outcome::Command(command) => match self.apply(command) {
-                Ok(open) => {
+                Ok(Next::Stay) => {
+                    let profiles = self.profiles.clone();
+                    if let Some(page) = &mut self.page {
+                        page.refresh(profiles);
+                    }
+                    (Effect::Back, None)
+                }
+                Ok(Next::Open(open)) => {
                     if self.asking.take().is_some() {
                         self.page = None;
                         return (Effect::Accept, Some(Closed::Answered));
                     }
-                    self.page = Some(Menu::list(self.profiles.clone(), self.players(), open));
+                    self.page = Some(self.list(open));
                     (Effect::Accept, None)
                 }
                 Err(error) => {
@@ -175,16 +226,19 @@ impl Profiles {
         }
     }
 
-    /// Returns the profile to show next on Select Profile.
-    fn apply(&mut self, command: Command) -> Result<Option<usize>> {
-        match command {
+    fn apply(&mut self, command: Command) -> Result<Next> {
+        let open = match command {
             Command::Create { name, aim, player } => {
+                let settings = Settings {
+                    aim_style: Some(aim),
+                    ..Settings::default()
+                };
                 let profile = match &self.store {
-                    Some(store) => store.create(self.profiles.len(), name, Some(aim))?,
+                    Some(store) => store.create(self.profiles.len(), name, settings)?,
                     None => Profile {
                         id: format!("memory-{}", self.profiles.len()),
                         name,
-                        aim: Some(aim),
+                        settings,
                     },
                 };
                 let id = profile.id.clone();
@@ -193,7 +247,7 @@ impl Profiles {
                 if let Some(player) = player {
                     self.assign(player, Some(id.clone()));
                 }
-                Ok(self.index(&id))
+                self.index(&id)
             }
             Command::Assign {
                 player,
@@ -205,17 +259,17 @@ impl Profiles {
                 if let Some(aim) = aim {
                     self.set_aim_style(player, aim);
                 }
-                Ok(profile)
+                profile
             }
-            Command::SetAim(index, aim) => {
-                self.change(index, |profile| profile.aim = Some(aim))?;
-                Ok(Some(index))
+            Command::SaveSettings(index, settings) => {
+                self.change(index, |profile| profile.settings = settings)?;
+                return Ok(Next::Stay);
             }
             Command::Rename(index, name) => {
                 let id = self.profiles[index].id.clone();
                 self.change(index, |profile| profile.name = name)?;
                 store::sort(&mut self.profiles);
-                Ok(self.index(&id))
+                self.index(&id)
             }
             Command::Delete(index) => {
                 if let Some(store) = &self.store {
@@ -226,9 +280,10 @@ impl Profiles {
                     slot.profile.take_if(|profile| *profile == id);
                 }
                 self.report_slots();
-                Ok(None)
+                None
             }
-        }
+        };
+        Ok(Next::Open(open))
     }
 
     /// A profile belongs to one player, so the other one gives it up.

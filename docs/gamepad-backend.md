@@ -65,8 +65,8 @@ bypasses them.
   bottom face button. `Guide` is a new optional name. Files saved before SDL
   load unchanged.
 
-The Wii hardware buttons map one to one and cannot be rebound. Rebinding for
-generic pads stays with the port bindings until profiles own them (Track 1b).
+The Wii hardware buttons map one to one and cannot be rebound. A player's
+[profile](profiles.md#controls) can rebind a generic pad.
 
 ## Sticks, triggers and dead zones
 
@@ -97,8 +97,8 @@ origin data.
   background input because it has no window of its own to track focus.
 - Hidden and bounded (`--frames`) runs never start SDL, so probes do not depend
   on host devices.
-- A malformed bindings file is reported and left untouched. The backend then
-  stays off.
+- A malformed bindings file is reported and left untouched, and the
+  default bindings apply.
 
 ## Active device and menus
 
@@ -161,7 +161,7 @@ owner, not to the backend.
   the mouse. The pointer is never synthesised.
 - Rumble, accelerometers and gestures (the auxiliary word) wait for the
   reconstructed rumble and gesture rules.
-- Per-profile bindings and dead zones (Track 1b).
+- A page for dead zones, which are stored with the bindings.
 
 ## Building
 

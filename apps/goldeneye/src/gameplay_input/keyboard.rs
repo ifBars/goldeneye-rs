@@ -71,6 +71,13 @@ impl KeyboardMouse {
         }
     }
 
+    /// Changes the keys without letting go of the ones held down.
+    pub fn set_bindings(&mut self, bindings: &KeyboardBindings) {
+        if self.bindings != *bindings {
+            self.bindings = bindings.clone();
+        }
+    }
+
     pub fn key(&mut self, key: KeyCode, pressed: bool) {
         self.set(Input::Key(key), pressed);
     }
