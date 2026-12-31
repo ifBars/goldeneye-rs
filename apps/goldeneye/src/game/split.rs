@@ -22,7 +22,11 @@ pub(crate) struct PlayerView {
     pub camera: Option<CameraSnapshot>,
     /// Where the player aims in that view.
     pub aim: Option<AimPoint>,
+    /// Where others see the player; `None` while dead.
     pub pose: Option<PlayerPose>,
+    /// Where this player's recent shots landed.
+    pub impacts: super::live_weapon::Impacts,
+    pub status: super::status::PlayerStatus,
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two

@@ -234,5 +234,22 @@ async fn persistent_bgra_scene_survives_camera_and_target_changes() {
     );
     let reset = frame(camera, 65, 65);
     assert_eq!(reset.pixels, initial.pixels);
+
+    // A posed model moves without a new upload, and moves back.
+    let mut posed = scene.geometry.vertices.clone();
+    for vertex in &mut posed {
+        vertex.position[0] += 2.;
+    }
+    gpu.update_vertices(&queue, &posed).unwrap();
+    let moved = frame(camera, 65, 65);
+    assert_eq!(
+        &moved.pixels[(32 * 65 + 32) * 4..(32 * 65 + 32) * 4 + 4],
+        &BACKGROUND
+    );
+    posed.pop();
+    assert!(gpu.update_vertices(&queue, &posed).is_err());
+    gpu.update_vertices(&queue, &scene.geometry.vertices)
+        .unwrap();
+    assert_eq!(frame(camera, 65, 65).pixels, initial.pixels);
     assert!(validation.pop().await.is_none());
 }

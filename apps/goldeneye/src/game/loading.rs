@@ -10,6 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
+use ge_core::combat::{Body, STAND_IN_BODY, ShotEnd};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -18,11 +19,12 @@ use ge_core::mission::session::{
     NewGameRequest, OperationResult, Session, SessionId, UserId,
     local_users::name::{self, Caller, ProfileName},
 };
+use ge_core::versus::Damage;
 
 use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
-    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, player::update::Progress,
-    presentation, profile::FreshCampaignProfile, world::OwnedWorld,
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, live_hud::LiveHud,
+    player::update::Progress, presentation, profile::FreshCampaignProfile, world::OwnedWorld,
     world_hooks::loader::LateStatus,
 };
 use crate::mission::MissionContext;
@@ -61,8 +63,18 @@ pub(super) trait Retained {
     fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
     }
+    fn versus_evidence(&self) -> Option<super::versus::Evidence> {
+        None
+    }
+    fn weapon_evidence(&self) -> [Option<super::live_weapon::Evidence>; MAX_PLAYERS] {
+        [None; MAX_PLAYERS]
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
+        None
+    }
+    /// The HUD the latest in-mission frame produced, once.
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
         None
     }
     /// A dispatched frame completed its in-mission update.
@@ -79,7 +91,49 @@ struct LoadedMission {
     movement: super::live_movement::LiveMovement,
     /// The other local player of a split screen.
     second: Option<super::second::Second>,
+    /// The match on its own map. While present, that map replaces the
+    /// Tutorial's for movement, zones and drawing.
+    versus: Option<super::versus::Versus>,
     frame_input: Option<frame::Request>,
+    weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
+    duel: super::duel::Duel,
+    /// `None` when its assets did not load or it failed; the mission goes on.
+    hud: Option<LiveHud>,
+    hud_event: Option<super::live_hud::probe::Event>,
+    hud_frame: Option<frame::HudFrame>,
+}
+
+impl LoadedMission {
+    /// Advance the text HUD after the player's update. A HUD fault is
+    /// reported once and drops the HUD, not the mission.
+    fn hud_pass(&mut self, device: ge_core::input::ControlDevice, seconds: f32) {
+        let player = self.world.hud_player();
+        let Some(hud) = self.hud.as_mut() else {
+            return;
+        };
+        hud.bind_player(player, device);
+        let event = self.hud_event.take();
+        let result = event
+            .map_or(Ok(()), |event| event.apply(hud))
+            .and_then(|()| {
+                hud.advance(super::live_hud::Inputs {
+                    player,
+                    device,
+                    // The trigger pass owns the pause and its continue input.
+                    continue_requested: false,
+                    seconds,
+                })
+            });
+        let (layers, evidence) = match result {
+            Ok((_, layers)) => (layers, hud.evidence().clone()),
+            Err(error) => {
+                eprintln!("mission HUD stopped: {error:#}");
+                self.hud = None;
+                Default::default()
+            }
+        };
+        self.hud_frame = Some(frame::HudFrame { layers, evidence });
+    }
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -92,7 +146,6 @@ impl Drop for Admission {
 }
 
 impl LoadedMission {
-    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
     pub fn player_pose(&self, slot: usize) -> Option<PlayerPose> {
         match slot {
             0 => self.world.player_pose(),
@@ -100,21 +153,74 @@ impl LoadedMission {
         }
     }
 
+    /// Both players' shots leave from the cameras this frame committed. Every
+    /// shot meets the same two bodies, so two players can hit each other in
+    /// one frame.
+    fn weapon_pass(&mut self, request: &frame::Request, dt: f32) -> Result<Vec<Damage>> {
+        let views = self.views();
+        let can_act = |slot| {
+            self.versus
+                .as_ref()
+                .is_none_or(|versus| versus.can_act(slot))
+        };
+        let duel = request.duel_probe.then(|| self.duel.trigger());
+        let mut shots = Vec::new();
+        let mut bodies = Vec::new();
+        for (slot, weapon) in self.weapons.iter_mut().enumerate() {
+            let (view, movement) = match (slot, &self.second) {
+                (0, _) => (views[0], &self.movement),
+                (_, Some(second)) => (views[slot], &second.movement),
+                _ => continue,
+            };
+            // A match hands out weapons with its spawns.
+            if let (None, false, Some(spec)) = (&self.versus, weapon.armed(), request.weapon) {
+                weapon.give(spec)?;
+            }
+            let acts = can_act(slot);
+            if let (true, Some(pose)) = (acts, view.pose) {
+                bodies.push((
+                    slot,
+                    Body {
+                        feet: pose.position,
+                        ..STAND_IN_BODY
+                    },
+                ));
+            }
+            let held = duel.map_or_else(|| movement.held(), |held| held[slot]);
+            let aspect = request.players[slot].map_or(4. / 3., |local| local.aim.aspect);
+            let sight = view.camera.map(|camera| super::live_weapon::View {
+                camera,
+                aim: view.aim,
+                aspect,
+            });
+            shots.extend(weapon.step(slot, held.filter(|_| acts), sight, dt)?);
+        }
+        let map = stage(&self.context, self.versus.as_ref());
+        let mut hits = Vec::new();
+        for shot in shots {
+            if let ShotEnd::Player(hit) = self.weapons[shot.shooter].resolve(map, &shot, &bodies) {
+                hits.push(Damage {
+                    attacker: Some(hit.shooter),
+                    victim: hit.target,
+                    amount: hit.damage,
+                });
+            }
+        }
+        Ok(hits)
+    }
+
     /// Moves a player and clears its motion and pitch.
-    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
     pub fn place_player(&mut self, slot: usize, position: [f32; 3], yaw: f32) -> Result<()> {
         let pose = PlayerPose { position, yaw };
+        let context = stage(&self.context, self.versus.as_ref());
         match (slot, &mut self.second) {
-            (0, _) => self
-                .world
-                .place_player(&self.context, &mut self.movement, pose),
-            (1, Some(second)) => second.place(&self.context, pose),
+            (0, _) => self.world.place_player(context, &mut self.movement, pose),
+            (1, Some(second)) => second.place(context, pose),
             _ => anyhow::bail!("player slot {slot} is not in this session"),
         }
     }
 
     /// A frozen player still falls and collides, but its input is ignored.
-    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
     pub fn set_player_frozen(&mut self, slot: usize, frozen: bool) {
         if slot == 0 {
             self.movement.set_frozen(frozen);
@@ -122,6 +228,68 @@ impl LoadedMission {
             second.movement.set_frozen(frozen);
         }
     }
+
+    /// Puts the first player on the match's map before anyone moves there.
+    /// False until that player exists.
+    fn enter_versus(&mut self) -> Result<bool> {
+        let Some(entrance) = self.versus.as_ref().and_then(|versus| versus.entrance()) else {
+            return Ok(true);
+        };
+        if self.player_pose(0).is_none() {
+            return Ok(false);
+        }
+        self.place_player(0, entrance.position, entrance.yaw)?;
+        if let Some(versus) = &mut self.versus {
+            versus.enter();
+        }
+        Ok(true)
+    }
+
+    /// The match rules, given all of the frame's damage. Spawns are applied
+    /// here, each with a fresh weapon.
+    fn versus_pass(
+        &mut self,
+        hits: Vec<Damage>,
+        request: &frame::Request,
+        seconds: f32,
+    ) -> Result<()> {
+        let (Some(first), Some(second)) = (self.player_pose(0), self.player_pose(1)) else {
+            return Ok(());
+        };
+        let Some(versus) = &mut self.versus else {
+            return Ok(());
+        };
+        let events = versus.step(seconds, [first, second], hits)?;
+        let mut spawned = false;
+        for event in events {
+            if let ge_core::versus::Event::Spawned { slot, pose } = event {
+                self.place_player(slot, pose.position, pose.yaw)?;
+                if let Some(spec) = request.weapon {
+                    self.weapons[slot].give(spec)?;
+                }
+                spawned = true;
+            }
+        }
+        if let (true, true, Some(pose)) = (spawned, request.duel_probe, self.player_pose(0)) {
+            self.place_player(1, pose.position, pose.yaw)?;
+        }
+        for slot in 0..MAX_PLAYERS {
+            let frozen = !self
+                .versus
+                .as_ref()
+                .is_some_and(|versus| versus.can_act(slot));
+            self.set_player_frozen(slot, frozen);
+        }
+        Ok(())
+    }
+}
+
+/// The maps the players are on.
+fn stage<'a>(
+    context: &'a MissionContext,
+    versus: Option<&'a super::versus::Versus>,
+) -> &'a MissionContext {
+    versus.map_or(context, |versus| &versus.map)
 }
 
 impl Retained for LoadedMission {
@@ -146,38 +314,75 @@ impl Retained for LoadedMission {
             },
             aim: self.movement.aim_point(),
             pose: self.world.player_pose(),
+            ..PlayerView::default()
         };
         let second = self.second.as_ref().map(|second| second.view());
-        [first, second.unwrap_or_default()]
+        let mut views = [first, second.unwrap_or_default()];
+        for (view, weapon) in views.iter_mut().zip(&self.weapons) {
+            view.status.ammo = weapon.ammo();
+            view.impacts = weapon.impacts();
+        }
+        if let Some(versus) = &self.versus {
+            for (slot, view) in views.iter_mut().enumerate() {
+                view.status.health = versus.health(slot);
+                view.status.versus = versus.status(slot);
+                if !versus.alive(slot) {
+                    // Nobody sees a dead player's figure or its aim marker.
+                    view.pose = None;
+                    view.aim = None;
+                }
+            }
+        }
+        views
     }
     fn begin_frame(&mut self, request: frame::Request) {
+        // A paced-out request keeps its event for the next frame that runs.
+        self.hud_event = request.hud_event.or(self.hud_event.take());
         self.frame_input = Some(request);
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
-        let frame::Request {
-            players,
-            movement_probe: probe,
-            ..
-        } = self
+        let request = self
             .frame_input
             .context("mission frame input was not captured")?;
         // Source order: the component tick (v19c) precedes the commit, then
         // physics, then the handler update poses the skeleton.
         self.world.player_animation_stage(&input.step)?;
+        if !self.enter_versus()? {
+            return self.world.item_handler_passes();
+        }
+        let mut probes = [request.movement_probe; MAX_PLAYERS];
+        if request.duel_probe {
+            let poses = std::array::from_fn(|slot| self.player_pose(slot));
+            probes = super::duel::Duel::sticks(poses).map(Some);
+        }
+        let players = request.players;
+        let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
-        self.world.movement_pass(
-            &self.context,
-            &mut self.movement,
-            players[0],
-            probe,
-            elapsed,
-        )?;
+        self.world
+            .movement_pass(context, &mut self.movement, players[0], probes[0], elapsed)?;
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
         if let Some(second) = &mut self.second {
-            second.step(&self.context, &mut self.world, players[1], probe, elapsed)?;
+            second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
         }
-        Ok(())
+        if self.versus.is_none() {
+            let device = players[0].map_or(ge_core::input::ControlDevice::Remote, |local| {
+                local.input.device
+            });
+            self.hud_pass(device, input.step.seconds_step);
+        }
+        let hits = self.weapon_pass(&request, input.step.seconds_step)?;
+        self.versus_pass(hits, &request, input.step.seconds_step)
+    }
+    fn versus_evidence(&self) -> Option<super::versus::Evidence> {
+        Some(self.versus.as_ref()?.evidence().clone())
+    }
+    fn weapon_evidence(&self) -> [Option<super::live_weapon::Evidence>; MAX_PLAYERS] {
+        let two = self.second.is_some();
+        std::array::from_fn(|slot| (slot == 0 || two).then(|| self.weapons[slot].evidence()))
+    }
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        self.hud_frame.take()
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -223,6 +428,13 @@ pub(super) struct Worker {
     pub handle: JoinHandle<()>,
 }
 
+/// Who plays, and the multiplayer level two players use.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LocalMatch {
+    pub players: usize,
+    pub level: u32,
+}
+
 pub(super) fn spawn(
     path: PathBuf,
     request: NewGameRequest,
@@ -230,7 +442,7 @@ pub(super) fn spawn(
     profile: Option<FreshCampaignProfile>,
     resource_states: super::resource_states::Shared,
     world_hooks: super::world_hooks::Attempt,
-    players: usize,
+    local: LocalMatch,
 ) -> Result<Worker> {
     spawn_with(request, identity, profile, move |request| {
         // The typed NewGame request corresponds to source handoff flag1.
@@ -276,11 +488,32 @@ pub(super) fn spawn(
             world_hooks,
             work,
         )?;
-        let render_world = presentation::World::prepare(&context)?;
-        let movement = super::live_movement::LiveMovement::build(&context)?;
-        let second = (players > 1)
-            .then(|| super::second::Second::build(&context))
+        // Both parts of a match map must load, or the players share the
+        // Tutorial without match rules.
+        let versus = (local.players > 1).then(|| {
+            let versus = super::versus::Versus::load(&mut assets, local.level, identity)?;
+            let scenes = presentation::World::prepare(&versus.map)?;
+            Ok::<_, anyhow::Error>((versus, scenes))
+        });
+        let (versus, render_world) = match versus {
+            Some(Ok((versus, scenes))) => (Some(versus), scenes),
+            Some(Err(error)) => {
+                eprintln!(
+                    "multiplayer level {:08x} is unavailable; using the Tutorial without match rules: {error:#}",
+                    local.level
+                );
+                (None, presentation::World::prepare(&context)?)
+            }
+            None => (None, presentation::World::prepare(&context)?),
+        };
+        let stage = stage(&context, versus.as_ref());
+        let movement = super::live_movement::LiveMovement::build(stage)?;
+        let second = (local.players > 1)
+            .then(|| super::second::Second::build(stage))
             .transpose()?;
+        let hud = LiveHud::load(&mut assets)
+            .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
+            .ok();
         Ok(LoadedMission {
             _assets: assets,
             context,
@@ -288,7 +521,13 @@ pub(super) fn spawn(
             render_world: Some(render_world),
             movement,
             second,
+            versus,
             frame_input: None,
+            weapons: Default::default(),
+            duel: Default::default(),
+            hud,
+            hud_event: None,
+            hud_frame: None,
         })
     })
 }
@@ -469,8 +708,11 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     }
     receipt.views = retained.views();
     receipt.second_movement = retained.second_movement_evidence();
+    receipt.weapons = retained.weapon_evidence();
     receipt.movement = retained.movement_evidence();
+    receipt.versus = retained.versus_evidence();
     receipt.player = retained.player_progress();
+    receipt.hud = retained.take_hud();
     Ok(())
 }
 

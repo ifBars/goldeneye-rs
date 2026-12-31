@@ -100,30 +100,65 @@ impl AimPoint {
     /// Fractions of the view, (0, 0) at the top left. `None` when the aim
     /// point is behind the view.
     pub fn on_screen(self, camera: &CameraSnapshot, aspect: f32) -> Result<Option<[f32; 2]>> {
-        let [right, up] = match self {
-            Self::Screen(point) => return Ok(Some(point)),
-            Self::Angles(angles) => angles,
-        };
-        let CameraView { eye, target, .. } = camera.view;
-        let forward: [f32; 3] = std::array::from_fn(|i| target[i] - eye[i]);
-        let yaw = forward[0].atan2(forward[2]) + right;
-        let pitch = forward[1].atan2(forward[0].hypot(forward[2])) + up;
-        let direction = [
-            pitch.cos() * yaw.sin(),
-            pitch.sin(),
-            pitch.cos() * yaw.cos(),
-        ];
-        let point: [f32; 3] = std::array::from_fn(|i| eye[i] + direction[i] * 100.);
-        let matrix = camera.view_projection(aspect)?;
-        let row = |r: usize| {
-            matrix[r] * point[0]
-                + matrix[4 + r] * point[1]
-                + matrix[8 + r] * point[2]
-                + matrix[12 + r]
-        };
-        let w = row(3);
-        Ok((w > 0.).then(|| [0.5 + 0.5 * row(0) / w, 0.5 - 0.5 * row(1) / w]))
+        match self {
+            Self::Screen(point) => Ok(Some(point)),
+            Self::Angles(_) => {
+                let direction = self.direction(camera, aspect)?;
+                let eye = camera.view.eye;
+                camera.project(
+                    std::array::from_fn(|i| eye[i] + direction[i] * 100.),
+                    aspect,
+                )
+            }
+        }
     }
+
+    /// The unit direction from the eye through the aim point.
+    pub fn direction(self, camera: &CameraSnapshot, aspect: f32) -> Result<[f32; 3]> {
+        let direction = match self {
+            Self::Screen([x, y]) => {
+                // The eye projects to x = y = w = 0, so a direction's clip
+                // coordinates come from the matrix's 3x3 part alone. Solve for
+                // the direction with w = 1.
+                let matrix = camera.view_projection(aspect)?;
+                let row = |r: usize| [matrix[r], matrix[4 + r], matrix[8 + r]];
+                let (rx, ry, rw) = (row(0), row(1), row(3));
+                let scale = dot(rx, cross(ry, rw));
+                let [a, b, c] = [cross(ry, rw), cross(rw, rx), cross(rx, ry)];
+                let (x, y) = (2. * x - 1., 1. - 2. * y);
+                std::array::from_fn(|i| (x * a[i] + y * b[i] + c[i]) / scale)
+            }
+            Self::Angles([right, up]) => {
+                let CameraView { eye, target, .. } = camera.view;
+                let forward: [f32; 3] = std::array::from_fn(|i| target[i] - eye[i]);
+                let yaw = forward[0].atan2(forward[2]) + right;
+                let pitch = forward[1].atan2(forward[0].hypot(forward[2])) + up;
+                [
+                    pitch.cos() * yaw.sin(),
+                    pitch.sin(),
+                    pitch.cos() * yaw.cos(),
+                ]
+            }
+        };
+        let length = dot(direction, direction).sqrt();
+        ensure!(
+            length.is_finite() && length > 0.,
+            "aim direction is not usable"
+        );
+        Ok(direction.map(|value| value / length))
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -183,6 +218,20 @@ impl CameraSnapshot {
                 origin: self.origin,
             },
         )?)
+    }
+
+    /// A world point as fractions of the view, (0, 0) at the top left. `None`
+    /// when it is behind the view.
+    pub fn project(&self, point: [f32; 3], aspect: f32) -> Result<Option<[f32; 2]>> {
+        let matrix = self.view_projection(aspect)?;
+        let row = |r: usize| {
+            matrix[r] * point[0]
+                + matrix[4 + r] * point[1]
+                + matrix[8 + r] * point[2]
+                + matrix[12 + r]
+        };
+        let w = row(3);
+        Ok((w > 0.).then(|| [0.5 + 0.5 * row(0) / w, 0.5 - 0.5 * row(1) / w]))
     }
 
     pub fn developer_probe(values: &[f32]) -> Result<Option<Self>> {

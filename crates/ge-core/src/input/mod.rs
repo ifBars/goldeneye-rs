@@ -19,7 +19,6 @@ mod buttons;
 mod channel;
 mod command;
 mod devices;
-mod free_aim;
 mod identity;
 mod look;
 mod look_frame;
@@ -53,7 +52,6 @@ pub use channel::{
 };
 pub use command::{CommandExtras, CommandField, PlayerCommand};
 pub use devices::{ClassicStatus, DeviceType, GameCubeStatus, RemoteExtension, RemoteStatus};
-pub use free_aim::{AimStep, FreeAim, free_aim};
 pub use identity::{
     ACTION_IDENTITIES, ActionIdentity, ActionState, ActionTrigger, ControlLayout, Evidence,
     GameplayAction, PhysicalButton, SlotBinding, action_bindings, action_identity, slot_bindings,

@@ -1,5 +1,8 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::game::split::{self, PlayerView};
+use crate::game::{
+    split::{self, PlayerView},
+    status::Place,
+};
 use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
 use crate::menu::{
     session::Session,
@@ -10,7 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
-use ge_render::frontend::{Frontend, Layer, Quad};
+use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     GpuScene, ViewTarget,
     figure::{Figure, Figures},
@@ -255,8 +258,10 @@ struct GameplayPresentation<'a> {
     /// Drawn above everything else, menus included.
     overlay: Vec<Layer>,
     /// One entry per player on screen. The first one's camera decides whether
-    /// the mission is drawn at all; one without an aim gets no marker.
+    /// the mission is drawn at all.
     views: Vec<PlayerView>,
+    /// The first player's hint text.
+    hud: &'a [Layer],
 }
 
 /// Stand-in colors for the first and second player's figures.
@@ -327,18 +332,36 @@ impl GameplayGpu {
     }
 }
 
-/// Each player's aim marker, inside that player's part of the window.
-fn aim_markers(views: &[PlayerView], size: [u32; 2]) -> Result<Vec<Layer>> {
-    let mut layers = Vec::new();
-    for (view, rect) in views.iter().zip(split::views(size, views.len())) {
-        let rect = rect.map(|n| n as f32);
-        if let (Some(camera), Some(aim)) = (&view.camera, view.aim)
-            && let Some(point) = aim.on_screen(camera, rect[2] / rect[3])?
-        {
-            layers.extend(crate::game::view::aim_marker(point, rect, size));
-        }
+/// One player's reticle, shot marks and readouts for a view of `size` pixels.
+fn status_layers(
+    assets: &Assets,
+    view: &PlayerView,
+    size: [u32; 2],
+    place: Place,
+) -> Result<Vec<Layer>> {
+    let Some(camera) = &view.camera else {
+        return Ok(Vec::new());
+    };
+    let aspect = size[0] as f32 / size[1] as f32;
+    let aim = match view.aim {
+        Some(aim) => aim.on_screen(camera, aspect)?,
+        None => None,
+    };
+    let mut impacts = Vec::new();
+    for point in view.impacts.points() {
+        impacts.extend(camera.project(point, aspect)?);
     }
-    Ok(layers)
+    Ok(crate::game::status::layers(
+        &view.status,
+        aim,
+        &impacts,
+        size,
+        place,
+        |out: &mut Vec<Layer>, text: &str, align, x, y, height, color| {
+            let x = x - align * assets.text_width(text, height);
+            assets.text(out, text, x, y, height, color);
+        },
+    ))
 }
 
 impl Native {
@@ -496,13 +519,21 @@ impl Native {
             .first()
             .and_then(|view| view.camera)
             .filter(|_| gameplay.snapshot.is_some() && self.gameplay.is_some());
+        let mut view_layers = Vec::new();
         let mut layers = if let Some(camera) = camera {
             match camera.source {
                 crate::game::presentation::CameraSource::DeveloperProbe => {
                     crate::game::view::developer_render_probe_layers(assets)
                 }
                 crate::game::presentation::CameraSource::Live => {
-                    aim_markers(&gameplay.views, size)?
+                    let rects = split::views(size, gameplay.views.len());
+                    for (view, &rect) in gameplay.views.iter().zip(&rects) {
+                        let layers =
+                            status_layers(assets, view, [rect[2], rect[3]], Place::Corners)?;
+                        view_layers.push((rect, Fit::Fill, layers));
+                    }
+                    view_layers.push((rects[0], Fit::Letterbox, gameplay.hud.to_vec()));
+                    Vec::new()
                 }
             }
         } else if let Some(snapshot) = gameplay.snapshot {
@@ -531,6 +562,18 @@ impl Native {
                     size,
                     &gameplay.views,
                 )?;
+            for (rect, fit, layers) in &view_layers {
+                if !layers.is_empty() {
+                    self.gpu.encode_view_layers(
+                        &self.device,
+                        &mut encoder,
+                        &color,
+                        *rect,
+                        *fit,
+                        layers,
+                    )?;
+                }
+            }
             if !layers.is_empty() {
                 self.gpu.encode_layers_overlay(
                     &self.device,
@@ -595,6 +638,7 @@ impl Native {
         phones: &crate::phone_join::PhoneJoin,
         players: &[(u32, usize)],
         views: &[PlayerView],
+        assets: &Assets,
     ) -> Result<()> {
         let Some(gameplay) = &mut self.gameplay else {
             return Ok(());
@@ -628,9 +672,9 @@ impl Native {
                     camera: Some(camera),
                     ..views[index]
                 };
-                let layers = aim_markers(&[whole], size)?;
+                let layers = status_layers(assets, &whole, size, Place::TopCentre)?;
                 if !layers.is_empty() {
-                    gpu.encode_layers_overlay(device, encoder, color, size, &layers)?;
+                    gpu.encode_view_layers(device, encoder, color, rect, Fit::Fill, &layers)?;
                 }
                 Ok(())
             },
@@ -736,7 +780,10 @@ impl App<'_> {
         let effect = self.menu.input(input, &mut self.playback)?;
         let start = match self.menu.state.take_command() {
             Some(Command::NewGame(request)) => Some((request, 1)),
-            Some(Command::SplitScreen(request)) => Some((request, 2)),
+            Some(Command::SplitScreen(request, map)) => {
+                self.game.choose_versus_map(map);
+                Some((request, 2))
+            }
             None => None,
         };
         if let Some((request, players)) = start {
@@ -760,7 +807,7 @@ impl App<'_> {
             self.local_players.set_style(player, style);
         }
     }
-    /// The centred and free styles hold the cursor while a mission is on
+    /// The centred style holds the cursor while a mission is on
     /// screen and a player aims with the mouse. Hidden and bounded probes never touch the host cursor.
     fn sync_mouse_capture(&mut self) {
         let player = self.local_players.mouse_player(&self.pads);
@@ -886,7 +933,15 @@ impl App<'_> {
             .as_ref()
             .map_or(self.size, |state| [state.config.width, state.config.height]);
         let areas = split::areas(size, self.local_players.count());
-        let players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        let mut players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        for (player, [_, _, width, height]) in players
+            .iter_mut()
+            .zip(split::views(size, self.local_players.count()))
+        {
+            if let Some(player) = player {
+                player.aim.aspect = width as f32 / height as f32;
+            }
+        }
         self.game.request_frame(now, players, self.movement_probe)?;
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
@@ -911,11 +966,6 @@ impl App<'_> {
             self.scene_uploads += u32::try_from(state.upload_gameplay_world(world)?)?;
         }
         let mut views = self.game.views().to_vec();
-        for (player, view) in views.iter_mut().enumerate() {
-            if self.local_players.style(player) == AimStyle::Original {
-                view.aim = None;
-            }
-        }
         if views[0].camera.is_none() {
             views = vec![PlayerView {
                 camera: self.developer_camera,
@@ -957,6 +1007,7 @@ impl App<'_> {
                     snapshot: self.game.snapshot(),
                     overlay,
                     views,
+                    hud: self.game.hud_layers(),
                 },
             )?;
         if let Some(phones) = &self.phones
@@ -969,7 +1020,7 @@ impl App<'_> {
                 .filter(|&(player, _)| views.get(player).is_some_and(|view| view.camera.is_some()))
                 .filter_map(|(player, local)| Some((local.as_ref()?.input.instance?, player)))
                 .collect::<Vec<_>>();
-            state.stream_views(phones, &players, views)?;
+            state.stream_views(phones, &players, views, self.assets)?;
         }
         if self.playback.stage() == Stage::Title && self.title.complete() {
             self.playback.confirm()?;

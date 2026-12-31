@@ -1,12 +1,18 @@
 # Split screen
 
-Two local players walk around the Tutorial on one PC. This is a native
+Two local players share a multiplayer map on one PC. This is a native
 stand-in: the original's multiplayer setup, view layout and rules are not
 reconstructed.
 
 ## Starting it
 
-Main Menu, Multiplayer, Split Screen. Escape or Start returns to the menu.
+Main Menu, Multiplayer, Split Screen, then a map. Escape or Start returns to the menu.
+
+The maps are Facility, Railyard, Statue Park and Archives. `--versus-level HASH`
+plays any other multiplayer level in place of the chosen one. The session starts through the Tutorial, whose loader is the only one
+reconstructed, and the match map replaces the Tutorial's before anyone moves. If
+the map cannot load, both players stay in the Tutorial without match rules and
+the reason is printed. See `docs/versus-match.md` for the rules.
 
 ## Devices
 
@@ -36,12 +42,26 @@ see it, and the two players pass through each other.
 `LoadedMission` offers each slot's pose, placement and an input freeze for match
 rules. Movement, zones and scenes only read the `MissionContext` they are given.
 
+## Shooting
+
+Each spawn hands out a full gun: the Sigmus 9, or the one `--stand-in-weapon`
+names. After both players have moved, `LoadedMission::weapon_pass` steps both
+weapons, tests every shot against the match map and the same two bodies, and
+passes the frame's damage to the match at once. A dead player neither shoots nor
+gets hit. Fire is left mouse or the right trigger; reload is R or the left face
+button. `docs/combat.md` says which weapon numbers are original.
+
+`--dev-versus-duel` (with `--hidden --mute --frames`) makes a match play itself:
+the second player is put where the first one stands, walks ahead of it and is
+shot, again after every spawn. The report's `versus` and `weapons` sections then
+count hits, deaths, spawns and scores.
+
 ## Views
 
 `game/split.rs` divides the window into a top and a bottom half with a two-pixel
 gap. The vertical field of view narrows and the horizontal one widens by the same
-factor. The frame receipt carries one `PlayerView` per player: camera, aim point
-and pose. The other player is drawn as a plain box figure
+factor. The frame receipt carries one `PlayerView` per player: camera, aim point,
+pose, shot marks and the health, ammunition and score its half shows. The other player is drawn as a plain box figure
 (`ge-render/src/figure.rs`) until characters can be drawn.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second

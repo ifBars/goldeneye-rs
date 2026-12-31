@@ -371,6 +371,24 @@ impl OwnedWorld {
         Ok(())
     }
 
+    /// What the HUD reads from the player and its user.
+    pub fn hud_player(&self) -> super::live_hud::Player {
+        let absent = super::live_hud::Player::ABSENT;
+        let Some(id) = self.player else {
+            return absent;
+        };
+        self._world_hooks
+            .with_player_actors(|actors| {
+                Ok(actors
+                    .players
+                    .get(&id)
+                    .and_then(|player| player.hud_player()))
+            })
+            .ok()
+            .flatten()
+            .unwrap_or(absent)
+    }
+
     pub fn player_progress(&self) -> Option<super::player::update::Progress> {
         let id = self.player?;
         self._world_hooks

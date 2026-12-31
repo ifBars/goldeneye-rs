@@ -1,6 +1,6 @@
 use super::*;
 use crate::gameplay_input::devices::ChannelInput;
-use ge_core::input::{ClassicStatus, RemoteExtension};
+use ge_core::input::{Buttons, ClassicStatus, RemoteExtension, classic_buttons};
 
 fn phone(id: u32, state: PadState) -> PhonePad {
     PhonePad {
@@ -95,4 +95,21 @@ fn an_unfocused_window_ignores_the_phone() {
     assert_eq!(step(6., true), (true, 1.));
     assert_eq!(step(8., false), (false, 1.));
     assert_eq!(step(8.5, true), (true, 1.5));
+}
+
+/// The page's Fire, Reload and Swap send these three. The live weapon reads
+/// them from a Classic Controller as ZR, y and x.
+#[test]
+fn a_phone_fires_reloads_and_swaps() {
+    for (bit, button, expected) in [
+        (7, Button::RightTrigger, Buttons::ZR),
+        (2, Button::West, Buttons::TWO_Y),
+        (3, Button::North, Buttons::ONE_X),
+    ] {
+        assert_eq!(button as u8, bit, "the page's data-bit");
+        let mut frame = ChannelFrame::default();
+        let state = pressed(&[button]);
+        Phones::default().plug_in(&[phone(9, state)], &mut frame, true);
+        assert_eq!(classic_buttons(classic(&frame, 3).hold), expected);
+    }
 }

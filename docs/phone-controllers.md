@@ -37,7 +37,7 @@ be the wrong one. `--phone-address 192.168.1.5` chooses another.
 | Right side: drag to turn and look | None; the drag turns the view directly |
 | Fire, Aim | Right trigger, left trigger |
 | Use, Crouch, Reload | A, B, X |
-| Throw, Melee, Swap | Right shoulder, left shoulder, D-pad right |
+| Throw, Melee, Swap | Right shoulder, left shoulder, Y |
 | Hold to leave | Start |
 
 A drag that begins on a button still turns the view, so one thumb can fire and
@@ -63,6 +63,10 @@ A test picture reached 100 pictures a second between a release build and an
 emulated phone on one machine; that says nothing about Wi-Fi. Detailed views
 need roughly 45 to 65 Mbit/s per phone at 60 pictures a second, so use a 5 GHz
 network.
+
+That picture carries the player's own crosshair, health, armor and ammunition,
+and in a match the score, clock and respawn countdown. They sit at the top
+centre, clear of the thumbs and buttons. Mission messages show only on the PC.
 
 Sound stays on the PC. Menus are not streamed.
 
