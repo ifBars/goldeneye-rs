@@ -5,12 +5,14 @@
 //! the original's rules; see `docs/combat.md` for what is authored.
 mod accuracy;
 mod arsenal;
+mod pickup;
 mod shot;
 mod sights;
 mod weapon;
 
 pub use accuracy::{Accuracy, Steadiness, scatter};
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
+pub use pickup::{DROPPED_REACH, Dropped, Ground, Reach, Taken, random_fill, take_placed};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
 pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{

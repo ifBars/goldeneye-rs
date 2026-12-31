@@ -32,7 +32,7 @@ fn message_commands_keep_their_frame_message_and_selector() {
     ]);
     assert_eq!(sequence.duration_frames, 90);
     assert_eq!(sequence.frames_per_second, 30.0);
-    assert_eq!(sequence.unread_messages, 0);
+    assert_eq!(sequence.unread_commands, 0);
     assert_eq!(
         sequence.messages,
         [SequenceMessage {
@@ -55,7 +55,23 @@ fn unrecognised_operands_are_counted_and_never_guessed() {
         ),
     ]);
     assert!(sequence.messages.is_empty());
-    assert_eq!(sequence.unread_messages, 3);
+    assert_eq!(sequence.unread_commands, 3);
+}
+
+#[test]
+fn hold_commands_keep_their_frame_and_resource() {
+    let sequence = read(&[
+        (0x0b, 9, &[0x1600_0054, 1, 0x4200_0033]),
+        (0x0b, 12, &[0x1600_0054, 1]),
+    ]);
+    assert_eq!(
+        sequence.holds,
+        [SequenceHold {
+            frame: 9,
+            resource: 0x4200_0033
+        }]
+    );
+    assert_eq!((sequence.messages.len(), sequence.unread_commands), (0, 1));
 }
 
 #[test]
