@@ -24,6 +24,15 @@ pub struct ViewTarget {
     pub rect: [u32; 4],
 }
 
+/// What a draw wipes first. Clearing covers the whole target, not just a view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clear {
+    Nothing,
+    /// Draws over what is there, whatever its depth.
+    Depth,
+    ColorAndDepth,
+}
+
 impl ViewTarget {
     pub(crate) fn restrict(self, pass: &mut wgpu::RenderPass<'_>) {
         let [x, y, width, height] = self.rect;
@@ -331,7 +340,7 @@ impl GpuScene {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        self.encode_pass(encoder, color, depth, true, None);
+        self.encode_pass(encoder, color, depth, Clear::ColorAndDepth, None);
     }
 
     /// Append another static map to the same color/depth targets. The first
@@ -343,7 +352,7 @@ impl GpuScene {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        self.encode_pass(encoder, color, depth, false, None);
+        self.encode_pass(encoder, color, depth, Clear::Nothing, None);
     }
 
     /// Draw into one rectangle of the targets. `clear` clears all of both
@@ -353,7 +362,7 @@ impl GpuScene {
         encoder: &mut wgpu::CommandEncoder,
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
-        clear: bool,
+        clear: Clear,
         view: ViewTarget,
     ) {
         self.encode_pass(encoder, color, depth, clear, Some(view));
@@ -364,7 +373,7 @@ impl GpuScene {
         encoder: &mut wgpu::CommandEncoder,
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
-        clear: bool,
+        clear: Clear,
         view: Option<ViewTarget>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -374,7 +383,7 @@ impl GpuScene {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: if clear {
+                    load: if clear == Clear::ColorAndDepth {
                         wgpu::LoadOp::Clear(wgpu::Color {
                             r: BACKGROUND[0] as f64 / 255.,
                             g: BACKGROUND[1] as f64 / 255.,
@@ -390,7 +399,7 @@ impl GpuScene {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth,
                 depth_ops: Some(wgpu::Operations {
-                    load: if clear {
+                    load: if clear != Clear::Nothing {
                         wgpu::LoadOp::Clear(1.)
                     } else {
                         wgpu::LoadOp::Load

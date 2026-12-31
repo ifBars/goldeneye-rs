@@ -118,4 +118,4 @@ once.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
 - Pickups in the world, dropped guns and grenades.
-- A weapon model and muzzle flash.
+- A model for each gun (every gun looks like the [pistol](split-screen.md#characters)) and muzzle flash.
