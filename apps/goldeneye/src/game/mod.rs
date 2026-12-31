@@ -153,7 +153,7 @@ impl Controller {
         let setup = self.match_setup;
         let local = loading::LocalMatch {
             players,
-            level: self.versus_level.unwrap_or(setup.map.level()),
+            level: self.versus_level.unwrap_or(setup.level()),
             rules: setup.rules(),
             layout: setup.split,
         };

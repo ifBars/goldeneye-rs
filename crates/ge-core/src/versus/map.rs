@@ -45,6 +45,7 @@ impl VersusMap {
     }
 
     /// The resource hash of the level Conflict and You Only Live Twice share.
+    /// [`super::MatchSetup::level`] knows the one exception.
     pub const fn level(self) -> u32 {
         match self {
             Self::Archives => 0x01a2_0009,

@@ -24,6 +24,8 @@ defaults. The choices and defaults follow the original's menu for two players,
 from static reading, except that its map list starts on Archives. Golden Gun,
 the modifiers and the characters are not offered yet.
 
+Conflict on Archives loads the original's own two-player version of that map.
+
 The setup is kept in `frontend-settings.split-screen.json` beside the frontend
 settings. Hidden and bounded runs start from the defaults and save nothing,
 unless `--settings-file` names a file.

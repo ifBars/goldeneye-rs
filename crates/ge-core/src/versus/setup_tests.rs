@@ -67,3 +67,13 @@ fn numbers_the_menu_does_not_offer_become_defaults() {
     };
     assert_eq!(setup.repaired(), expected);
 }
+
+#[test]
+fn only_conflict_on_archives_loads_the_two_player_level() {
+    let mut setup = MatchSetup::default();
+    assert_eq!(setup.level(), VersusMap::Facility.level());
+    setup.map = VersusMap::Archives;
+    assert_eq!(setup.level(), 0x01a2_0023);
+    setup.mode = Mode::YouOnlyLiveTwice;
+    assert_eq!(setup.level(), 0x01a2_0009);
+}

@@ -134,6 +134,15 @@ impl MatchSetup {
         self
     }
 
+    /// The level a two-player match loads. The original swaps in its own
+    /// version of Archives for two players in Conflict, and in no other case.
+    pub const fn level(&self) -> u32 {
+        match (self.map, self.mode) {
+            (VersusMap::Archives, Mode::Conflict) => 0x01a2_0023,
+            (map, _) => map.level(),
+        }
+    }
+
     pub fn rules(&self) -> Rules {
         Rules {
             target_score: i32::from(self.score_limit),
