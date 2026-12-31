@@ -1,12 +1,19 @@
-//! Plain box figures that show where another player stands. They stand in for
-//! character models, which cannot be drawn yet; nothing here comes from the
+//! Plain box figures that show where another player stands or a gun lies. They
+//! stand in for the original models, which cannot be drawn yet; nothing here comes from the
 //! game's data.
 use crate::gpu::{CameraSlots, MAX_VIEWS, ViewTarget};
 use anyhow::{Context, Result};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Player,
+    Gun,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Figure {
-    /// World position between the feet.
+    pub shape: Shape,
+    /// World position between the feet, or under the gun.
     pub feet: [f32; 3],
     /// Radians; zero faces +Z and a quarter turn faces +X.
     pub yaw: f32,
@@ -30,6 +37,12 @@ const PARTS: [Part; 8] = [
     ([-0.09, 1.58, 0.12], [0.09, 1.66, 0.14], 0.12),
     ([0.25, 1.22, 0.45], [0.32, 1.32, 0.75], 0.12),
 ];
+/// Slide and grip of a gun on the ground, a little larger than life so that it
+/// can be seen from a few steps away.
+const GUN_PARTS: [Part; 2] = [
+    ([-0.04, 0.03, -0.18], [0.04, 0.13, 0.22], 1.0),
+    ([-0.17, 0.03, -0.18], [-0.04, 0.10, -0.06], 0.7),
+];
 const FACES: usize = 6;
 const VERTICES_PER_FIGURE: usize = PARTS.len() * FACES * 6;
 const STRIDE: usize = 28;
@@ -38,7 +51,11 @@ const STRIDE: usize = 28;
 fn vertices(figure: &Figure) -> Vec<([f32; 3], [f32; 4])> {
     let (sin, cos) = figure.yaw.sin_cos();
     let mut out = Vec::with_capacity(VERTICES_PER_FIGURE);
-    for (low, high, brightness) in PARTS {
+    let parts: &[Part] = match figure.shape {
+        Shape::Player => &PARTS,
+        Shape::Gun => &GUN_PARTS,
+    };
+    for &(low, high, brightness) in parts {
         for axis in 0..3 {
             for side in [low, high] {
                 // Tops read brighter than sides, so the shape is legible
@@ -69,7 +86,10 @@ struct Slot {
     count: u32,
 }
 
-/// Draws at most one figure per other view, over scenes already encoded into
+/// Guns drawn in one view besides the players.
+pub const MAX_GUNS: usize = 16;
+
+/// Draws one figure per other view and the guns on the ground over scenes already encoded into
 /// the same targets.
 pub struct Figures {
     pipeline: wgpu::RenderPipeline,
@@ -78,7 +98,7 @@ pub struct Figures {
 }
 
 impl Figures {
-    const CAPACITY: usize = MAX_VIEWS;
+    const CAPACITY: usize = MAX_VIEWS + MAX_GUNS;
 
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

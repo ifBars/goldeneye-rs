@@ -17,7 +17,9 @@ use super::{
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
+use crate::{
+    character::Grip, gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot,
+};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
@@ -116,7 +118,6 @@ impl LiveWeapon {
     }
 
     /// What the player carries, for pickups and drops.
-    #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
     }
@@ -161,6 +162,16 @@ impl LiveWeapon {
         Raised {
             aiming: self.sights.aiming(),
             zoom: self.sights.zoom(),
+        }
+    }
+
+    /// How the gun in hand looks this frame.
+    pub fn grip(&self) -> Grip {
+        Grip {
+            raised: self.sights.amount(),
+            shots: self.evidence.shots,
+            lowered: self.guns.lowered(),
+            reload: self.guns.reload(),
         }
     }
 

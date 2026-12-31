@@ -48,6 +48,16 @@ impl Host<'_> {
         playing.map(|playing| playing.deleted = true).is_some()
     }
 
+    /// Plays the sequence a trigger owns, if it was read.
+    fn start_sequence(&mut self, trigger: TriggerId) -> Option<ItemHandle> {
+        let sequence = self.level.sequences.get(&trigger)?.clone();
+        let item = ItemHandle(self.instance());
+        self.state
+            .playing
+            .push(Playing::new(trigger, item, sequence));
+        Some(item)
+    }
+
     fn player_inside(&mut self, trigger: TriggerId) -> Option<bool> {
         let volume = self.level.volumes.get(&trigger)?;
         let point = self.frame.player.position;
@@ -126,12 +136,15 @@ impl Effects for Host<'_> {
     }
     fn attached(
         &mut self,
-        _: TriggerId,
+        trigger: TriggerId,
         item: Option<ItemHandle>,
         op: AttachedOp,
     ) -> AttachedOutcome {
         match op {
             AttachedOp::Spawn { .. } => {
+                if let Some(item) = self.start_sequence(trigger) {
+                    return AttachedOutcome::Spawned(item);
+                }
                 self.state.tally.omit("attached item spawn");
                 AttachedOutcome::NotSpawned
             }
@@ -199,19 +212,28 @@ impl Services for Host<'_> {
             .map(|inside| inside.then_some(PLAYER))
     }
     fn kind_query(&mut self, trigger: TriggerId, effect: KindEffect) -> Option<KindReply> {
-        let sequence = match effect {
-            KindEffect::Radius03Spawn { .. } => self.level.sequences.get(&trigger).cloned(),
+        match effect {
+            // Each spawner looks once every four frames, staggered by row.
+            KindEffect::Actor12VariantMatches => {
+                let row = self.level.volumes.get(&trigger)?.row;
+                let turn = self.state.frame % 4 == u64::from(row % 4);
+                return Some(KindReply::Flag(turn));
+            }
+            // Every room is resident.
+            KindEffect::Actor12InWindow => {
+                return self.player_inside(trigger).map(KindReply::Flag);
+            }
+            _ => {}
+        }
+        let item = match effect {
+            KindEffect::Radius03Spawn { .. } => self.start_sequence(trigger),
             _ => None,
         };
-        let Some(sequence) = sequence else {
+        let Some(item) = item else {
             self.state.tally.unanswered(effect);
             return None;
         };
-        let item = self.instance();
-        self.state
-            .playing
-            .push(Playing::new(trigger, ItemHandle(item), sequence));
-        Some(KindReply::Spawned(Some(HandlerItem(item))))
+        Some(KindReply::Spawned(Some(HandlerItem(item.0))))
     }
     fn player_exists(&mut self) -> Option<bool> {
         Some(true)

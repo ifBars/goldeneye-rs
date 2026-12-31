@@ -108,6 +108,31 @@ impl Arsenal {
         !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
     }
 
+    /// How far out of sight a switch has the gun in hand, from 0 to 1.
+    pub fn lowered(&self) -> f32 {
+        let Some(handling) = self.held().map(|gun| gun.spec().handling) else {
+            return 0.;
+        };
+        let share = |left: f32, whole: f32| {
+            if whole > 0. {
+                (left / whole).clamp(0., 1.)
+            } else {
+                0.
+            }
+        };
+        match self.switch {
+            Switch::Idle => 0.,
+            Switch::Lowering { left, .. } => 1. - share(left, handling.lower),
+            Switch::Raising { left } => share(left, handling.raise),
+        }
+    }
+
+    /// Seconds into a running reload, and its whole length.
+    pub fn reload(&self) -> Option<[f32; 2]> {
+        let gun = self.held()?;
+        Some([gun.weapon.reload_seconds()?, gun.spec().handling.reload])
+    }
+
     pub fn switching(&self) -> bool {
         self.switch != Switch::Idle
     }
@@ -185,28 +210,29 @@ impl Arsenal {
             self.guns.push(gun);
             return Pickup::Added;
         }
-        // Another version of a carried gun still gives its ammunition.
-        let like = same.or_else(|| {
-            self.guns
-                .iter()
-                .position(|own| own.id.inventory_key == gun.id.inventory_key)
-        });
-        let rounds = like.map_or(0, |at| self.guns[at].weapon.add_reserve(gun.ammo().total()));
+        let rounds = self.take_rounds(&mut gun);
         match (same.is_some(), rounds > 0) {
             (true, true) => Pickup::Ammunition { rounds, left: None },
-            (true, false) => Pickup::Ammunition {
+            (true, false) | (false, true) => Pickup::Ammunition {
                 rounds,
                 left: Some(gun),
             },
-            (false, true) => {
-                gun.weapon.set_ammo(Ammo::default());
-                Pickup::Ammunition {
-                    rounds,
-                    left: Some(gun),
-                }
-            }
             (false, false) => Pickup::NoRoom(gun),
         }
+    }
+
+    /// Moves the rounds of a gun lying in the level to the carried copy, one
+    /// with the same attachments if there is one. Returns how many fitted; if
+    /// any did, `gun` is left empty.
+    pub(super) fn take_rounds(&mut self, gun: &mut Gun) -> u32 {
+        let find = |same: &dyn Fn(&Gun) -> bool| self.guns.iter().position(same);
+        let like = find(&|own| own.id == gun.id)
+            .or_else(|| find(&|own| own.id.inventory_key == gun.id.inventory_key));
+        let rounds = like.map_or(0, |at| self.guns[at].weapon.add_reserve(gun.ammo().total()));
+        if rounds > 0 {
+            gun.weapon.set_ammo(Ammo::default());
+        }
+        rounds
     }
 
     /// Takes `gun` in hand in place of the current one, which is returned with

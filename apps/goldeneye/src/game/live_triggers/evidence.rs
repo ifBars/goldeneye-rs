@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use ge_core::mission::{
+    objectives::ObjectiveRecord,
     trigger_handlers::{LevelChange, Request},
     triggers::{
         TriggerId,
@@ -47,6 +48,14 @@ pub struct Moment {
     pub what: String,
 }
 
+/// An objective whose state changed during a pass.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ObjectiveChange {
+    pub pass: u64,
+    pub objective: String,
+    pub state: u16,
+}
+
 /// A sequence that will stall its trigger, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnreadSequence {
@@ -71,6 +80,8 @@ pub struct Evidence {
     pub objective_rows: usize,
     /// Objectives with a nonzero state, counted by that state.
     pub objectives_by_state: BTreeMap<u16, usize>,
+    /// Every state change of an objective, in order.
+    pub objective_changes: Vec<ObjectiveChange>,
     /// Hint shows, hint hides and notices handed to the HUD.
     pub hud_requests: u64,
     pub sequences_playing: usize,
@@ -105,6 +116,8 @@ pub(super) struct Tally {
     pub omitted: BTreeMap<String, u64>,
     pub timeline: Vec<Moment>,
     pub timeline_dropped: u64,
+    pub objective_changes: Vec<ObjectiveChange>,
+    states: BTreeMap<u32, u16>,
     seen: HashSet<(TriggerId, String)>,
 }
 
@@ -116,6 +129,29 @@ fn count(table: &mut BTreeMap<String, u64>, name: String, by: u64) {
     };
     let total = table.entry(name).or_default();
     *total = total.saturating_add(by);
+}
+
+impl Tally {
+    /// Notes the objectives whose state differs from the last call's.
+    pub fn objectives<'a>(
+        &mut self,
+        pass: u64,
+        records: impl Iterator<Item = &'a ObjectiveRecord>,
+    ) {
+        for record in records {
+            let (key, state) = (record.row.key, record.state);
+            if self.states.insert(key, state).unwrap_or(0) == state {
+                continue;
+            }
+            if self.objective_changes.len() < TIMELINE_LIMIT {
+                self.objective_changes.push(ObjectiveChange {
+                    pass,
+                    objective: format!("{key:08x}"),
+                    state,
+                });
+            }
+        }
+    }
 }
 
 /// A variant name without the values it carries.

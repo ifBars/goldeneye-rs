@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 mod body;
+pub mod mesh;
 pub mod parts;
 mod tags;
 mod textures;
@@ -87,6 +88,17 @@ impl Skin {
             "skin translation lookup resource identity differs"
         );
         edb.skin_fallback_translations(self, maximum_bones)
+    }
+    /// Bind-pose joint positions, one for each bone. Subtract a bone's joint
+    /// from a part position to get that position in the bone's own space.
+    pub fn bind_joints(&self, edb: &Edb, maximum_bones: usize) -> Result<Vec<[f32; 3]>> {
+        ensure!(
+            edb.header.hash == self.resource_hash
+                && edb.header.payload_bytes == self.resource_bytes
+                && edb.header.version == 263,
+            "skin bind joint lookup resource identity differs"
+        );
+        edb.skin_bind_joints(self, maximum_bones)
     }
     /// Address the auxiliary count only when capture needs it. A nonzero count
     /// remains data; this reader does not allocate or invent auxiliary values.
@@ -268,6 +280,33 @@ pub(crate) fn fallback_translations(
         address: Some(address),
         vectors,
     })
+}
+
+/// Bind-pose joint of every bone, in the space the part positions use.
+///
+/// Each joint is the sum of the +0x44 translations from the root to its bone.
+/// The hierarchy stores no bind rotation, and on the supported image these
+/// sums land on the mesh's own joints, so the bind rotations are the identity.
+/// That reading comes from the geometry, not from the original skinning code.
+pub(crate) fn bind_joints(data: &[u8], skin: &Skin, maximum_bones: usize) -> Result<Vec<[f32; 3]>> {
+    let locals = fallback_translations(data, skin, maximum_bones)?;
+    let mut joints: Vec<[f32; 3]> = Vec::with_capacity(skin.bones.len());
+    for (index, (bone, local)) in skin.bones.iter().zip(&locals.vectors).enumerate() {
+        let parent = if bone.parent_raw == u16::MAX {
+            [0.0; 3]
+        } else {
+            *joints
+                .get(usize::from(bone.parent_raw))
+                .with_context(|| format!("skin bone {index} precedes its parent"))?
+        };
+        let joint = std::array::from_fn(|axis| parent[axis] + f32::from_bits(local[axis]));
+        ensure!(
+            joint.iter().all(|value| value.is_finite()),
+            "nonfinite skin bind joint"
+        );
+        joints.push(joint);
+    }
+    Ok(joints)
 }
 
 pub(crate) fn auxiliary_count(data: &[u8], skin: &Skin) -> Result<u32> {

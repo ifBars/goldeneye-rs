@@ -26,9 +26,14 @@ pub(crate) struct PlayerView {
     pub pose: Option<PlayerPose>,
     /// 0 standing, 1 fully crouched.
     pub crouch: f32,
+    /// The player left the ground in a fall.
+    pub falling: bool,
+    pub grip: crate::character::Grip,
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
+    /// Guns on the ground, the same for every player.
+    pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two

@@ -1,5 +1,6 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::game::split::{self, PlayerView};
+use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
+use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{
     aim::AimStyle,
     bindings::Input as Binding,
@@ -19,8 +20,8 @@ use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
-    GpuScene, ViewTarget,
-    figure::{Figure, Figures},
+    Clear, GpuScene, ViewTarget,
+    figure::{Figure, Figures, Shape},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -252,7 +253,11 @@ struct Native {
 
 struct GameplayGpu {
     scenes: Vec<GpuScene>,
+    /// Drawn for a player without a character model.
     figures: Figures,
+    characters: Option<DrawnPlayers>,
+    arms: Option<DrawnArms>,
+    last_encode: Instant,
 }
 
 struct GameplayPresentation<'a> {
@@ -267,6 +272,8 @@ struct GameplayPresentation<'a> {
 /// Stand-in colors for the first and second player's figures.
 const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
 
+const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
+
 impl GameplayGpu {
     /// Draws each player's view into its own part of the targets, which are
     /// `size` pixels.
@@ -279,7 +286,26 @@ impl GameplayGpu {
         views: &[PlayerView],
     ) -> Result<()> {
         let rects = split::views(size, views.len());
-        let mut clear = true;
+        // A stall must not skip through a clip.
+        let seconds = self.last_encode.elapsed().as_secs_f32().min(0.1);
+        self.last_encode = Instant::now();
+        if let Some(characters) = &mut self.characters {
+            for (player, view) in views.iter().enumerate() {
+                let stance = if view.falling {
+                    Stance::Falling
+                } else if view.crouch > 0.5 {
+                    Stance::Crouched
+                } else {
+                    Stance::Standing
+                };
+                let pose = view.pose.map(|pose| {
+                    let PlayerPose { position, yaw } = pose;
+                    (Placement { position, yaw }, stance)
+                });
+                characters.update(queue, player, pose, seconds)?;
+            }
+        }
+        let mut clear = Clear::ColorAndDepth;
         for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
             // The second player can appear a frame after the first.
             let Some(camera) = view.camera else {
@@ -290,25 +316,45 @@ impl GameplayGpu {
             for scene in &self.scenes {
                 scene.update_view(queue, index, matrix)?;
                 scene.encode_view(encoder, color, depth, clear, target);
-                clear = false;
+                clear = Clear::Nothing;
             }
-            let others = views
-                .iter()
-                .enumerate()
-                .filter(|&(other, _)| other != index)
-                .filter_map(|(other, view)| {
-                    let pose = view.pose?;
-                    Some(Figure {
+            let mut others = Vec::new();
+            for (other, view) in views.iter().enumerate().filter(|&(i, _)| i != index) {
+                if let Some(characters) = &self.characters {
+                    characters.encode(queue, encoder, [color, depth], other, matrix, target)?;
+                } else if let Some(pose) = view.pose {
+                    others.push(Figure {
+                        shape: Shape::Player,
                         feet: pose.position,
                         yaw: pose.yaw,
                         height: ge_core::combat::Body::player(pose.position, view.crouch).height
                             / ge_core::combat::STAND_IN_BODY.height,
                         color: PLAYER_COLORS[other],
-                    })
-                })
-                .collect::<Vec<_>>();
+                    });
+                }
+            }
+            others.extend(view.guns.iter().flatten().map(|&feet| Figure {
+                shape: Shape::Gun,
+                feet,
+                yaw: 0.6,
+                color: GUN_COLOR,
+                height: 1.,
+            }));
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);
+            // A living player with a weapon sees their own hands.
+            let armed = view.status.ammo.is_some() && view.pose.is_some();
+            if let Some(arms) = self.arms.as_mut().filter(|_| armed) {
+                let through = (&camera.view, matrix);
+                arms.encode(
+                    queue,
+                    encoder,
+                    [color, depth],
+                    through,
+                    target,
+                    (view.grip, seconds),
+                )?;
+            }
         }
         Ok(())
     }
@@ -426,9 +472,36 @@ impl Native {
         }
         ensure!(!scenes.is_empty(), "gameplay render payload is empty");
         let count = scenes.len();
+        let characters = world
+            .character
+            .map(|model| {
+                DrawnPlayers::upload(
+                    &self.device,
+                    &self.queue,
+                    model,
+                    self.config.format,
+                    split::MAX_PLAYERS,
+                )
+            })
+            .transpose()?;
+        let arms = world
+            .arms
+            .map(|arms| {
+                DrawnArms::upload(
+                    &self.device,
+                    &self.queue,
+                    arms,
+                    self.config.format,
+                    split::MAX_PLAYERS,
+                )
+            })
+            .transpose()?;
         self.gameplay = Some(GameplayGpu {
             scenes,
             figures: Figures::new(&self.device, self.config.format),
+            characters,
+            arms,
+            last_encode: Instant::now(),
         });
         self.gameplay_scene_uploads += u32::try_from(count)?;
         Ok(count)

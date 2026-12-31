@@ -139,3 +139,19 @@ fn match_lines_show_the_score_the_clock_and_one_banner() {
     };
     assert_eq!(lines(ended)[2..], ["You lose"]);
 }
+
+#[test]
+fn a_pickup_is_named_once_with_its_shadow() {
+    use crate::game::pickups::Note;
+    for (note, text) in [
+        (Note::Swap("E"), "E  Swap weapon"),
+        (Note::Ammunition, "Ammo picked up"),
+        (Note::Swapped, "Weapon swapped"),
+    ] {
+        let (_, lines) = draw(PlayerStatus {
+            pickup: Some(note),
+            ..Default::default()
+        });
+        assert_eq!(lines, [text, text]);
+    }
+}
