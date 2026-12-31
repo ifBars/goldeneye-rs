@@ -20,8 +20,8 @@ use ge_core::mission::session::{
 };
 
 use super::{
-    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, player::update::Progress,
-    presentation, profile::FreshCampaignProfile, world::OwnedWorld,
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, live_hud::LiveHud,
+    player::update::Progress, presentation, profile::FreshCampaignProfile, world::OwnedWorld,
     world_hooks::loader::LateStatus,
 };
 use crate::mission::MissionContext;
@@ -61,6 +61,10 @@ pub(super) trait Retained {
     fn player_progress(&self) -> Option<Progress> {
         None
     }
+    /// The HUD the latest in-mission frame produced, once.
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        None
+    }
     /// A dispatched frame completed its in-mission update.
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         Ok(None)
@@ -78,6 +82,43 @@ struct LoadedMission {
         Option<[f32; 2]>,
         u8,
     )>,
+    /// `None` when its assets did not load or it failed; the mission goes on.
+    hud: Option<LiveHud>,
+    hud_event: Option<super::live_hud::probe::Event>,
+    hud_frame: Option<frame::HudFrame>,
+}
+
+impl LoadedMission {
+    /// Advance the text HUD after the player's update. A HUD fault is
+    /// reported once and drops the HUD, not the mission.
+    fn hud_pass(&mut self, device: ge_core::input::ControlDevice, seconds: f32) {
+        let player = self.world.hud_player();
+        let Some(hud) = self.hud.as_mut() else {
+            return;
+        };
+        hud.bind_player(player, device);
+        let event = self.hud_event.take();
+        let result = event
+            .map_or(Ok(()), |event| event.apply(hud))
+            .and_then(|()| {
+                hud.advance(super::live_hud::Inputs {
+                    player,
+                    device,
+                    // The trigger pass owns the pause and its continue input.
+                    continue_requested: false,
+                    seconds,
+                })
+            });
+        let (layers, evidence) = match result {
+            Ok((_, layers)) => (layers, hud.evidence().clone()),
+            Err(error) => {
+                eprintln!("mission HUD stopped: {error:#}");
+                self.hud = None;
+                Default::default()
+            }
+        };
+        self.hud_frame = Some(frame::HudFrame { layers, evidence });
+    }
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -105,6 +146,8 @@ impl Retained for LoadedMission {
         self.world.camera_snapshot()
     }
     fn begin_frame(&mut self, request: frame::Request) {
+        // A paced-out request keeps its event for the next frame that runs.
+        self.hud_event = request.hud_event.or(self.hud_event.take());
         self.frame_input = Some((request.input, request.movement_probe, request.aim_mode));
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
@@ -123,7 +166,12 @@ impl Retained for LoadedMission {
             Duration::from_secs_f32(input.step.seconds_step),
         )?;
         // Movement runs first so the pose and eye read the moved player item.
-        self.world.item_handler_passes()
+        self.world.item_handler_passes()?;
+        self.hud_pass(sample.device, input.step.seconds_step);
+        Ok(())
+    }
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        self.hud_frame.take()
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -220,6 +268,9 @@ pub(super) fn spawn(
         )?;
         let render_world = presentation::World::prepare(&context)?;
         let movement = super::live_movement::LiveMovement::build(&context)?;
+        let hud = LiveHud::load(&mut assets)
+            .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
+            .ok();
         Ok(LoadedMission {
             _assets: assets,
             context,
@@ -227,6 +278,9 @@ pub(super) fn spawn(
             render_world: Some(render_world),
             movement,
             frame_input: None,
+            hud,
+            hud_event: None,
+            hud_frame: None,
         })
     })
 }
@@ -408,6 +462,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.camera = retained.camera_snapshot();
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
+    receipt.hud = retained.take_hud();
     Ok(())
 }
 

@@ -2,8 +2,9 @@
 
 This page covers the in-mission text HUD the Tutorial needs: the hint panel
 opened by hint triggers, and the notice list that objective announcements feed.
-It is not wired into the mission worker, and none of it establishes parity with
-the original runtime.
+The mission worker owns and draws it, but no trigger requests a hint or notice
+yet. It has not been seen running in the Tutorial, and none of it establishes
+parity with the original runtime.
 
 ## Hint table
 
@@ -70,7 +71,29 @@ menus use and draws `o_bondfont` glyphs as frontend quads on the 640x480
 reference canvas. The meaning of the native alignment halfwords, the wrap rules
 and the measurement are not decoded. The adapter therefore uses its own
 left-aligned placement with word wrapping. Panel sprite elements are counted
-but not drawn, because their textures are not located yet.
+but not drawn, because their textures are not located yet. The native hint text
+is half transparent, so a plain dark panel stands in for the missing backdrop.
+
+## In the mission
+
+`game::live_hud::LiveHud` loads the hint table, text and fonts on the mission
+worker. A load failure is reported and the mission runs without a HUD. Callers
+use `show_hint`, `hide_hint` and `notice`; `show_hint` returns the pause request
+and never pauses anything itself. `advance` runs once per in-mission frame after
+the player's update, and its layers reach the window in the frame receipt.
+
+The owner mode is player `+0x704`. The body variant uses user bytes `+0x136` and
+`+0x137` and the default preset of the device in use, so its text names the
+original controller's buttons even on a keyboard. The controller kind has no
+producer and is passed as 0. Reveal sounds are counted, not played.
+
+A bounded probe shows the text without triggers. Rows index the sorted table:
+
+```powershell
+goldeneye play game.rvz --skip-startup --mute --frames 600 --menu-inputs confirm,down,confirm,confirm --dev-hud 5:hint:0 --capture hud.png
+```
+
+`--dev-hud FRAME:notice:TOKEN` takes a hexadecimal text token.
 
 ## Open inputs
 
@@ -98,9 +121,7 @@ The full constructor and render path remain separate work.
 
 - Sprite textures and sizes for the panel elements, and the meaning of the
   picture selector.
-- The pause owner, the continue input, owner mode 5 and the post-layout gate
-  byte.
-- The variant inputs (controller slot test, user bytes, binding token and
-  controller kind), which belong to the input path.
+- The pause owner, the continue input and the post-layout gate byte.
+- The controller kind behind the body variant.
 - The gameplay HUD: reticle, ammunition and health. The player HUD constructor
   is located, but its draw rules are not reconstructed.

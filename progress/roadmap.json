@@ -143,7 +143,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "Hint, notice and sprite rules are tested but not drawn in the game."
+      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; reticle, ammo and health are missing."
     },
     {
       "id": "render.cinematics",

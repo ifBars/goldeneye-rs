@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
 
 /// Coordinates use a 640x480 reference canvas; the native viewport letterboxes it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Quad {
     pub texture: u32,
     pub rect: [f32; 4],
@@ -12,7 +13,7 @@ pub struct Quad {
     pub color: [f32; 4],
 }
 /// A projected point on the reference canvas, with unmodified texture UVs.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vertex {
     pub position: [f32; 2],
     pub uv: [f32; 2],
@@ -23,6 +24,7 @@ pub struct Vertex {
 }
 /// Explicit triangle-list vertices. Source strip expansion/projection belongs
 /// to the caller; the renderer neither repairs winding nor fills a rectangle.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     pub texture: u32,
     pub vertices: Vec<Vertex>,
@@ -51,6 +53,7 @@ pub enum Blend {
     Alpha,
     Additive,
 }
+#[derive(Debug, Clone, PartialEq)]
 pub enum Layer {
     Quad(Quad),
     Mesh(Mesh),

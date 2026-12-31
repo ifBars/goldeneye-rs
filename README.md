@@ -57,7 +57,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
-| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested, not wired into the game |
+| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested; the mission can draw hint and notice text, but no trigger requests it yet |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |

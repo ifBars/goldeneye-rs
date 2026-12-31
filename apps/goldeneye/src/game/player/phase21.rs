@@ -131,6 +131,12 @@ impl Retained {
         matches!(self.cursor.stage(), Stage::Returned) && self.camera.is_some()
     }
 
+    /// User bytes +0x136 and +0x137.
+    pub fn hint_bytes(&self) -> Option<[u8; 2]> {
+        let cache = &self.snapshot.as_ref()?.cache;
+        Some([cache.flag(0x136).ok()?, cache.flag(0x137).ok()?])
+    }
+
     pub fn controller_classic(&self) -> Option<u8> {
         self.snapshot
             .as_ref()

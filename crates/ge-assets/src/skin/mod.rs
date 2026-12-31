@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 mod body;
+pub mod parts;
 mod tags;
 mod textures;
 pub use body::Body;
