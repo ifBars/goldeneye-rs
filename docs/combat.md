@@ -16,6 +16,12 @@ the heights that divide the body are authored.
   interrupts a reload. A burst finishes by
   itself. `STAND_IN_PISTOL` is an authored weapon for tests and for use without
   the sheet.
+- `Arsenal` is what one player carries: up to three guns, each with its own
+  ammunition, and one in hand. Walking over a carried gun takes its rounds, a
+  new gun is taken while there is room, and with three it is swapped for the one
+  in hand. These rules follow the original; the half second a switch takes and
+  the switch button (the 1 key, a pad's top face button) are authored. Nothing
+  places or drops guns in the world yet.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
@@ -59,5 +65,5 @@ once.
 - Reload times, spread, recoil, bullet flight, damage zones and sounds.
 - Shotguns, whose pellets and single-round loading are not handled, and
   launchers, which are refused.
-- Weapon switching, pickups and grenades.
+- Pickups in the world, dropped guns and grenades.
 - A weapon model, muzzle flash and the ammunition display.

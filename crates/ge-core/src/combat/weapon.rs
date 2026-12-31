@@ -71,10 +71,16 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     mode: FireMode::Semi,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Ammo {
     pub magazine: u32,
     pub reserve: u32,
+}
+
+impl Ammo {
+    pub const fn total(self) -> u32 {
+        self.magazine.saturating_add(self.reserve)
+    }
 }
 
 /// One frame of the owner's buttons.
@@ -145,6 +151,27 @@ impl Weapon {
 
     pub fn ammo(&self) -> Ammo {
         self.ammo
+    }
+
+    /// Replaces the ammunition, up to what the weapon holds.
+    pub fn set_ammo(&mut self, ammo: Ammo) {
+        self.ammo = Ammo {
+            magazine: ammo.magazine.min(self.spec.magazine),
+            reserve: ammo.reserve.min(self.spec.reserve),
+        };
+    }
+
+    /// Adds to the reserve, up to its limit, and returns the rounds taken.
+    pub fn add_reserve(&mut self, rounds: u32) -> u32 {
+        let taken = rounds.min(self.spec.reserve.saturating_sub(self.ammo.reserve));
+        self.ammo.reserve += taken;
+        taken
+    }
+
+    /// Puts the weapon away: an unfinished reload or burst is lost.
+    pub fn stow(&mut self) {
+        self.reload = None;
+        self.burst = 0;
     }
 
     pub fn reloading(&self) -> bool {
