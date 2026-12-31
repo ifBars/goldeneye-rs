@@ -6,6 +6,7 @@
 //! On foot `8010dbe0` clears the root-motion byte (+0x57c), so the commit
 //! moves by the `8010c880` velocity, not by animation root motion.
 use anyhow::{Context, Result, ensure};
+use ge_assets::edge_lines::EdgeLine;
 use ge_core::{
     animation::rotation::euler_order4_matrix,
     camera::{BobGlobals, BobPosture, BobPresets, BobState, update_bob_state},
@@ -116,8 +117,9 @@ pub(crate) struct Evidence {
 /// EDB owners stay in `MissionContext`; queries validate this list before use.
 struct StaticCollisionWorld {
     maps: Vec<(u32, u32, usize)>,
-    /// Each map's edges to vault or climb.
-    edges: Vec<Vec<Edge>>,
+    /// The edges to vault or climb of every loaded map. A level's edges can all
+    /// be in another map than the one whose walls surround the player.
+    edges: Vec<Edge>,
 }
 
 impl StaticCollisionWorld {
@@ -134,16 +136,12 @@ impl StaticCollisionWorld {
             })
             .collect::<Vec<_>>();
         ensure!(!maps.is_empty(), "live collision world has no loaded maps");
-        let edges = context
-            .trigger_maps()?
-            .iter()
-            .map(|map| {
-                edges(map).unwrap_or_else(|error| {
-                    eprintln!("a map has no vaulting: {error:#}");
-                    Vec::new()
-                })
-            })
-            .collect();
+        let edges = edges(
+            context
+                .trigger_maps()?
+                .iter()
+                .map(|map| map.source.map_edge_lines(map.data.descriptor.stored_hash)),
+        );
         Ok(Self { maps, edges })
     }
 
@@ -199,17 +197,21 @@ impl StaticCollisionWorld {
     }
 }
 
-fn edges(map: &crate::mission::world::TriggerMap<'_>) -> Result<Vec<Edge>> {
-    let lines = map.source.map_edge_lines(map.data.descriptor.stored_hash)?;
-    Ok(lines
-        .into_iter()
-        .filter_map(|line| {
-            Some(Edge {
-                kind: Kind::from_raw(line.kind_raw)?,
-                points: line.points,
-            })
+/// The edges of all the maps together. A map that cannot be read has none.
+fn edges(maps: impl Iterator<Item = Result<Vec<EdgeLine>>>) -> Vec<Edge> {
+    maps.flat_map(|lines| {
+        lines.unwrap_or_else(|error| {
+            eprintln!("a map has no vaulting: {error:#}");
+            Vec::new()
         })
-        .collect())
+    })
+    .filter_map(|line| {
+        Some(Edge {
+            kind: Kind::from_raw(line.kind_raw)?,
+            points: line.points,
+        })
+    })
+    .collect()
 }
 
 struct LiveContactEnvironment<'a> {
@@ -324,7 +326,7 @@ impl LiveMovement {
             presses: Default::default(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
-                vault_edges: collision.edges.iter().map(Vec::len).sum(),
+                vault_edges: collision.edges.len(),
                 pending: UNBOUND.to_vec(),
                 scope: SCOPE,
                 ..Evidence::default()
@@ -424,10 +426,7 @@ impl LiveMovement {
         if self.vault.is_some() || self.fall.falling() {
             return Ok(());
         }
-        let map = StaticCollisionWorld::select(&context.trigger_maps()?, pose.position)?;
-        let Some(edges) = map.and_then(|map| self.collision.edges.get(map)) else {
-            return Ok(());
-        };
+        let edges = &self.collision.edges;
         self.vault = Vault::start(edges, pose.position, pose.yaw, |origin, way, length| {
             // An edge beside something unreadable counts as blocked.
             super::level_line::trace(context, origin, way, length)
@@ -1017,3 +1016,7 @@ fn movement_intake(raw: [f32; 2], movement: [f32; 2]) -> Result<Intake> {
         look_polar: stick::polar([0.; 2], 1.),
     })
 }
+
+#[cfg(test)]
+#[path = "tests/live_movement.rs"]
+mod tests;
