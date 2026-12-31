@@ -93,6 +93,20 @@ pub struct GpuScene {
     draws: Vec<Draw>,
     pub stats: SceneStats,
 }
+/// Position, UV and normalized color, matching the pipeline's 36-byte stride.
+fn vertex_bytes(vertices: &[ge_assets::scene::Vertex]) -> Vec<u8> {
+    vertices
+        .iter()
+        .flat_map(|v| {
+            v.position
+                .into_iter()
+                .chain(v.uv)
+                .chain(v.color.map(|c| c as f32 / 255.0))
+        })
+        .flat_map(f32::to_ne_bytes)
+        .collect()
+}
+
 impl GpuScene {
     pub fn upload(
         device: &wgpu::Device,
@@ -144,17 +158,7 @@ impl GpuScene {
             multiview_mask: None,
             cache: None,
         });
-        let mut vertex_bytes = Vec::with_capacity(scene.geometry.vertices.len() * 36);
-        for v in &scene.geometry.vertices {
-            for f in v
-                .position
-                .into_iter()
-                .chain(v.uv)
-                .chain(v.color.map(|c| c as f32 / 255.0))
-            {
-                vertex_bytes.extend(f.to_ne_bytes());
-            }
-        }
+        let vertex_bytes = vertex_bytes(&scene.geometry.vertices);
         let index_bytes = scene
             .geometry
             .indices
@@ -164,7 +168,7 @@ impl GpuScene {
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Map vertices"),
             contents: &vertex_bytes,
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Map triangle indices"),
@@ -305,6 +309,26 @@ impl GpuScene {
     /// [`Self::update_view_projection`] for one view of a split frame.
     pub fn update_view(&self, queue: &wgpu::Queue, view: usize, matrix: [f32; 16]) -> Result<()> {
         self.cameras.write(queue, view, matrix)
+    }
+    /// Replace every vertex of a posed model. Indices, draws and materials
+    /// stay as uploaded; the caller owns the pose.
+    pub fn update_vertices(
+        &self,
+        queue: &wgpu::Queue,
+        vertices: &[ge_assets::scene::Vertex],
+    ) -> Result<()> {
+        ensure!(
+            vertices.len() == self.stats.vertices,
+            "posed vertex count differs from the uploaded scene"
+        );
+        ensure!(
+            vertices
+                .iter()
+                .all(|v| v.position.iter().chain(&v.uv).all(|f| f.is_finite())),
+            "non-finite posed vertex"
+        );
+        queue.write_buffer(&self.vertices, 0, &vertex_bytes(vertices));
+        Ok(())
     }
     pub fn encode(
         &self,

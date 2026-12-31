@@ -34,8 +34,9 @@ of the N64 game.
 > [!IMPORTANT]
 > **Early prototype, not a playable game yet.** The current build runs the
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
-> where you can walk and look around with keyboard and mouse. There is no
-> combat, no visible weapon or characters, no HUD and no objectives.
+> where you can walk and look around with keyboard and mouse. A split
+> screen lets two players shoot each other on a multiplayer map. There are no
+> visible weapons or characters and no objectives.
 
 ## Status
 
@@ -57,11 +58,11 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
-| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested, not wired into the game |
+| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested; the mission can draw hint and notice text, but no trigger requests it yet |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
-| Multiplayer | 🟨 **Partial**: two players can walk the Tutorial on a [split screen](docs/split-screen.md), without weapons or rules; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
+| Multiplayer | 🟨 **Partial**: two players can fight a match on a [split screen](docs/split-screen.md) with stand-in weapon handling and box figures; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
 ### Road to the first playable Tutorial
 
@@ -69,7 +70,8 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 - [x] Load Tutorial world data through New Game.
 - [x] Finish player initialization and pose setup.
 - [ ] Enable the gameplay camera and player controls. Walking and looking run;
-      aim, crouch, fire and other actions do not.
+      aim, crouch and other actions do not. Firing is a stand-in
+      (`--stand-in-weapon`).
 - [ ] Play and complete the Tutorial.
 
 These are checkpoints, not equal shares of the remaining effort. The
@@ -144,8 +146,7 @@ saves. See the [developer guide](docs/development.md) for other commands.
 
 By default the mouse works like the Wii pointer, not PC mouse-look: distance from the
 centre sets the turn speed, and the cursor is not captured. Turning ramps up
-over the first four seconds. `--aim-style centred` gives ordinary mouse-look and
-`--aim-style free` lets the aim point move before the view does; see
+over the first four seconds. `--aim-style centred` gives ordinary mouse-look; see
 [aiming](docs/aiming.md). `--aim-mode 1` uses the original fresh-profile
 setting, which levels the view unless aiming; aiming is not built yet, so the
 default is `0`. Keyboard and mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)

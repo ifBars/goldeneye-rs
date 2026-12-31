@@ -95,7 +95,7 @@ impl Session {
             return Some(command);
         }
         let command = self.state.take_command()?;
-        if matches!(command, Command::SplitScreen(_)) && self.profiles.ask(1) {
+        if matches!(command, Command::SplitScreen(..)) && self.profiles.ask(1) {
             self.waiting = Some(command);
             return None;
         }

@@ -18,11 +18,11 @@ fn steps(session: &mut Session, inputs: &[Input]) {
     }
 }
 
-/// Opens Multiplayer and confirms Split Screen.
+/// Opens Multiplayer, Split Screen and picks the first map.
 fn choose_split_screen(session: &mut Session) {
     assert_eq!(session.state.screen(), Screen::MainMenu);
     assert!(session.state.select_index(4));
-    steps(session, &[Input::Confirm, Input::Confirm]);
+    steps(session, &[Input::Confirm, Input::Confirm, Input::Confirm]);
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn the_first_split_screen_starts_after_the_second_player_answers() {
     steps(&mut session, &[Input::Down, Input::Confirm, Input::Confirm]);
     assert!(matches!(
         session.take_command(),
-        Some(Command::SplitScreen(_))
+        Some(Command::SplitScreen(..))
     ));
     assert_eq!(session.take_command(), None);
 }
@@ -54,6 +54,8 @@ fn backing_out_of_the_second_players_questions_cancels_the_split_screen() {
         assert!(session.profiles.page().is_some(), "asked again");
         steps(&mut session, &[Input::Back]);
         assert_eq!(session.take_command(), None);
+        assert_eq!(session.state.screen(), Screen::Multiplayer);
+        steps(&mut session, &[Input::Back]);
     }
 }
 
@@ -64,7 +66,7 @@ fn a_scripted_run_starts_a_split_screen_straight_away() {
     choose_split_screen(&mut session);
     assert!(matches!(
         session.take_command(),
-        Some(Command::SplitScreen(_))
+        Some(Command::SplitScreen(..))
     ));
 }
 

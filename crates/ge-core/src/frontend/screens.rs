@@ -1,6 +1,7 @@
 //! Source row order from SJBE52 r0 menu definitions. Visual coordinates,
 //! controller bindings and save-conditioned availability remain separate work.
 use super::{Action, Screen};
+use crate::versus::VersusMap;
 
 pub(super) fn actions(screen: Screen) -> &'static [Action] {
     match screen {
@@ -20,8 +21,14 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
             Action::DoubleOSeven,
             Action::Classic,
         ],
-        // Host page, not a source menu.
+        // Host pages, not source menus.
         Screen::Multiplayer => &[Action::SplitScreen],
+        Screen::SplitScreenMap => &[
+            Action::VersusMap(VersusMap::Facility),
+            Action::VersusMap(VersusMap::Railyard),
+            Action::VersusMap(VersusMap::StatuePark),
+            Action::VersusMap(VersusMap::Archives),
+        ],
         Screen::Options => &[
             Action::ControlSettings,
             Action::ScreenSettings,
@@ -48,6 +55,7 @@ pub(super) const fn destination(action: Action) -> Screen {
     match action {
         Action::NewGame => Screen::NewGameDifficulty,
         Action::Multiplayer => Screen::Multiplayer,
+        Action::SplitScreen => Screen::SplitScreenMap,
         Action::Options => Screen::Options,
         Action::ControlSettings => Screen::ControlSettings,
         Action::ScreenSettings => Screen::ScreenSettings,
