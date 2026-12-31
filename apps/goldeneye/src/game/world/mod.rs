@@ -45,9 +45,8 @@ impl OwnedWorld {
         &mut self,
         context: &crate::mission::MissionContext,
         movement: &mut super::live_movement::LiveMovement,
-        input: crate::gameplay_input::player::PlayerInput,
+        input: Option<crate::gameplay_input::local_players::LocalInput>,
         probe: Option<[f32; 2]>,
-        aim_mode: u8,
         elapsed: std::time::Duration,
     ) -> Result<()> {
         let Some(id) = self.player else {
@@ -61,9 +60,57 @@ impl OwnedWorld {
             let Some(owners) = player.movement_owners(&mut actors.world)? else {
                 return Ok(());
             };
-            movement.step(context, owners, input, probe, aim_mode, elapsed)
+            movement.step(context, owners, input, probe, elapsed)
         })?;
         Ok(())
+    }
+
+    /// The first player's item position and yaw, once its movement runs.
+    pub fn player_pose(&self) -> Option<super::split::PlayerPose> {
+        let id = self.player?;
+        self._world_hooks
+            .with_player_actors(|actors| {
+                let Some(player) = actors.players.get_mut(&id) else {
+                    return Ok(None);
+                };
+                Ok(player
+                    .movement_owners(&mut actors.world)?
+                    .map(|owners| super::live_movement::item_pose(owners.item)))
+            })
+            .ok()
+            .flatten()
+    }
+
+    pub fn place_player(
+        &mut self,
+        context: &MissionContext,
+        movement: &mut super::live_movement::LiveMovement,
+        pose: super::split::PlayerPose,
+    ) -> Result<()> {
+        let id = self.player.context("no player to place")?;
+        self._world_hooks.with_player_actors(|actors| {
+            let owners = actors
+                .players
+                .get_mut(&id)
+                .context("placed player owner is absent")?
+                .movement_owners(&mut actors.world)?
+                .context("placed player cannot move yet")?;
+            movement.place(context, owners, pose)
+        })
+    }
+
+    /// A second local player copied from the first, once the first can move.
+    pub fn guest(&mut self) -> Result<Option<super::player::guest::Guest>> {
+        let Some(id) = self.player else {
+            return Ok(None);
+        };
+        self._world_hooks.with_player_actors(|actors| {
+            actors
+                .players
+                .get_mut(&id)
+                .context("guest source player is absent")?
+                .guest(&mut actors.world)
+        })
     }
 
     pub fn build(

@@ -18,6 +18,7 @@ const ONE_SHOT_SECONDS: usize = 8;
 const ONE_SHOT_SAMPLES: usize = 192_000 * 2 * ONE_SHOT_SECONDS;
 const ONE_SHOT_GAIN_MAX: f32 = 16.;
 const PLACED_VOICES: usize = 32;
+const LONGEST_DELAY: f32 = 10.;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioEvidence {
@@ -210,13 +211,35 @@ impl OneShot {
     }
 }
 
+/// Decoded samples of one in-game sound.
+pub struct Pcm {
+    pub samples: Arc<[i16]>,
+    pub rate: u32,
+    pub channels: u16,
+}
+
 /// One in-game sound, placed between the speakers.
 struct PlacedVoice {
     voice: OneShot,
     gains: [f32; 2],
     sound: u32,
+    /// Seconds left before it starts.
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(dead_code, reason = "Counted down by the Windows output callback.")
+    )]
+    delay: f32,
 }
 impl PlacedVoice {
+    #[cfg(any(windows, test))]
+    fn next_frame(&mut self, output_rate: u32) -> Option<[f32; 2]> {
+        if self.delay > 0. {
+            self.delay -= 1. / output_rate.max(1) as f32;
+            return None;
+        }
+        let [left, right] = self.voice.next_frame(output_rate)?;
+        Some([left * self.gains[0], right * self.gains[1]])
+    }
     fn loudness(&self) -> f32 {
         if self.voice.finished {
             -1.
@@ -335,21 +358,23 @@ impl Mixer {
     }
     /// Plays an in-game sound, giving up the quietest one when all slots are
     /// busy. Returns false when the new sound is the quietest or is malformed.
-    fn play_placed(
-        &mut self,
-        rate: u32,
-        channels: u16,
-        samples: Arc<[i16]>,
-        gains: [f32; 2],
-        sound: u32,
-    ) -> bool {
+    fn play_placed(&mut self, sound: u32, pcm: Pcm, gains: [f32; 2], delay: f32) -> bool {
+        let Pcm {
+            samples,
+            rate,
+            channels,
+        } = pcm;
         let whole = matches!(channels, 1 | 2)
             && !samples.is_empty()
             && samples.len().is_multiple_of(usize::from(channels));
         let bounded = gains
             .iter()
             .all(|gain| (0. ..=ONE_SHOT_GAIN_MAX).contains(gain));
-        if !whole || !bounded || !(1_000..=192_000).contains(&rate) {
+        if !whole
+            || !bounded
+            || !(0. ..=LONGEST_DELAY).contains(&delay)
+            || !(1_000..=192_000).contains(&rate)
+        {
             return false;
         }
         let new = PlacedVoice {
@@ -365,6 +390,7 @@ impl Mixer {
             },
             gains,
             sound,
+            delay,
         };
         let level = |slot: &Option<PlacedVoice>| slot.as_ref().map_or(-1., PlacedVoice::loudness);
         let Some(slot) = self
@@ -419,9 +445,9 @@ impl Mixer {
             }
         }
         for placed in self.placed.iter_mut().flatten() {
-            if let Some(frame) = placed.voice.next_frame(output_rate) {
-                sum[0] += frame[0] * placed.gains[0] * self.sound_gain;
-                sum[1] += frame[1] * placed.gains[1] * self.sound_gain;
+            if let Some(frame) = placed.next_frame(output_rate) {
+                sum[0] += frame[0] * self.sound_gain;
+                sum[1] += frame[1] * self.sound_gain;
             }
         }
         sum
@@ -566,20 +592,14 @@ impl FrontendAudio {
             .map_err(|_| anyhow::anyhow!("frontend audio buffer poisoned"))?
             .play_one_shot(rate, channels, samples, gain)
     }
-    /// Starts an in-game sound with its own left and right gains. A sound that
+    /// Starts an in-game sound with its own left and right gains, `delay`
+    /// seconds from now. A sound that
     /// cannot play is dropped: gameplay never waits for or fails on audio.
-    pub fn play_placed(
-        &mut self,
-        rate: u32,
-        channels: u16,
-        samples: Arc<[i16]>,
-        gains: [f32; 2],
-        sound: u32,
-    ) -> bool {
+    pub fn play_placed(&mut self, sound: u32, pcm: Pcm, gains: [f32; 2], delay: f32) -> bool {
         self.shared
             .buffer
             .lock()
-            .is_ok_and(|mut mixer| mixer.play_placed(rate, channels, samples, gains, sound))
+            .is_ok_and(|mut mixer| mixer.play_placed(sound, pcm, gains, delay))
     }
     /// Stops one in-game sound, or all of them.
     pub fn stop_placed(&mut self, sound: Option<u32>) {

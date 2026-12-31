@@ -4,6 +4,7 @@
 mod actors;
 mod evidence;
 mod frame;
+mod host_aim;
 mod live_input;
 mod live_movement;
 mod loading;
@@ -11,7 +12,9 @@ mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
 mod resource_states;
+mod second;
 mod sounds;
+pub(crate) mod split;
 pub mod view;
 mod world;
 mod world_hooks;
@@ -49,8 +52,10 @@ pub struct Controller {
     retired: Vec<JoinHandle<()>>,
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
-    camera: Option<presentation::CameraSnapshot>,
     sounds: sounds::Pending,
+    views: [split::PlayerView; split::MAX_PLAYERS],
+    /// Local players in the current or latest session.
+    players: usize,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -71,8 +76,9 @@ impl Controller {
             retired: Vec::new(),
             snapshot: None,
             render_world: None,
-            camera: None,
             sounds: Default::default(),
+            views: Default::default(),
+            players: 1,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -83,18 +89,35 @@ impl Controller {
         }
     }
 
-    pub fn start(&mut self, request: NewGameRequest) -> Result<()> {
+    /// `players` is one, or two for a split screen.
+    pub fn start(&mut self, request: NewGameRequest, players: usize) -> Result<()> {
+        ensure!(
+            (1..=split::MAX_PLAYERS).contains(&players),
+            "unsupported local player count"
+        );
         let profile = self.profile.clone();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
-        self.start_recovering(request, move |path, request, identity| {
+        let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
-            let result = loading::spawn(path, request, identity, profile, resource_states, attempt);
+            let result = loading::spawn(
+                path,
+                request,
+                identity,
+                profile,
+                resource_states,
+                attempt,
+                players,
+            );
             if result.is_err() {
                 world_hooks.invalidate();
             }
             result
-        })
+        });
+        if result.is_ok() {
+            self.players = players;
+        }
+        result
     }
 
     pub fn advance_frame_clock(&self, elapsed: std::time::Duration) -> Result<()> {
@@ -128,8 +151,8 @@ impl Controller {
             "a game session attempt is already active"
         );
         self.render_world = None;
-        self.camera = None;
         self.sounds = Default::default();
+        self.views = Default::default();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -226,12 +249,16 @@ impl Controller {
                     }
                     self.frame.completed(&receipt);
                     self.sounds.receive(receipt.sounds);
-                    if let Some(camera) = receipt.camera {
-                        ensure!(
-                            camera.source == presentation::CameraSource::Live,
-                            "worker supplied a non-live gameplay camera"
-                        );
-                        self.camera = Some(camera);
+                    ensure!(
+                        receipt
+                            .views
+                            .iter()
+                            .filter_map(|view| view.camera)
+                            .all(|camera| camera.source == presentation::CameraSource::Live),
+                        "worker supplied a non-live gameplay camera"
+                    );
+                    if receipt.views[0].camera.is_some() {
+                        self.views = receipt.views;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
                         }
@@ -279,8 +306,8 @@ impl Controller {
             snapshot.user_ready_flags_raw = 0;
         }
         self.render_world = None;
-        self.camera = None;
         self.sounds = Default::default();
+        self.views = Default::default();
         self.frame.cancelled();
     }
 
@@ -292,8 +319,8 @@ impl Controller {
         }
         self.world_hooks.invalidate();
         self.render_world = None;
-        self.camera = None;
         self.sounds = Default::default();
+        self.views = Default::default();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -316,9 +343,8 @@ impl Controller {
     pub fn request_frame(
         &mut self,
         requested_at: Instant,
-        input: crate::gameplay_input::player::PlayerInput,
+        players: [Option<crate::gameplay_input::local_players::LocalInput>; split::MAX_PLAYERS],
         movement_probe: Option<[f32; 2]>,
-        aim_mode: u8,
     ) -> Result<bool> {
         if self.frame.in_flight
             || !self.snapshot.as_ref().is_some_and(|snapshot| {
@@ -335,9 +361,8 @@ impl Controller {
         };
         match worker.frames.try_send(frame::Request {
             requested_at,
-            input,
+            players,
             movement_probe,
-            aim_mode,
         }) {
             Ok(()) => {
                 self.frame.requested();
@@ -355,7 +380,12 @@ impl Controller {
     }
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
-        self.camera
+        self.views[0].camera
+    }
+
+    /// One view per local player.
+    pub(crate) fn views(&self) -> &[split::PlayerView] {
+        &self.views[..self.players]
     }
 
     /// Once per loaded level: the sound banks it names.
@@ -369,9 +399,12 @@ impl Controller {
 
     /// Each local player's ears, from the view they play in.
     pub(crate) fn listeners(&self) -> Vec<ge_core::sound::Listener> {
-        self.camera
+        self.views()
             .iter()
-            .filter_map(|camera| sounds::listener(0, &camera.view))
+            .enumerate()
+            .filter_map(|(player, view)| {
+                sounds::listener(u8::try_from(player).ok()?, &view.camera?.view)
+            })
             .collect()
     }
 
@@ -386,7 +419,7 @@ impl Controller {
             active: self.snapshot.clone(),
             frame: self.frame.clone(),
             render_world_available: self.render_world.is_some(),
-            camera_snapshot_available: self.camera.is_some(),
+            camera_snapshot_available: self.views[0].camera.is_some(),
             provider: "host_local_semantic",
             native_provider_timing_verified: false,
             scope: "Owned fresh one-user session admission, retained CPU mission resources and partial live trigger initialization. Original ordinal slots, supported StartPoint/generic/common-BE objects and required fresh base animators remain on the session worker. Inactive membership and active objects are reported separately. Unsupported classes/references block catalog completion and readiness. Mode3/backend2 and semantic session selection are retained; native provider/event scheduling, host zone arithmetic parity and profile history are unverified. AwaitingWorld is not completed world/catalog initialization, player creation, a camera or gameplay readiness.",

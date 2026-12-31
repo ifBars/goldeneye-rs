@@ -4,7 +4,9 @@ use crate::{edb::Edb, spreadsheet};
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 mod default;
+mod sounds;
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
+pub use sounds::{WeaponSounds, weapon_sounds};
 
 pub const RESOURCE: u32 = 0x0109_000f;
 pub const SHEET: u32 = 0x1400_001c;

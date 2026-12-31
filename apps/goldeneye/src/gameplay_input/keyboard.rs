@@ -6,6 +6,8 @@ use winit::{event::MouseButton, keyboard::KeyCode};
 
 /// Fraction of the window the cursor must travel to count as deliberate use.
 const CURSOR_TRAVEL: f64 = 0.05;
+/// Mouse counts that count as deliberate use while the cursor is captured.
+const MOTION_TRAVEL: f64 = 50.;
 
 /// Use of the keyboard and mouse since the last query.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,6 +30,10 @@ pub struct KeyboardMouse {
     activity: Activity,
     /// Window fraction where the cursor last counted as used.
     cursor_anchor: Option<[f64; 2]>,
+    /// Raw mouse counts since the start, x right and y down.
+    motion: [f64; 2],
+    /// `motion` when it last counted as used.
+    motion_anchor: [f64; 2],
 }
 
 impl KeyboardMouse {
@@ -40,6 +46,8 @@ impl KeyboardMouse {
             previous_hold: 0,
             activity: Activity::None,
             cursor_anchor: None,
+            motion: [0.; 2],
+            motion_anchor: [0.; 2],
         }
     }
 
@@ -61,6 +69,25 @@ impl KeyboardMouse {
                 self.activity = self.activity.max(Activity::Cursor);
             }
         }
+    }
+
+    /// Raw motion while the window holds the cursor.
+    pub fn mouse_moved(&mut self, counts: [f64; 2]) {
+        if !self.focused || !counts.iter().all(|count| count.is_finite()) {
+            return;
+        }
+        for (total, count) in self.motion.iter_mut().zip(counts) {
+            *total += count;
+        }
+        if (0..2).any(|i| (self.motion[i] - self.motion_anchor[i]).abs() >= MOTION_TRAVEL) {
+            self.motion_anchor = self.motion;
+            self.activity = self.activity.max(Activity::Cursor);
+        }
+    }
+
+    /// Total raw mouse counts, x right and y down.
+    pub fn motion(&self) -> [f64; 2] {
+        self.motion
     }
 
     pub fn cursor_left(&mut self) {

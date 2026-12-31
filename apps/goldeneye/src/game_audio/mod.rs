@@ -17,7 +17,8 @@ use std::{
 use ge_core::sound::{Cue, Heard, Listener, Range, SoundEvent, hear};
 use serde::Serialize;
 
-use crate::frontend_audio::FrontendAudio;
+use crate::frontend_audio::{FrontendAudio, Pcm};
+use choices::Choices;
 use library::{Library, Reply};
 
 /// Decoded samples kept in memory across all sounds.
@@ -31,6 +32,24 @@ struct Clip {
     channels: u16,
     /// `None` plays at full level wherever it happens.
     range: Option<Range>,
+}
+
+struct Voice {
+    clip: Clip,
+    /// Zero for a stand-in.
+    sound: u32,
+    /// Seconds after the event.
+    delay: f32,
+}
+
+impl Clip {
+    fn source(&self) -> Pcm {
+        Pcm {
+            samples: self.samples.clone(),
+            rate: self.rate,
+            channels: self.channels,
+        }
+    }
 }
 
 enum Slot {
@@ -59,6 +78,7 @@ const SCOPE: &str = "In-game cues on the host mixer. Distance falloff, the share
 
 pub struct GameAudio {
     library: Library,
+    choices: Choices,
     sounds: BTreeMap<u32, Slot>,
     /// Decoded sounds in arrival order, for the cache budget.
     arrivals: VecDeque<u32>,
@@ -71,6 +91,7 @@ impl GameAudio {
     pub fn new(disc: PathBuf) -> Self {
         Self {
             library: Library::new(disc),
+            choices: Choices::default(),
             sounds: BTreeMap::new(),
             arrivals: VecDeque::new(),
             cached_samples: 0,
@@ -87,9 +108,12 @@ impl GameAudio {
     pub fn enter_level(&mut self, banks: Vec<u32>) {
         self.library.use_banks(banks);
         // A sound absent from the last level's banks may be in this one's.
-        self.sounds
-            .retain(|_, slot| matches!(slot, Slot::Ready(_)));
-        for &sound in choices::PRELOAD {
+        self.sounds.retain(|_, slot| matches!(slot, Slot::Ready(_)));
+        self.preload(0);
+    }
+
+    fn preload(&mut self, weapon: u32) {
+        for sound in self.choices.preload(weapon) {
             self.request(sound);
         }
     }
@@ -102,56 +126,71 @@ impl GameAudio {
                 output.stop_placed(Some(sound));
                 continue;
             }
-            let Some((sound, clip)) = self.choose(event.cue) else {
-                continue;
-            };
-            let heard = match clip.range {
-                Some(range) => hear(ears, event.player, event.at, range),
-                None => Some(Heard::CENTRE),
-            };
-            let Some(heard) = heard else {
-                self.evidence.out_of_hearing += 1;
-                continue;
-            };
-            if output.play_placed(
-                clip.rate,
-                clip.channels,
-                clip.samples,
-                heard.gains(),
-                sound,
-            ) {
-                self.evidence.started += 1;
-                self.evidence.stand_ins += u64::from(sound == 0);
-            } else {
-                self.evidence.no_free_voice += 1;
+            if let Cue::WeaponSwitch { weapon } | Cue::Pickup { item: weapon } = event.cue {
+                self.preload(weapon);
+            }
+            for voice in self.choose(event.cue) {
+                self.start(event, voice, ears, output);
             }
         }
     }
 
-    /// The source sound when it is ready, else the cue's stand-in. The word is
-    /// zero for a stand-in.
-    fn choose(&mut self, cue: Cue) -> Option<(u32, Clip)> {
+    fn start(
+        &mut self,
+        event: &SoundEvent,
+        voice: Voice,
+        ears: &[Listener],
+        output: &mut FrontendAudio,
+    ) {
+        let Voice { clip, sound, delay } = voice;
+        let heard = match clip.range {
+            Some(range) => hear(ears, event.player, event.at, range),
+            None => Some(Heard::CENTRE),
+        };
+        let Some(heard) = heard else {
+            self.evidence.out_of_hearing += 1;
+            return;
+        };
+        if output.play_placed(sound, clip.source(), heard.gains(), delay) {
+            self.evidence.started += 1;
+            self.evidence.stand_ins += u64::from(sound == 0);
+        } else {
+            self.evidence.no_free_voice += 1;
+        }
+    }
+
+    /// Every source sound of the cue that is ready, else the cue's stand-in.
+    fn choose(&mut self, cue: Cue) -> Vec<Voice> {
+        let mut ready = Vec::new();
         let mut loading = false;
-        if let Some(sound) = choices::source_sound(cue) {
+        for (delay, sound) in self.choices.timed(cue) {
             match self.request(sound) {
-                Slot::Ready(clip) => return Some((sound, clip.clone())),
+                Slot::Ready(clip) => ready.push(Voice {
+                    clip: clip.clone(),
+                    sound,
+                    delay,
+                }),
                 Slot::Loading => loading = true,
                 Slot::Missing => {}
             }
         }
+        if !ready.is_empty() {
+            return ready;
+        }
         if let Some(kind) = stand_in::Kind::of(cue) {
-            let clip = self
-                .stand_ins
-                .entry(kind)
-                .or_insert_with(|| kind.clip());
-            return Some((0, clip.clone()));
+            let clip = self.stand_ins.entry(kind).or_insert_with(|| kind.clip());
+            return vec![Voice {
+                clip: clip.clone(),
+                sound: 0,
+                delay: 0.,
+            }];
         }
         if loading {
             self.evidence.still_loading += 1;
         } else {
             self.evidence.silent += 1;
         }
-        None
+        Vec::new()
     }
 
     fn request(&mut self, sound: u32) -> &Slot {
@@ -166,7 +205,15 @@ impl GameAudio {
     }
 
     fn receive(&mut self) {
-        while let Some(Reply { sound, clip }) = self.library.poll() {
+        while let Some(reply) = self.library.poll() {
+            let (sound, clip) = match reply {
+                Reply::Weapons(weapons) => {
+                    self.choices.weapons = weapons;
+                    self.preload(0);
+                    continue;
+                }
+                Reply::Sound { sound, clip } => (sound, clip),
+            };
             let slot = match clip {
                 Ok(clip) => {
                     self.cached_samples += clip.samples.len();

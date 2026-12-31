@@ -412,13 +412,35 @@ pub(crate) fn silent_output() -> FrontendAudio {
     }
 }
 
+fn pcm(channels: u16, samples: &[i16]) -> Pcm {
+    Pcm {
+        samples: samples.into(),
+        rate: 48_000,
+        channels,
+    }
+}
+
+#[test]
+fn a_delayed_voice_waits_on_the_output_clock() {
+    let mut mixer = Mixer::default();
+    assert!(mixer.play_placed(1, pcm(1, &[16384; 4]), [1.; 2], 3. / 48_000.));
+    let heard = (0..10)
+        .position(|_| mixer.next_frame(48_000) != [0.; 2])
+        .unwrap();
+    // Float countdown may take one output frame more.
+    assert!((3..=4).contains(&heard));
+    for delay in [-1., f32::NAN, LONGEST_DELAY + 1.] {
+        assert!(!mixer.play_placed(1, pcm(1, &[1]), [1.; 2], delay));
+    }
+}
+
 #[test]
 fn placed_voices_use_their_own_side_gains_and_leave_menu_voices_alone() {
     let mut mixer = Mixer {
         sound_gain: 0.5,
         ..Mixer::default()
     };
-    assert!(mixer.play_placed(48_000, 1, Arc::from([16384; 2]), [1., 0.5], 7));
+    assert!(mixer.play_placed(7, pcm(1, &[16384; 2]), [1., 0.5], 0.));
     assert_eq!(mixer.next_frame(48_000), [0.25, 0.125]);
     assert_eq!((mixer.active(), mixer.started), (0, 0));
     mixer.stop_placed(Some(8));
@@ -429,9 +451,7 @@ fn placed_voices_use_their_own_side_gains_and_leave_menu_voices_alone() {
 #[test]
 fn a_full_mixer_gives_up_its_quietest_sound_and_rejects_quieter_ones() {
     let mut mixer = Mixer::default();
-    let mut play = |gain, sound| {
-        mixer.play_placed(48_000, 1, Arc::from([1; 9]), [gain; 2], sound)
-    };
+    let mut play = |gain, sound| mixer.play_placed(sound, pcm(1, &[1; 9]), [gain; 2], 0.);
     for sound in 0..PLACED_VOICES as u32 {
         assert!(play(if sound == 5 { 0.2 } else { 0.8 }, sound));
     }
@@ -442,7 +462,7 @@ fn a_full_mixer_gives_up_its_quietest_sound_and_rejects_quieter_ones() {
     }
     let playing = |sound| mixer.placed.iter().flatten().any(|v| v.sound == sound);
     assert!(playing(101) && !playing(5) && !playing(100));
-    assert!(!mixer.play_placed(48_000, 2, Arc::from([1; 3]), [1.; 2], 1));
+    assert!(!mixer.play_placed(1, pcm(2, &[1; 3]), [1.; 2], 0.));
     mixer.clear();
     assert!(mixer.placed.iter().all(Option::is_none));
 }

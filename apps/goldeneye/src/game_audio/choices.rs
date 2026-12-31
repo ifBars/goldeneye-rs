@@ -1,18 +1,94 @@
-//! Which source sound a cue plays. A cue is listed only once its sound has been
-//! identified in the supported edition; the rest use stand-ins.
+//! Which source sounds a cue plays. A cue is listed only once its sounds have
+//! been identified in the supported edition; the rest use stand-ins.
+use std::collections::BTreeMap;
+
+use ge_assets::weapon_metadata::WeaponSounds;
 use ge_core::sound::Cue;
 
-const LAND: u32 = 0x2d70_76fd;
-const HARD_LAND: u32 = 0x2d70_85a9;
+const LAND: u32 = 0x2d70_06fd;
+const HARD_LAND: u32 = 0x2d70_15a9;
+/// A round striking a local player, and that player's grunt.
+const STRUCK: u32 = 0x2d70_0730;
+const HURT: u32 = 0x2d70_0701;
+/// The default pistol's shorter reload, as source animation frames.
+const PISTOL_RELOAD: [(u32, u32); 4] = [
+    (18, 0x2d70_0ae4),
+    (21, 0x2d70_0ae2),
+    (28, 0x2d70_0ae5),
+    (31, 0x2d70_0ae6),
+];
+const ANIMATION_RATE: f32 = 30.;
+/// The default pistol's row in the guns sheet.
+const DEFAULT_WEAPON: u32 = 0x4b00_0009;
 
-/// Decoded when a level loads, so their first use is not silent.
-pub(super) const PRELOAD: &[u32] = &[LAND, HARD_LAND];
+/// Sounds by weapon, empty until the worker has read them.
+#[derive(Default)]
+pub(super) struct Choices {
+    pub weapons: BTreeMap<u32, WeaponSounds>,
+}
 
-pub(super) fn source_sound(cue: Cue) -> Option<u32> {
-    match cue {
-        Cue::Land { hard: false } => Some(LAND),
-        Cue::Land { hard: true } => Some(HARD_LAND),
-        Cue::Resource { sound } => Some(sound),
-        _ => None,
+impl Choices {
+    /// All of these belong to the cue, each after its delay in seconds. Empty
+    /// for a cue without known sounds.
+    pub fn timed(&self, cue: Cue) -> Vec<(f32, u32)> {
+        if let Cue::Reload { weapon } = cue
+            && self.is_default(weapon)
+        {
+            return PISTOL_RELOAD
+                .map(|(frame, sound)| (frame as f32 / ANIMATION_RATE, sound))
+                .into();
+        }
+        self.sounds(cue)
+            .into_iter()
+            .map(|sound| (0., sound))
+            .collect()
+    }
+
+    fn sounds(&self, cue: Cue) -> Vec<u32> {
+        match cue {
+            Cue::Shot { weapon } => self
+                .weapon(weapon)
+                .map_or_else(Vec::new, |row| row.split_screen_shot.clone()),
+            Cue::DryFire { weapon } => self.one(weapon, |row| row.dry_fire),
+            Cue::Reload { weapon } => self.one(weapon, |row| row.simple_reload),
+            Cue::PlayerHit => vec![STRUCK, HURT],
+            Cue::Pickup { item } => self.one(item, |row| row.weapon_pickup),
+            Cue::Land { hard: false } => vec![LAND],
+            Cue::Land { hard: true } => vec![HARD_LAND],
+            Cue::Resource { sound } => vec![sound],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Worth decoding before the first of them is heard.
+    pub fn preload(&self, weapon: u32) -> Vec<u32> {
+        [
+            Cue::Shot { weapon },
+            Cue::DryFire { weapon },
+            Cue::Reload { weapon },
+            Cue::PlayerHit,
+            Cue::Pickup { item: weapon },
+            Cue::Land { hard: false },
+            Cue::Land { hard: true },
+        ]
+        .into_iter()
+        .flat_map(|cue| self.timed(cue))
+        .map(|(_, sound)| sound)
+        .collect()
+    }
+
+    fn is_default(&self, weapon: u32) -> bool {
+        weapon == DEFAULT_WEAPON || !self.weapons.contains_key(&weapon)
+    }
+
+    fn one(&self, weapon: u32, column: fn(&WeaponSounds) -> Option<u32>) -> Vec<u32> {
+        self.weapon(weapon).and_then(column).into_iter().collect()
+    }
+
+    /// Unknown weapons, such as the stand-in one, sound like the default pistol.
+    fn weapon(&self, key: u32) -> Option<&WeaponSounds> {
+        self.weapons
+            .get(&key)
+            .or_else(|| self.weapons.get(&DEFAULT_WEAPON))
     }
 }

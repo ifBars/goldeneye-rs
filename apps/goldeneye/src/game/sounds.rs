@@ -43,7 +43,7 @@ pub(super) fn level_banks(context: &MissionContext) -> Vec<u32> {
             BANK_WORDS
                 .into_iter()
                 .map(|index| words[index])
-                .filter(|&bank| bank != 0)
+                .filter(|&bank| !matches!(bank, 0 | u32::MAX))
                 .collect()
         })
 }

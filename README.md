@@ -61,7 +61,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
-| Multiplayer | ⬜ Unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
+| Multiplayer | 🟨 **Partial**: two players can walk the Tutorial on a [split screen](docs/split-screen.md), without weapons or rules; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
 ### Road to the first playable Tutorial
 
@@ -139,11 +139,14 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Strafe left / right | A / D | Left stick |
 | Turn | Move the cursor toward the left or right edge | Right stick |
 | Look up / down | Move the cursor toward the top or bottom edge | Right stick |
+| Change aiming style | F6 | |
 | Return to menu | Esc | Start |
 
-The mouse works like the Wii pointer, not PC mouse-look: distance from the
+By default the mouse works like the Wii pointer, not PC mouse-look: distance from the
 centre sets the turn speed, and the cursor is not captured. Turning ramps up
-over the first four seconds. `--aim-mode 1` uses the original fresh-profile
+over the first four seconds. `--aim-style centred` gives ordinary mouse-look and
+`--aim-style free` lets the aim point move before the view does; see
+[aiming](docs/aiming.md). `--aim-mode 1` uses the original fresh-profile
 setting, which levels the view unless aiming; aiming is not built yet, so the
 default is `0`. Keyboard and mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)
 maps Xbox, PlayStation, Switch Pro, GameCube adapter and Wii Remote devices.

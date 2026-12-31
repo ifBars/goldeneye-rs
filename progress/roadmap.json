@@ -73,7 +73,7 @@
       "state": "in_progress",
       "weight": 2,
       "progress": 25,
-      "basis": "Movie and menu audio decode; gameplay sound banks load but are not played."
+      "basis": "Movie and menu audio decode; single-layer gameplay sounds decode; composite ones do not."
     },
     {
       "id": "render.scene",
@@ -420,10 +420,10 @@
       "domain": "Audio",
       "title": "Mixing and spatial audio",
       "acceptance": "Match gain, falloff, priorities, occlusion, and concurrent voices.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 3,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "In-mission sounds play with host mixing, falloff and shared-speaker rules; none of it is compared with the original."
     },
     {
       "id": "audio.music",
@@ -450,10 +450,10 @@
       "domain": "Multiplayer",
       "title": "Local split screen",
       "acceptance": "Match player counts, viewports, input ownership, and shared simulation.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 5,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "Two players with their own devices and views walk the Tutorial; layout and rules are stand-ins."
     },
     {
       "id": "multi.rules",

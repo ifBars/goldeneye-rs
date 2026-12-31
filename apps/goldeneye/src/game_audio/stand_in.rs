@@ -13,7 +13,6 @@ pub(super) enum Kind {
     Reload,
     WorldHit,
     PlayerHit,
-    Death,
     Respawn,
     Footstep,
     Land,
@@ -60,22 +59,25 @@ const fn tone(start: f32, decay: f32, level: f32, pitch: f32, drop: f32) -> Burs
 }
 
 impl Kind {
-    /// `None` for sounds the game data names: there is nothing to imitate.
+    /// `None` where the original is silent too (a weapon switch, a local
+    /// player's death) and for sounds the game data names.
     pub fn of(cue: Cue) -> Option<Self> {
         Some(match cue {
             Cue::Shot { .. } => Self::Shot,
-            Cue::DryFire { .. } | Cue::WeaponSwitch { .. } => Self::Click,
+            Cue::DryFire { .. } => Self::Click,
             Cue::Reload { .. } => Self::Reload,
             Cue::WorldHit => Self::WorldHit,
             Cue::PlayerHit => Self::PlayerHit,
-            Cue::PlayerDeath => Self::Death,
             Cue::Respawn => Self::Respawn,
             Cue::Footstep => Self::Footstep,
             Cue::Land { .. } => Self::Land,
             Cue::Pickup { .. } => Self::Pickup,
             Cue::MatchStart => Self::MatchStart,
             Cue::MatchEnd => Self::MatchEnd,
-            Cue::Resource { .. } | Cue::StopResource { .. } => return None,
+            Cue::PlayerDeath
+            | Cue::WeaponSwitch { .. }
+            | Cue::Resource { .. }
+            | Cue::StopResource { .. } => return None,
         })
     }
 
@@ -94,13 +96,21 @@ impl Kind {
             ],
             Self::WorldHit => &[noise(0., 0.02, 0.35, 0.4)],
             Self::PlayerHit => &[noise(0., 0.03, 0.4, 0.8), tone(0., 0.05, 0.4, 110., 0.4)],
-            Self::Death => &[noise(0., 0.12, 0.4, 0.9), tone(0., 0.25, 0.4, 90., 0.5)],
             Self::Respawn => &[tone(0., 0.12, 0.2, 440., 0.), tone(0.1, 0.2, 0.2, 660., 0.)],
             Self::Footstep => &[noise(0., 0.025, 0.25, 0.9)],
             Self::Land => &[noise(0., 0.06, 0.4, 0.92)],
-            Self::Pickup => &[tone(0., 0.05, 0.2, 700., 0.), tone(0.07, 0.09, 0.2, 1050., 0.)],
-            Self::MatchStart => &[tone(0., 0.3, 0.25, 330., 0.), tone(0.25, 0.5, 0.25, 495., 0.)],
-            Self::MatchEnd => &[tone(0., 0.3, 0.25, 495., 0.), tone(0.25, 0.6, 0.25, 330., 0.)],
+            Self::Pickup => &[
+                tone(0., 0.05, 0.2, 700., 0.),
+                tone(0.07, 0.09, 0.2, 1050., 0.),
+            ],
+            Self::MatchStart => &[
+                tone(0., 0.3, 0.25, 330., 0.),
+                tone(0.25, 0.5, 0.25, 495., 0.),
+            ],
+            Self::MatchEnd => &[
+                tone(0., 0.3, 0.25, 495., 0.),
+                tone(0.25, 0.6, 0.25, 330., 0.),
+            ],
         };
         let (minimum, maximum) = match self {
             Self::Shot => (4., 90.),

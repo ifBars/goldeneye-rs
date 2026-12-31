@@ -1,16 +1,28 @@
 //! Finds and decodes source sounds on a worker, from the supplied image only.
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
     thread::{self, JoinHandle},
 };
 
-use anyhow::{Context, Result, ensure};
-use ge_assets::{frontend_stream, sound_info};
+use anyhow::{Context, Result, bail, ensure};
+use ge_assets::{
+    frontend_stream,
+    resource::GameAssets,
+    sound_info,
+    weapon_metadata::{self, WeaponSounds},
+};
 use ge_core::sound::Range;
 
 use super::Clip;
 use crate::frontend_cue::{BANK, INFO_BYTE_LIMIT, INFO_ROW_LIMIT, Resource, SOUND_INFO};
+
+/// Banks in memory whatever the level: common sounds, player movement and, in
+/// any match, the multiplayer weapons.
+const SHARED_BANKS: [u32; 3] = [BANK, 0x2d50_0014, 0x2d50_0019];
+const GUNS_BYTES: u32 = 16 * 1024 * 1024;
+const GUNS_ROWS: usize = 1024;
 
 const BANK_BYTES: u64 = 64 * 1024 * 1024;
 const LONGEST_SECONDS: u64 = 30;
@@ -22,9 +34,13 @@ enum Request {
     Sound(u32),
 }
 
-pub(super) struct Reply {
-    pub sound: u32,
-    pub clip: Result<Clip>,
+pub(super) enum Reply {
+    /// The worker's first reply, unless the sheet could not be read.
+    Weapons(BTreeMap<u32, WeaponSounds>),
+    Sound {
+        sound: u32,
+        clip: Result<Clip>,
+    },
 }
 
 pub(super) struct Library {
@@ -78,13 +94,17 @@ impl Worker {
         let handle = thread::Builder::new()
             .name("game-sounds".into())
             .spawn(move || {
+                match weapons(&disc) {
+                    Ok(weapons) => drop(outgoing.send(Reply::Weapons(weapons))),
+                    Err(error) => eprintln!("weapon sounds unavailable: {error:#}"),
+                }
                 let mut source = Source::new(&disc, banks);
                 while let Ok(request) = incoming.recv() {
                     match request {
                         Request::Banks(banks) => source.banks = banks,
                         Request::Sound(sound) => {
                             let clip = source.decode(sound);
-                            if outgoing.send(Reply { sound, clip }).is_err() {
+                            if outgoing.send(Reply::Sound { sound, clip }).is_err() {
                                 break;
                             }
                         }
@@ -118,6 +138,12 @@ impl Drop for Worker {
     }
 }
 
+fn weapons(disc: &Path) -> Result<BTreeMap<u32, WeaponSounds>> {
+    let mut assets = GameAssets::open(disc, "Filelist.bin")?;
+    let guns = crate::mission::resource::load(&mut assets, weapon_metadata::RESOURCE, GUNS_BYTES)?;
+    weapon_metadata::weapon_sounds(&guns, GUNS_ROWS)
+}
+
 struct Source<'a> {
     disc: &'a Path,
     banks: Vec<u32>,
@@ -137,18 +163,18 @@ impl<'a> Source<'a> {
 
     fn decode(&mut self, sound: u32) -> Result<Clip> {
         let range = self.range(sound)?;
-        let mut last = None;
-        for bank in std::iter::once(BANK).chain(self.banks.clone()) {
+        let mut reasons = Vec::new();
+        for bank in SHARED_BANKS.into_iter().chain(self.banks.clone()) {
             let result = self.bank(bank).and_then(|bank| {
                 let bytes = bank.origin.bytes;
                 decode_bank_sound(bytes, sound, range, |at, count| bank.read(at, count))
             });
             match result {
                 Ok(clip) => return Ok(clip),
-                Err(error) => last = Some(error.context(format!("sound bank {bank:#010x}"))),
+                Err(error) => reasons.push(format!("{bank:#010x}: {error:#}")),
             }
         }
-        Err(last.context("no sound bank to search")?)
+        bail!("in no usable sound bank ({})", reasons.join("; "))
     }
 
     fn bank(&mut self, hash: u32) -> Result<&mut Resource> {
@@ -165,8 +191,7 @@ impl<'a> Source<'a> {
 
     fn range(&mut self, sound: u32) -> Result<Option<Range>> {
         if self.info.is_none() {
-            let mut info =
-                Resource::open(self.disc, "File_USA.bin", SOUND_INFO, INFO_BYTE_LIMIT)?;
+            let mut info = Resource::open(self.disc, "File_USA.bin", SOUND_INFO, INFO_BYTE_LIMIT)?;
             let bytes = usize::try_from(info.origin.bytes)?;
             self.info = Some(info.read(0, bytes)?);
         }

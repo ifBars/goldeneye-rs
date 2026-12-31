@@ -49,9 +49,9 @@ pub enum FallOutcome {
         lethal_request: bool,
     },
     /// Grounded with no recovery active. The caller owns the remaining source
-    /// sequence from 801215c0 onward (land sound 0x2d7076fd first).
+    /// sequence from 801215c0 onward (land sound 0x2d7006fd first).
     Landed {
-        /// Second sound 0x2d7085a9 when impact is enabled and e90 > 2.0.
+        /// Second sound 0x2d7015a9 when impact is enabled and e90 > 2.0.
         heavy_impact: bool,
         /// Amount passed to virtual +0x128 when the damage gate is also set.
         damage: Option<f32>,

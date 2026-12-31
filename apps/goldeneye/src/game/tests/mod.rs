@@ -93,7 +93,7 @@ fn idle_evidence_has_no_session_and_start_keeps_exact_request() {
     );
     assert!(!snapshot.session_active);
     assert_eq!(snapshot.source_create_counter, 8);
-    assert!(controller.start(request()).is_err());
+    assert!(controller.start(request(), 1).is_err());
     assert_eq!(controller.evidence().requested, 1);
     controller.shutdown().unwrap();
     // Cancellation may occur before the fake resource is constructed.
@@ -183,7 +183,7 @@ fn bounded_retirement_refuses_more_workers_without_publishing_an_attempt() {
     let (second, _) = start_blocked(&mut controller);
     controller.cancel();
     assert_eq!(controller.evidence().retired_workers, MAX_RETIRED);
-    controller.start(request()).unwrap();
+    controller.start(request(), 1).unwrap();
     assert_eq!(controller.evidence().requested, 3);
     assert_eq!(controller.snapshot().unwrap().stage, SessionStage::Failed);
     assert_eq!(
@@ -296,7 +296,7 @@ fn spawn_failure_is_recoverable_and_does_not_replace_an_existing_attempt() {
         (1, 1)
     );
     let before = controller.snapshot().cloned();
-    assert!(controller.start(request()).is_err());
+    assert!(controller.start(request(), 1).is_err());
     assert_eq!(controller.snapshot(), before.as_ref());
     controller.cancel();
     let dropped = start_fake(&mut controller);

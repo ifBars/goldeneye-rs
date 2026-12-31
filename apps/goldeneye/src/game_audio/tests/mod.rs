@@ -1,12 +1,15 @@
 use super::*;
 use crate::frontend_audio::tests::silent_output;
-use ge_assets::sound_info::Entry;
+use ge_assets::{sound_info::Entry, weapon_metadata::WeaponSounds};
 
 const EARS: Listener = Listener {
     player: 0,
     position: [0.; 3],
     right: [1., 0., 0.],
 };
+
+/// Landing twice, being hit twice and the pistol's reload need no sheet.
+const PRELOADED: usize = 8;
 
 fn audio() -> GameAudio {
     GameAudio::new("no such image".into())
@@ -18,10 +21,8 @@ fn every_named_cue_has_a_bounded_audible_stand_in() {
         Cue::Shot { weapon: 0 },
         Cue::DryFire { weapon: 0 },
         Cue::Reload { weapon: 0 },
-        Cue::WeaponSwitch { weapon: 0 },
         Cue::WorldHit,
         Cue::PlayerHit,
-        Cue::PlayerDeath,
         Cue::Respawn,
         Cue::Footstep,
         Cue::Land { hard: false },
@@ -36,7 +37,13 @@ fn every_named_cue_has_a_bounded_audible_stand_in() {
         // Ends quietly enough not to click.
         assert!(clip.samples.last().unwrap().unsigned_abs() < 400, "{cue:?}");
     }
-    assert!(stand_in::Kind::of(Cue::Resource { sound: 1 }).is_none());
+    for silent in [
+        Cue::Resource { sound: 1 },
+        Cue::PlayerDeath,
+        Cue::WeaponSwitch { weapon: 0 },
+    ] {
+        assert!(stand_in::Kind::of(silent).is_none());
+    }
 }
 
 #[test]
@@ -68,14 +75,14 @@ fn an_unreadable_source_sound_is_silent_and_reported_once() {
     assert_eq!(game.evidence().still_loading, 1);
     for _ in 0..500 {
         game.play(&[], &[EARS], &mut output);
-        if game.evidence().missing_sounds.len() == 3 {
+        if game.evidence().missing_sounds.len() == PRELOADED + 1 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     game.play(&[named], &[EARS], &mut output);
     let evidence = game.evidence();
-    assert_eq!(evidence.missing_sounds.len(), 3);
+    assert_eq!(evidence.missing_sounds.len(), PRELOADED + 1);
     assert_eq!((evidence.silent, evidence.started), (1, 0));
     // A known cue whose source is missing falls back to its stand-in.
     let land = SoundEvent::everywhere(Cue::Land { hard: true });
@@ -119,4 +126,35 @@ fn only_flagged_rows_with_usable_ranges_are_positioned() {
     assert!(library::positioned_range(&row(0, 2., 30.)).is_none());
     assert!(library::positioned_range(&row(1 << 26, 30., 30.)).is_none());
     assert!(library::positioned_range(&row(1 << 26, 2., f32::NAN)).is_none());
+}
+
+#[test]
+fn a_shot_plays_its_whole_set_and_unknown_weapons_use_the_default() {
+    let (mut game, mut output) = (audio(), silent_output());
+    let row = WeaponSounds {
+        split_screen_shot: vec![1, 2, 3],
+        dry_fire: Some(4),
+        ..WeaponSounds::default()
+    };
+    game.choices.weapons.insert(0x4b00_0009, row);
+    for sound in [1, 2] {
+        let clip = Clip {
+            samples: Arc::from([9; 4]),
+            rate: 32_000,
+            channels: 1,
+            range: None,
+        };
+        game.sounds.insert(sound, Slot::Ready(clip));
+    }
+    game.sounds.insert(3, Slot::Missing);
+    let shot = SoundEvent::by_player(Cue::Shot { weapon: 0 }, 1, [0.; 3]);
+    game.play(&[shot], &[EARS], &mut output);
+    let evidence = game.evidence();
+    assert_eq!((evidence.started, evidence.stand_ins), (2, 0));
+    let timed = |cue| game.choices.timed(cue);
+    assert_eq!(timed(Cue::DryFire { weapon: 7 }), [(0., 4)]);
+    assert!(timed(Cue::Pickup { item: 7 }).is_empty());
+    let reload = timed(Cue::Reload { weapon: 7 });
+    assert_eq!(reload.len(), 4);
+    assert!(reload.is_sorted_by(|a, b| a.0 < b.0) && reload[3].0 < 1.5);
 }
