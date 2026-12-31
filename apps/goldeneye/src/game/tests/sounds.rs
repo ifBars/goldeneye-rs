@@ -58,8 +58,9 @@ fn guns_and_their_shots_are_heard_where_they_happen() {
         reload_started: true,
         ..StepEvents::default()
     };
-    sounds.weapon(1, [1., 0., 0.], did);
-    sounds.weapon(0, [0.; 3], StepEvents::default());
+    sounds.weapon(1, [1., 0., 0.], Some(7), did);
+    sounds.weapon(1, [1., 0., 0.], Some(7), StepEvents::default());
+    sounds.weapon(0, [0.; 3], None, StepEvents::default());
     sounds.impact(&ShotEnd::World {
         point: [4., 0., 0.],
         distance: 3.,
@@ -72,8 +73,9 @@ fn guns_and_their_shots_are_heard_where_they_happen() {
             .map(|event| (event.cue, event.player))
             .collect::<Vec<_>>(),
         [
-            (Cue::Shot { weapon: WEAPON }, Some(1)),
-            (Cue::Reload { weapon: WEAPON }, Some(1)),
+            (Cue::WeaponSwitch { weapon: 7 }, Some(1)),
+            (Cue::Shot { weapon: 7 }, Some(1)),
+            (Cue::Reload { weapon: 7 }, Some(1)),
             (Cue::WorldHit, None),
         ]
     );

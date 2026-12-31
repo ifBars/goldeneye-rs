@@ -13,10 +13,6 @@ use crate::mission::MissionContext;
 
 /// The most local players one PC seats.
 const PLAYERS: usize = 4;
-/// The guns carry no source key yet, so all sound like the default pistol.
-const WEAPON: u32 = 0;
-/// Plays while the match clock flashes.
-const CLOCK: u32 = 0x2d70_24d5;
 /// Level row words naming its sound banks.
 const BANK_WORDS: [usize; 3] = [0x50 / 4, 0x54 / 4, 0x58 / 4];
 
@@ -25,6 +21,7 @@ const BANK_WORDS: [usize; 3] = [0x50 / 4, 0x54 / 4, 0x58 / 4];
 pub(super) struct Sounds {
     pub queue: SoundQueue,
     feet: [Footsteps; PLAYERS],
+    held: [Option<u32>; MAX_PLAYERS],
     match_running: bool,
     clock_beat: Option<u32>,
 }
@@ -42,11 +39,17 @@ impl Sounds {
         }
     }
 
-    pub fn weapon(&mut self, slot: usize, at: [f32; 3], did: StepEvents) {
+    /// One player's gun after its frame. `held` is its inventory key.
+    pub fn weapon(&mut self, slot: usize, at: [f32; 3], held: Option<u32>, did: StepEvents) {
+        let changed = std::mem::replace(&mut self.held[slot], held) != held;
+        let Some(weapon) = held else {
+            return;
+        };
         for (happened, cue) in [
-            (did.fired, Cue::Shot { weapon: WEAPON }),
-            (did.dry, Cue::DryFire { weapon: WEAPON }),
-            (did.reload_started, Cue::Reload { weapon: WEAPON }),
+            (changed, Cue::WeaponSwitch { weapon }),
+            (did.fired, Cue::Shot { weapon }),
+            (did.dry, Cue::DryFire { weapon }),
+            (did.reload_started, Cue::Reload { weapon }),
         ] {
             if happened {
                 self.by_slot(cue, slot, at);
@@ -92,8 +95,7 @@ impl Sounds {
             .filter(|status| status.result.is_none())
             .and_then(|status| clock_beat(status.remaining_seconds?));
         if beat != self.clock_beat && beat.is_some() {
-            self.queue
-                .push(SoundEvent::everywhere(Cue::Resource { sound: CLOCK }));
+            self.queue.push(SoundEvent::everywhere(Cue::MatchClock));
         }
         self.clock_beat = beat;
     }

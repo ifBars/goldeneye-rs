@@ -50,7 +50,7 @@ four digits shown. All sounds of a set play together.
 
 The single-player shot set is in banks that split screen does not load, so one
 player also hears the split-screen set for now. A weapon without a row sounds like
-the default pistol. Until the guns carry their source keys, all of them do.
+the default pistol, as does the stand-in gun, which has no source key.
 
 Banks searched, in order: `0x2d500001`, `0x2d500014`, `0x2d500019`, then the level
 row's `+0x50`, `+0x54` and `+0x58`.

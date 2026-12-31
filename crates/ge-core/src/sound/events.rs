@@ -36,6 +36,8 @@ pub enum Cue {
     },
     MatchStart,
     MatchEnd,
+    /// One beat of the match clock flashing in its last seconds.
+    MatchClock,
     /// A sound the game data names itself, such as a trigger's.
     Resource {
         sound: u32,

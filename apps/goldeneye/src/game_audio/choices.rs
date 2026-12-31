@@ -6,6 +6,7 @@ use ge_assets::weapon_metadata::WeaponSounds;
 use ge_core::sound::Cue;
 
 const LAND: u32 = 0x2d70_06fd;
+const CLOCK: u32 = 0x2d70_24d5;
 const HARD_LAND: u32 = 0x2d70_15a9;
 /// Left and right steps and wall hits of the default surface, which most
 /// textures use. Other surfaces have their own, not chosen here yet.
@@ -61,6 +62,7 @@ impl Choices {
             Cue::WorldHit => WALL_HIT.into(),
             Cue::Land { hard: false } => vec![LAND],
             Cue::Land { hard: true } => vec![LAND, HARD_LAND],
+            Cue::MatchClock => vec![CLOCK],
             Cue::Resource { sound } => vec![sound],
             _ => Vec::new(),
         }
@@ -78,6 +80,7 @@ impl Choices {
             Cue::Footstep { left: false },
             Cue::Pickup { item: weapon },
             Cue::Land { hard: true },
+            Cue::MatchClock,
         ]
         .into_iter()
         .flat_map(|cue| self.timed(cue))

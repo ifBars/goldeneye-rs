@@ -14,7 +14,7 @@ const EARS: Listener = Listener {
 
 /// Landing, being hit, wall hits and steps, two each, and the pistol's reload
 /// need no sheet.
-const PRELOADED: usize = 12;
+const PRELOADED: usize = 13;
 
 fn audio() -> GameAudio {
     GameAudio::new("no such image".into())

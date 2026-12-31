@@ -202,7 +202,8 @@ impl LoadedMission {
             });
             shots.extend(weapon.step(slot, held.filter(|_| acts), sight, dt)?);
             if let Some(pose) = view.pose {
-                self.sounds.weapon(slot, pose.position, weapon.events());
+                self.sounds
+                    .weapon(slot, pose.position, weapon.held_key(), weapon.events());
             }
         }
         let map = stage(&self.context, self.versus.as_ref());
