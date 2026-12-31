@@ -49,10 +49,17 @@ pub(super) trait Retained {
     ) -> Result<bool> {
         Ok(false)
     }
-    /// The reconstructed part of the world's item handler passes.
     fn begin_frame(&mut self, _request: frame::Request) {}
+    /// The trigger part of the world tree pass.
+    fn world_tree_pass(&mut self, _input: &FrameInput) -> Result<()> {
+        Ok(())
+    }
+    /// The reconstructed part of the world's item handler passes.
     fn item_handler_passes(&mut self, _input: &FrameInput) -> Result<()> {
         Ok(())
+    }
+    fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {
+        None
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
@@ -106,6 +113,13 @@ impl Retained for LoadedMission {
     }
     fn begin_frame(&mut self, request: frame::Request) {
         self.frame_input = Some((request.input, request.movement_probe, request.aim_mode));
+    }
+    fn world_tree_pass(&mut self, input: &FrameInput) -> Result<()> {
+        // No live HUD exists yet, so these requests are only counted.
+        self.world.trigger_pass(&input.step).map(drop)
+    }
+    fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {
+        self.world.trigger_evidence()
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
         let (sample, probe, aim_mode) = self
@@ -335,6 +349,11 @@ where
                 let mut frame_loop =
                     match frame::WorkerLoop::<R>::new(Instant::now()).and_then(|mut frame_loop| {
                         frame_loop.bind_partial(
+                            Slot::WorldTreePass,
+                            Box::new(|retained: &mut R, input| retained.world_tree_pass(input)),
+                            "world countdown timer and trigger inputs without an owner",
+                        )?;
+                        frame_loop.bind_partial(
                             Slot::ItemHandlerPasses,
                             Box::new(|retained: &mut R, input| retained.item_handler_passes(input)),
                             "third-person pose, posed player root motion and other item handler updates",
@@ -408,6 +427,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.camera = retained.camera_snapshot();
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
+    receipt.triggers = retained.trigger_evidence();
     Ok(())
 }
 

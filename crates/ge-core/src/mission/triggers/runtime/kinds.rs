@@ -319,6 +319,18 @@ impl<'a> Cx<'a> {
         }
     }
 
+    pub(super) fn adopt_script(&mut self, id: TriggerId, script: Box<Vm>) -> Result<(), Halt> {
+        let node = self.graph.node_mut(id);
+        if node.state & flags::state::ACTIVE == 0
+            || node.property_mask & flags::property::ANIMATOR == 0
+        {
+            return Ok(());
+        }
+        node.script = Some(script);
+        node.script_halted = false;
+        self.run_script(id, |vm, host| vm.post(events::MAIN, host).map(drop))
+    }
+
     /// Releases the owned instance without posting anything to it.
     fn release_instance(&mut self, id: TriggerId) -> Result<(), Halt> {
         let node = self.graph.node_mut(id);

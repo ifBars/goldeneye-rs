@@ -1,0 +1,298 @@
+//! Triggers, objectives and trigger scripts running in the live level.
+//!
+//! The rules are `ge-core`'s trigger runtime. This module owns the runtime for
+//! one mission, answers what the host can answer from the live player and the
+//! map data, and collects what the HUD and the session have to act on. An input
+//! nobody supplies stalls only the trigger that needed it; the evidence counts
+//! every stall and every effect that was reached but not performed.
+pub(super) mod build;
+mod evidence;
+mod host;
+mod sequence;
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
+
+use ge_core::{
+    collision::OrientedBox,
+    mission::{
+        objectives::ObjectiveRegistry,
+        trigger_handlers::LevelChange,
+        trigger_scripts::{Program, Vm},
+        triggers::{
+            TriggerId,
+            runtime::{Graph, HaltPolicy, Kinds, Message, PassReport, Runtime},
+        },
+    },
+};
+
+pub use evidence::Evidence;
+#[cfg(test)]
+pub use evidence::LevelExit;
+use evidence::Tally;
+use host::Host;
+use sequence::Playing;
+pub(super) use sequence::Sequence;
+
+/// The player as triggers read it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Player {
+    pub position: [f32; 3],
+    /// +0x704. The application keeps its old point while this is six.
+    pub state_704: u32,
+    /// +0x3a8 as f32; the reset stores 100.
+    pub word_3a8: f32,
+    pub byte_5e4: bool,
+    pub byte_c54: bool,
+    pub byte_d00: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Frame {
+    pub player: Player,
+    pub seconds: f32,
+    pub time_scale: f32,
+}
+
+/// The shared resource-state values triggers read and write.
+pub(super) trait Resources {
+    fn read(&mut self, token: u32) -> Option<u32>;
+    fn write(&mut self, token: u32, value: u32) -> bool;
+}
+
+/// What one pass wants shown, in the order the triggers issued it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "no live HUD reads the tokens yet")
+)]
+pub(super) enum HudRequest {
+    ShowHint(u32),
+    HideHint(u32),
+    Notice(u32),
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum Shape {
+    /// The descriptor is not a kind the host can test.
+    Unreadable,
+    Box(OrientedBox),
+}
+
+impl Shape {
+    fn contains(&self, point: [f32; 3]) -> Option<bool> {
+        match self {
+            Self::Unreadable => None,
+            Self::Box(placed) => placed.contains(point).ok(),
+        }
+    }
+}
+
+/// The volume of one trigger, as its constructor derived it.
+#[derive(Debug, Clone)]
+pub(super) struct Volume {
+    pub position: [f32; 3],
+    /// `None` when the constructor's radius is not known.
+    pub radius_squared: Option<f32>,
+    pub shape: Option<Shape>,
+}
+
+/// Everything the passes read that does not change during the mission.
+pub(super) struct Level {
+    pub hash: u32,
+    pub difficulty: u8,
+    /// The start point New Game asked for.
+    pub requested_start: u32,
+    pub programs: HashMap<TriggerId, Arc<Program>>,
+    /// Triggers whose map script exists but could not be read.
+    pub unread_programs: Vec<TriggerId>,
+    pub volumes: HashMap<TriggerId, Volume>,
+    /// Numeric 0 of every StartPoint.
+    pub start_points: HashMap<TriggerId, u32>,
+    /// Sequences by the trigger that creates them.
+    pub sequences: HashMap<TriggerId, Sequence>,
+}
+
+/// Mutable host state the runtime's queries see.
+struct State {
+    objectives: Option<ObjectiveRegistry>,
+    hud: Vec<HudRequest>,
+    playing: Vec<Playing>,
+    next_instance: u64,
+    reference_point: Option<[f32; 3]>,
+    prompt_fade: f32,
+    sequence_busy: bool,
+    /// Registration-time scripts run before any item is linked to a StartPoint.
+    starting: bool,
+    tally: Tally,
+}
+
+pub(super) struct LiveTriggers {
+    runtime: Runtime,
+    level: Level,
+    state: State,
+    passes: u64,
+    hud_requests: u64,
+    /// The level a trigger sent the player to. This level has ended.
+    exit: Option<LevelChange>,
+}
+
+impl LiveTriggers {
+    pub fn new(graph: Graph, level: Level, objectives: Option<ObjectiveRegistry>) -> Self {
+        let mut runtime = Runtime::new(graph, Kinds::tutorial());
+        runtime.set_halt_policy(HaltPolicy::Continue);
+        Self {
+            runtime,
+            level,
+            state: State {
+                objectives,
+                hud: Vec::new(),
+                playing: Vec::new(),
+                next_instance: host::FIRST_INSTANCE,
+                reference_point: None,
+                prompt_fade: 0.0,
+                sequence_busy: false,
+                starting: false,
+                tally: Tally::default(),
+            },
+            passes: 0,
+            hud_requests: 0,
+            exit: None,
+        }
+    }
+
+    /// Starts the scripts of triggers that were registered active. The first
+    /// player's StartPoint already ran its creation event during loading, so it
+    /// keeps that instance.
+    pub fn start(
+        &mut self,
+        frame: &Frame,
+        resources: &mut dyn Resources,
+        start_point: Option<(TriggerId, Box<Vm>)>,
+    ) {
+        self.state.starting = true;
+        self.drive(frame, resources, |runtime, host| {
+            let mut reports = Vec::new();
+            if let Some((id, script)) = start_point {
+                reports.push(runtime.adopt_script(host, id, script));
+            }
+            reports.push(runtime.start_registered_scripts(host));
+            reports
+        });
+        self.state.starting = false;
+    }
+
+    /// One in-mission update: the pending level, the tree pass, then the owned
+    /// sequences, which the original updates later in the frame with its items.
+    /// Returns what the HUD should show, in order.
+    pub fn pass(&mut self, frame: &Frame, resources: &mut dyn Resources) -> Vec<HudRequest> {
+        if self.exit.is_none() {
+            self.exit = self.runtime.take_level_change();
+        }
+        if self.exit.is_some() {
+            return Vec::new();
+        }
+        self.passes += 1;
+        self.state.prompt_fade = (self.state.prompt_fade - frame.seconds).max(0.0);
+        self.drive(frame, resources, |runtime, host| {
+            vec![runtime.tree_pass(host)]
+        });
+        self.play_sequences(frame, resources);
+        let shown = std::mem::take(&mut self.state.hud);
+        self.hud_requests += shown.len() as u64;
+        shown
+    }
+
+    fn play_sequences(&mut self, frame: &Frame, resources: &mut dyn Resources) {
+        let seconds = frame.seconds * frame.time_scale;
+        for index in 0..self.state.playing.len() {
+            let owner = self.state.playing[index].owner;
+            // The sequence is looked up again each time: a delivery can delete it.
+            self.state.playing[index].advance(seconds);
+            while let Some(due) = self.state.playing[index].next_due() {
+                self.drive(frame, resources, |runtime, host| {
+                    vec![runtime.sequence_message(
+                        host,
+                        owner,
+                        Message::new(due.message),
+                        due.selector,
+                    )]
+                });
+            }
+            if self.state.playing[index].ended() {
+                let item = self.state.playing[index].item;
+                self.drive(frame, resources, |runtime, host| {
+                    let report = runtime.sequence_finished(host, owner);
+                    runtime.item_gone(owner, item);
+                    vec![report]
+                });
+            }
+        }
+        self.state.playing.retain(|playing| !playing.ended());
+    }
+
+    fn drive(
+        &mut self,
+        frame: &Frame,
+        resources: &mut dyn Resources,
+        body: impl FnOnce(&mut Runtime, &mut Host<'_>) -> Vec<PassReport>,
+    ) {
+        if frame.player.state_704 != 6 {
+            self.state.reference_point = Some(frame.player.position);
+        }
+        let reports = body(
+            &mut self.runtime,
+            &mut Host {
+                level: &self.level,
+                state: &mut self.state,
+                frame,
+                resources,
+            },
+        );
+        for report in &reports {
+            self.state.tally.record(report);
+        }
+    }
+
+    pub fn evidence(&self) -> Evidence {
+        let nodes = self.runtime.graph().nodes();
+        let count = |test: fn(&ge_core::mission::triggers::runtime::Node) -> bool| {
+            nodes.iter().filter(|node| test(node)).count()
+        };
+        let mut objectives = BTreeMap::new();
+        for record in self.state.objectives.iter().flat_map(|o| o.records()) {
+            if record.state != 0 {
+                *objectives.entry(record.state).or_default() += 1;
+            }
+        }
+        Evidence {
+            passes: self.passes,
+            triggers: nodes.len(),
+            active_triggers: count(|node| node.is_active()),
+            finished_triggers: count(|node| node.is_dead()),
+            scripts: count(|node| node.script().is_some()),
+            halted_scripts: count(|node| node.script_halted()),
+            unread_scripts: self.level.unread_programs.len(),
+            objective_rows: self
+                .state
+                .objectives
+                .as_ref()
+                .map_or(0, |objectives| objectives.records().len()),
+            objectives_by_state: objectives,
+            hud_requests: self.hud_requests,
+            sequences_playing: self.state.playing.len(),
+            sequence_busy: self.state.sequence_busy,
+            level_exit: self.exit.map(evidence::LevelExit::from),
+            stalls: self.state.tally.stalls.clone(),
+            omitted: self.state.tally.omitted.clone(),
+            unavailable: None,
+            scope: evidence::SCOPE,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

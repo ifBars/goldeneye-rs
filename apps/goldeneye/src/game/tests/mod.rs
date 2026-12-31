@@ -434,3 +434,53 @@ fn cancellation_during_finalization_does_not_publish_old_completion() {
     controller.shutdown().unwrap();
     assert!(next.recv_timeout(Duration::from_secs(1)).unwrap());
 }
+
+#[test]
+fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
+    let mut controller = controller();
+    let (events, receiver) = mpsc::sync_channel(1);
+    let (frames, _requests) = mpsc::sync_channel(1);
+    controller.current = Some(loading::Worker {
+        events: receiver,
+        frames,
+        cancel: None,
+        handle: thread::spawn(|| ()),
+    });
+    let mut snapshot = Snapshot::admitting(request());
+    snapshot.stage = SessionStage::AwaitingCamera;
+    controller.snapshot = Some(snapshot);
+    let input = crate::gameplay_input::player::PlayerInput::keyboard_mouse(
+        ge_core::input::RemoteStatus::from_hold(0, 0, ge_core::input::DeviceType::Nunchuk),
+    );
+    let mut request = || controller.request_frame(Instant::now(), input, None, 0);
+    assert!(request().unwrap());
+    events
+        .send(loading::Event::Frame(super::frame::Receipt {
+            iteration: ge_core::frame::driver::Iteration::NotDue { resynced: false },
+            camera: None,
+            loader: None,
+            movement: None,
+            player: None,
+            triggers: Some(live_triggers::Evidence {
+                level_exit: Some(live_triggers::LevelExit {
+                    level: 0x0181_0042,
+                    entrance: 1,
+                }),
+                ..live_triggers::Evidence::default()
+            }),
+        }))
+        .unwrap();
+    controller.poll().unwrap();
+    let snapshot = controller.snapshot().unwrap();
+    assert_eq!(snapshot.stage, SessionStage::LevelExited);
+    assert!(!snapshot.camera_ready && controller.camera_snapshot().is_none());
+    assert!(
+        !controller
+            .request_frame(Instant::now(), input, None, 0)
+            .unwrap(),
+        "an ended level runs no more frames"
+    );
+    assert!(controller.cancel(), "Back returns to the menu");
+    assert!(!controller.frame.level_exited(), "a new game starts fresh");
+    controller.shutdown().unwrap();
+}

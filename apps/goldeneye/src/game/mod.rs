@@ -6,6 +6,7 @@ mod evidence;
 mod frame;
 mod live_input;
 mod live_movement;
+mod live_triggers;
 mod loading;
 mod player;
 pub(crate) mod presentation;
@@ -228,6 +229,14 @@ impl Controller {
                         self.camera = Some(camera);
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
+                        }
+                    }
+                    if self.frame.level_exited() {
+                        // The next level is not built, so the mission ends here.
+                        self.camera = None;
+                        if let Some(snapshot) = self.snapshot.as_mut() {
+                            snapshot.stage = SessionStage::LevelExited;
+                            snapshot.camera_ready = false;
                         }
                     }
                 }

@@ -5,7 +5,7 @@ use super::{
     PendingRequest, Response, flags,
 };
 use crate::mission::trigger_handlers::LevelChange;
-use crate::mission::trigger_scripts::{Limits, ScriptDiagnostic};
+use crate::mission::trigger_scripts::{Limits, ScriptDiagnostic, Vm};
 use crate::mission::triggers::TriggerId;
 
 /// Bound on events retained per operation; later events are counted only.
@@ -206,6 +206,18 @@ impl Runtime {
             }
             Ok(())
         })
+    }
+
+    /// Gives an active trigger the script instance another owner already ran
+    /// the creation event in, then posts the main event to it.
+    /// `start_registered_scripts` then leaves that trigger alone.
+    pub fn adopt_script(
+        &mut self,
+        host: &mut dyn Host,
+        id: TriggerId,
+        script: Box<Vm>,
+    ) -> PassReport {
+        self.with_trigger(host, id, |cx| cx.adopt_script(id, script))
     }
 
     /// A command reached by a sequence the trigger owns

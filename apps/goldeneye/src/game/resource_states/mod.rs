@@ -70,6 +70,18 @@ impl Attempt {
         Ok(result.value)
     }
 
+    /// A per-frame read. It is outside the load-time lookup counters and their
+    /// budget. An absent value reads as zero.
+    pub fn read(&self, token: u32) -> Result<u32> {
+        Ok(self
+            .shared
+            .0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("resource-state owner lock is poisoned"))?
+            .lookup(token, 0, BUDGET)?
+            .value)
+    }
+
     pub fn evidence(&self) -> Result<Evidence> {
         let owner = self
             .shared

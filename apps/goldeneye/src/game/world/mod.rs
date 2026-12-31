@@ -2,7 +2,7 @@
 //! and block catalog completion; source metadata is never a ready game world.
 mod animators;
 mod evidence;
-mod factory;
+pub(super) mod factory;
 mod late;
 mod navigation;
 pub(crate) mod post_trigger_resources;
@@ -38,9 +38,119 @@ pub(super) struct OwnedWorld {
     player: Option<ge_core::mission::player::identity::PlayerId>,
     /// The view the latest reconstructed camera update committed.
     camera: Option<super::presentation::CameraSnapshot>,
+    triggers: Result<super::live_triggers::LiveTriggers, &'static str>,
+}
+
+/// Trigger access to the attempt's retained resource values.
+struct TriggerResources<'a> {
+    states: &'a mut super::resource_states::Attempt,
+    hooks: &'a super::world_hooks::Attempt,
+}
+
+impl super::live_triggers::Resources for TriggerResources<'_> {
+    fn read(&mut self, token: u32) -> Option<u32> {
+        self.states.read(token).ok()
+    }
+    fn write(&mut self, token: u32, value: u32) -> bool {
+        self.states
+            .set(token, value, || self.hooks.ensure_current())
+            .is_ok()
+    }
 }
 
 impl OwnedWorld {
+    /// Builds the live triggers once the player has its camera, then starts the
+    /// scripts of the triggers registered active. A level whose triggers cannot
+    /// be built still runs without them; the evidence says why.
+    fn start_triggers(
+        &mut self,
+        session: &ge_core::mission::session::Session,
+        context: &MissionContext,
+        assets: &mut ge_assets::resource::GameAssets,
+    ) -> Result<()> {
+        let request = session.request();
+        let Some((player, start_point)) =
+            self.trigger_player(|player| player.start_point_script())?
+        else {
+            return Ok(());
+        };
+        let built = super::live_triggers::build::build(
+            context,
+            assets,
+            &self.registry,
+            super::live_triggers::build::Request {
+                level: request.level_hash(),
+                difficulty: request.difficulty().value(),
+                start_point: request.start_point_id(),
+            },
+        );
+        match built {
+            Ok(mut triggers) => {
+                let step = StepGlobals::initial();
+                triggers.start(
+                    &trigger_frame(player, &step),
+                    &mut TriggerResources {
+                        states: &mut self._resource_states,
+                        hooks: &self._world_hooks,
+                    },
+                    start_point,
+                );
+                self.triggers = Ok(triggers);
+            }
+            Err(error) => {
+                eprintln!("live triggers are unavailable: {error:#}");
+                self.triggers = Err("the trigger graph could not be built");
+            }
+        }
+        Ok(())
+    }
+
+    fn trigger_player<T>(
+        &self,
+        extra: impl FnOnce(&super::player::Owned) -> T,
+    ) -> Result<Option<(super::live_triggers::Player, T)>> {
+        let Some(id) = self.player else {
+            return Ok(None);
+        };
+        self._world_hooks.with_player_actors(|actors| {
+            let player = actors
+                .players
+                .get(&id)
+                .context("trigger player owner is absent")?;
+            Ok(player
+                .trigger_player(&actors.world)?
+                .map(|facts| (facts, extra(player))))
+        })
+    }
+
+    /// The trigger part of the world tree pass.
+    /// Returns what the HUD should show, in order.
+    pub fn trigger_pass(
+        &mut self,
+        step: &StepGlobals,
+    ) -> Result<Vec<super::live_triggers::HudRequest>> {
+        let Some((player, ())) = self.trigger_player(|_| ())? else {
+            return Ok(Vec::new());
+        };
+        let Ok(triggers) = &mut self.triggers else {
+            return Ok(Vec::new());
+        };
+        Ok(triggers.pass(
+            &trigger_frame(player, step),
+            &mut TriggerResources {
+                states: &mut self._resource_states,
+                hooks: &self._world_hooks,
+            },
+        ))
+    }
+
+    pub fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {
+        Some(match &self.triggers {
+            Ok(triggers) => triggers.evidence(),
+            Err(reason) => super::live_triggers::Evidence::unavailable(reason),
+        })
+    }
+
     pub fn movement_pass(
         &mut self,
         context: &crate::mission::MissionContext,
@@ -279,6 +389,7 @@ impl OwnedWorld {
             loader,
             player: None,
             camera: None,
+            triggers: Err("the player has no camera yet"),
         })
     }
 
@@ -504,6 +615,7 @@ impl OwnedWorld {
                 self.evidence.player_initialization = Some(evidence);
                 self.player = Some(player);
                 session.record_player_dependency(binding, dependency)?;
+                self.start_triggers(session, context, assets)?;
             }
             ge_core::mission::session::player_load::PlayerAttemptOutcome::InProgress(attempt) => {
                 let id = self
@@ -543,5 +655,16 @@ fn common_input(value: Common) -> CommonInput {
         animator_present: value.animator_present,
         animator_index_raw: value.animator_index_raw,
         shape_index_raw: value.shape_index_raw,
+    }
+}
+
+fn trigger_frame(
+    player: super::live_triggers::Player,
+    step: &StepGlobals,
+) -> super::live_triggers::Frame {
+    super::live_triggers::Frame {
+        player,
+        seconds: step.seconds_step,
+        time_scale: step.timescale,
     }
 }

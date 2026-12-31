@@ -786,3 +786,23 @@ fn a_blocked_link_does_not_stop_the_other_links() {
     );
     assert_eq!(world.hints, [HINT]);
 }
+
+#[test]
+fn an_adopted_script_gets_the_main_event_only_and_is_not_started_again() {
+    let program = program(&[
+        (events::CREATE, &[op(0xb7, 1, NEXT_KEY)]),
+        (events::MAIN, &[op(0xb7, 2, GOAL_KEY)]),
+    ]);
+    let mut start = scripted(GOAL, TriggerKind::Active91);
+    start.factory_status = FactoryStatus::Status2;
+    let mut rt = Runtime::new(Graph::new(vec![start]).unwrap(), Kinds::tutorial());
+    let mut world = World::new();
+    let vm = scripts::Vm::new(program, [handlers::Link::ABSENT; 8], DEFAULT_SCRIPT_LIMITS).unwrap();
+    assert!(
+        rt.adopt_script(&mut world, id(GOAL), Box::new(vm))
+            .complete()
+    );
+    assert_eq!((world.state(GOAL_KEY), world.state(NEXT_KEY)), (2, 0));
+    assert!(rt.start_registered_scripts(&mut world).complete());
+    assert_eq!(world.instances, 0);
+}
