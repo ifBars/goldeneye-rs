@@ -331,7 +331,10 @@ impl LoadedMission {
                 .map(|player| player.is_some_and(|local| local.input.scoreboard())),
             hits,
             events,
-            fired: std::array::from_fn(|slot| self.weapons[slot].events().fired),
+            fired: std::array::from_fn(|slot| {
+                let weapon = &self.weapons[slot];
+                weapon.events().fired && !weapon.silenced()
+            }),
             radar: self
                 .versus
                 .as_ref()

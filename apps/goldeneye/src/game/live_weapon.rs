@@ -173,6 +173,12 @@ impl LiveWeapon {
         self.events
     }
 
+    /// The radar does not show shots of the gun in hand.
+    pub fn silenced(&self) -> bool {
+        let silenced = |gun: &Gun| super::original_gun::silenced(gun.id());
+        self.guns.held().is_some_and(silenced)
+    }
+
     pub fn evidence(&self) -> Evidence {
         self.evidence
     }

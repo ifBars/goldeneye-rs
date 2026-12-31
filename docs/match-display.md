@@ -29,7 +29,8 @@ it.
   the button to continue. A match with lives adds a column for them.
 - **Radar:** every living opponent, turning with the player. An arrowhead means
   another floor, or a player past the disc's reach. `Rules::radar` can also turn it
-  off, or show opponents only where they last fired, for 3 seconds.
+  off, or show opponents only where they last fired, for 3 seconds. Silenced shots
+  do not count.
 
 ## From the disc
 
@@ -42,9 +43,12 @@ the disc is stored in the repository.
 
 - Inferred: straight lines between the ring's health steps, the radar's range,
   and widescreen stretching the ring and veins.
-- Authored: the strength of the red view, the words around Continue, when each ammunition prompt shows, text heights, the scoreboard's
-  backing, the highlight on the player's own row, the darkness behind the result
-  and the "eliminated" wording, which replaces the original's cause icon.
+- Inferred: a silencer attachment keeps shots off the radar like the two silenced
+  guns do.
+- Authored: the strength of the red view, the words around Continue, when each
+  ammunition prompt shows, text heights, the scoreboard's backing, the highlight
+  on the player's own row, the darkness behind the result and the "eliminated"
+  wording, which replaces the original's cause icon.
 - A left or right half uses the whole screen's layout. The original's is not known.
 - The line to an enemy in the reticle is cast ten times a second, not every frame.
 
@@ -52,7 +56,6 @@ the disc is stored in the repository.
 
 - The ammunition panel, weapon name, grenade marker and the fixed reticles some
   weapons use.
-- Silenced guns, which the original keeps off the radar.
 - The clock's last-seconds sound.
 
 `frame.versus.display` in the run report counts the lines cast at enemies and gives

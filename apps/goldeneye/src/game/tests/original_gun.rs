@@ -133,3 +133,16 @@ fn a_loadout_is_offered_only_when_all_its_guns_play_right() {
     assert!(!offered(&loadout(gun(0x4b00_002f, 0x100), Some(wolfe))));
     assert!(!offered(&loadout(sigmus, Some(gun(0x4b00_ffff, 0)))));
 }
+
+#[test]
+fn silenced_guns_stay_off_the_radar() {
+    let gun = |inventory_key, attachments| {
+        silenced(GunId {
+            inventory_key,
+            attachments,
+        })
+    };
+    assert!(gun(0x4b00_0022, 0) && gun(0x4b00_0048, 0));
+    assert!(gun(0x4b00_0009, 0x18));
+    assert!(!gun(0x4b00_0009, 0) && !gun(0x4b00_0009, 0x10));
+}
