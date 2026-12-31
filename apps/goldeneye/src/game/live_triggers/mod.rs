@@ -91,6 +91,12 @@ pub(super) enum HudRequest {
     ShowHint(u32),
     HideHint(u32),
     Notice(u32),
+    /// A notice followed by "(count/total)".
+    Count {
+        token: u32,
+        count: u32,
+        total: u32,
+    },
 }
 
 #[derive(Debug, Clone)]

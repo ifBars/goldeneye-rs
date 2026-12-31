@@ -95,6 +95,11 @@ impl Stage {
                         hud.hide_hint(token);
                     }
                     HudRequest::Notice(token) => hud.notice(token)?,
+                    HudRequest::Count {
+                        token,
+                        count,
+                        total,
+                    } => hud.notice_with(token, &format!(" ({count}/{total})"))?,
                 }
             }
             Ok(())

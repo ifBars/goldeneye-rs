@@ -20,9 +20,9 @@ pub fn prints_unhandled(op: u8) -> bool {
 }
 
 /// Opcodes this module reconstructs.
-pub const IMPLEMENTED: [u8; 18] = [
+pub const IMPLEMENTED: [u8; 20] = [
     0x34, 0x35, 0x40, 0x43, 0x4f, 0x60, 0x64, 0x65, 0x6b, 0x6f, 0x71, 0x72, 0x79, 0x7f, 0xb7, 0xb8,
-    0xba, 0xbb,
+    0xba, 0xbb, 0xbc, 0xbd,
 ];
 
 /// Op 0x6b's command that follows a path. The others are not reconstructed.
@@ -143,6 +143,16 @@ impl Vm {
             0x65 => perform(host, ScriptEffect::PreloadSend)?,
             0x79 => perform(host, ScriptEffect::StripToDefaultWeapon)?,
             0xb7 | 0xba => objective_command(host, a[0], a[1], op == 0xb7)?,
+            0xbc => {
+                let [key, count, total, _] = a;
+                perform(host, ScriptEffect::ObjectiveCount { key, count, total })?;
+            }
+            0xbd => {
+                let difficulty = host.active_difficulty().ok_or(Pending {
+                    missing: Missing::ActiveDifficulty,
+                })?;
+                self.set_var(c, ins.b2, u32::from(difficulty));
+            }
             0xb8 => {
                 let registry = host.objectives().ok_or(Pending {
                     missing: Missing::Objectives,

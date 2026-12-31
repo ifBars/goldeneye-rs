@@ -176,11 +176,19 @@ impl LiveHud {
     }
 
     pub fn notice(&mut self, token: u32) -> Result<()> {
+        self.notice_with(token, "")
+    }
+
+    /// A notice whose text is followed by `suffix`.
+    pub fn notice_with(&mut self, token: u32, suffix: &str) -> Result<()> {
         if self.notices.items().len() >= MAXIMUM_NOTICES {
             self.evidence.notices_refused += 1;
             return Ok(());
         }
-        let text = self.assets.text(token)?;
+        let mut text = self.assets.text(token)?;
+        if let Some(text) = &mut text {
+            text.extend(suffix.encode_utf16());
+        }
         // The HUD's reduced-scale word has no reconstructed producer.
         self.notices.push(token, text, false, MAXIMUM_NOTICES)?;
         self.evidence.notices += 1;

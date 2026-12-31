@@ -220,3 +220,28 @@ fn loading_ahead_and_character_commands_go_to_the_host_in_order() {
     let (_, result) = run_with(&mut host, vec![i(0x6b, 0, 0, 0x0f, 4, 0), END]);
     assert_eq!(result.unwrap_err().missing, Missing::UndecodedOp(0x6b));
 }
+
+#[test]
+fn an_objective_count_is_shown_and_the_difficulty_is_read() {
+    let mut host = Mock::ready();
+    host.difficulty = Some(2);
+    let (vm, result) = run_with(
+        &mut host,
+        vec![
+            i(0xbc, 3, 0, 0x0f, 0x4110_0001, 2),
+            i(0xbd, 0, 0x18, 0x0f, 0, 0),
+            END,
+        ],
+    );
+    result.unwrap();
+    let (key, count, total) = (0x4110_0001, 2, 3);
+    assert_eq!(
+        host.effects,
+        [ScriptEffect::ObjectiveCount { key, count, total }]
+    );
+    assert_eq!(vm.globals()[0x18], 2);
+
+    host.difficulty = None;
+    let (_, result) = run_with(&mut host, vec![i(0xbd, 0, 0x18, 0x0f, 0, 0), END]);
+    assert_eq!(result.unwrap_err().missing, Missing::ActiveDifficulty);
+}

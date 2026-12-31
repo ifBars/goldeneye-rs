@@ -269,6 +269,18 @@ impl Services for Host<'_, '_> {
                     hands.guns.keep_only(&self.level.default_guns);
                 }
             }
+            Work::Script(ScriptEffect::ObjectiveCount { key, count, total }) => {
+                let Some(objectives) = &mut self.state.objectives else {
+                    return Applied::Unavailable;
+                };
+                if let Some(record) = objectives.find(key) {
+                    self.state.hud.push(HudRequest::Count {
+                        token: record.row.title_text_raw,
+                        count,
+                        total,
+                    });
+                }
+            }
             // Files are read when something asks for them.
             Work::Script(
                 ScriptEffect::PreloadClear

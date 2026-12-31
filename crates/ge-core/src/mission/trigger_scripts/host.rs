@@ -49,6 +49,9 @@ pub enum ScriptEffect {
     /// Op 0x6b, command 1: it follows a path (`0b00xxxx`). `from` is taken to
     /// be the point it starts at.
     CharacterPath { path: u32, from: u32 },
+    /// Op 0xbc: shows an objective's title with "(count/total)". The count is
+    /// an ordinary flag the script keeps; the objective itself is unchanged.
+    ObjectiveCount { key: u32, count: u32, total: u32 },
 }
 
 /// The script system's creation gate, asked when event 0x100 posts

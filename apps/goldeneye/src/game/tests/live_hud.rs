@@ -259,6 +259,11 @@ fn trigger_requests_reach_the_hud_in_order() {
     let input = stage_input(NO_PRESS);
     let requests = [
         HudRequest::Notice(NOTICE),
+        HudRequest::Count {
+            token: NOTICE,
+            count: 1,
+            total: 3,
+        },
         HudRequest::ShowHint(BLOCKING),
         HudRequest::HideHint(BLOCKING),
     ];
@@ -266,7 +271,7 @@ fn trigger_requests_reach_the_hud_in_order() {
     assert!(!stage.holds_mission());
     stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
     let evidence = stage.take_frame().unwrap().evidence;
-    assert_eq!((evidence.notices, evidence.hints_shown), (1, 1));
+    assert_eq!((evidence.notices, evidence.hints_shown), (2, 1));
 }
 
 #[test]
