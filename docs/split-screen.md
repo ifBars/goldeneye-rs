@@ -59,8 +59,9 @@ count hits, deaths, spawns and scores.
 ## Views
 
 `game/split.rs` divides the window into a top and a bottom half with a two-pixel
-gap. The vertical field of view narrows and the horizontal one widens by the same
-factor. The frame receipt carries one `PlayerView` per player: camera, aim point,
+gap. Each half is magnified 1.5 times, as static reading suggests the original
+does for stacked views: 49 degrees top to bottom becomes 33.8. The scale itself is
+confirmed there; that it magnifies the picture is inferred. The frame receipt carries one `PlayerView` per player: camera, aim point,
 pose, shot marks and the health, ammunition and score its half shows. The other player is drawn as a plain box figure
 (`ge-render/src/figure.rs`) until characters can be drawn.
 
