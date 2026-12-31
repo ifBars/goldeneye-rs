@@ -81,8 +81,23 @@ pub struct PlayOptions {
     /// +0x15c), which levels the pitch unless aiming.
     #[arg(long, value_name = "MODE", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=1))]
     pub aim_mode: u8,
+    /// How the mouse and sticks aim. `original` treats the cursor as the Wii
+    /// pointer; `centred` and `free` capture the mouse. F6 switches in a
+    /// mission.
+    #[arg(long, value_enum, default_value_t)]
+    pub aim_style: crate::gameplay_input::aim::AimStyle,
+    /// Mouse speed for the centred and free styles.
+    #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
+    pub mouse_sensitivity: f64,
     #[command(flatten)]
     pub window: crate::viewer::Options,
+}
+
+fn mouse_sensitivity(text: &str) -> Result<f64, String> {
+    text.parse()
+        .ok()
+        .filter(|scale| (0.01..=100.).contains(scale))
+        .ok_or_else(|| "expected a number from 0.01 to 100".to_owned())
 }
 
 #[derive(Clone, Copy, Default, clap::ValueEnum)]
@@ -379,6 +394,8 @@ pub fn run(options: PlayOptions) -> Result<()> {
             developer_startpoint_camera: options.dev_gameplay_startpoint_camera,
             movement_probe,
             aim_mode: options.aim_mode,
+            aim_style: options.aim_style,
+            mouse_sensitivity: options.mouse_sensitivity,
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,

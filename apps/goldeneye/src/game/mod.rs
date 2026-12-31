@@ -4,6 +4,7 @@
 mod actors;
 mod evidence;
 mod frame;
+mod host_aim;
 mod live_input;
 mod live_movement;
 mod loading;
@@ -49,6 +50,7 @@ pub struct Controller {
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
     camera: Option<presentation::CameraSnapshot>,
+    aim: Option<presentation::AimPoint>,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -70,6 +72,7 @@ impl Controller {
             snapshot: None,
             render_world: None,
             camera: None,
+            aim: None,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -126,6 +129,7 @@ impl Controller {
         );
         self.render_world = None;
         self.camera = None;
+        self.aim = None;
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -226,6 +230,7 @@ impl Controller {
                             "worker supplied a non-live gameplay camera"
                         );
                         self.camera = Some(camera);
+                        self.aim = receipt.aim;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
                         }
@@ -274,6 +279,7 @@ impl Controller {
         }
         self.render_world = None;
         self.camera = None;
+        self.aim = None;
         self.frame.cancelled();
     }
 
@@ -286,6 +292,7 @@ impl Controller {
         self.world_hooks.invalidate();
         self.render_world = None;
         self.camera = None;
+        self.aim = None;
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -310,7 +317,7 @@ impl Controller {
         requested_at: Instant,
         input: crate::gameplay_input::player::PlayerInput,
         movement_probe: Option<[f32; 2]>,
-        aim_mode: u8,
+        aim: crate::gameplay_input::aim::AimInput,
     ) -> Result<bool> {
         if self.frame.in_flight
             || !self.snapshot.as_ref().is_some_and(|snapshot| {
@@ -329,7 +336,7 @@ impl Controller {
             requested_at,
             input,
             movement_probe,
-            aim_mode,
+            aim,
         }) {
             Ok(()) => {
                 self.frame.requested();
@@ -348,6 +355,11 @@ impl Controller {
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.camera
+    }
+
+    /// Where the player aims in the current camera's view.
+    pub(crate) fn aim_point(&self) -> Option<presentation::AimPoint> {
+        self.aim
     }
 
     pub fn evidence(&self) -> Evidence {
