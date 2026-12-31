@@ -1,5 +1,7 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::character::{DrawnArms, DrawnPlayers, Hands, Placement, Stance};
+use crate::character::{
+    DrawnArms, DrawnEffects, DrawnPlayers, Hands, Placement, Side, Sight, Stance,
+};
 use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{
     aim::AimStyle,
@@ -257,6 +259,7 @@ struct GameplayGpu {
     figures: Figures,
     characters: Option<DrawnPlayers>,
     arms: Option<DrawnArms>,
+    effects: Option<DrawnEffects>,
     last_encode: Instant,
 }
 
@@ -279,6 +282,7 @@ impl GameplayGpu {
     /// `size` pixels.
     fn encode(
         &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         [color, depth]: [&wgpu::TextureView; 2],
@@ -303,6 +307,10 @@ impl GameplayGpu {
                     (Placement { position, yaw }, stance)
                 });
                 characters.update(queue, player, pose, view.grip, seconds)?;
+                if let Some(effects) = &mut self.effects {
+                    let muzzle = characters.muzzle(player)?;
+                    effects.update(player, Side::Others, &view.grip, muzzle, seconds)?;
+                }
             }
         }
         let mut clear = Clear::ColorAndDepth;
@@ -342,8 +350,19 @@ impl GameplayGpu {
             }));
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);
+            let eye = (camera.view.eye, matrix);
+            let draw = |effects: &DrawnEffects, encoder: &mut _, which| {
+                effects.encode(device, queue, encoder, [color, depth], which, eye, target)
+            };
+            if let Some(effects) = &self.effects {
+                for other in (0..views.len()).filter(|&other| other != index) {
+                    draw(effects, encoder, (other, Side::Others, Sight::All))?;
+                }
+            }
             // A living player with a weapon sees their own hands.
             let position = view.status.ammo.and(view.pose).map(|pose| pose.position);
+            let mut muzzle = None;
+            let mut shown = None;
             if let Some((arms, position)) = self.arms.as_mut().zip(position) {
                 let hands = Hands {
                     camera: &camera.view,
@@ -352,7 +371,18 @@ impl GameplayGpu {
                     grip: view.grip,
                     seconds,
                 };
+                muzzle = arms.update(queue, index, hands)?;
+                shown = Some((&*arms, hands));
+            }
+            if let Some(effects) = &mut self.effects {
+                effects.update(index, Side::Own, &view.grip, muzzle, seconds)?;
+                draw(effects, encoder, (index, Side::Own, Sight::Far))?;
+            }
+            if let Some((arms, hands)) = shown {
                 arms.encode(queue, encoder, [color, depth], hands, target)?;
+            }
+            if let Some(effects) = &self.effects {
+                draw(effects, encoder, (index, Side::Own, Sight::Near))?;
             }
         }
         Ok(())
@@ -484,11 +514,24 @@ impl Native {
         let arms = (!world.arms.is_empty())
             .then(|| DrawnArms::upload(&self.device, &self.queue, world.arms, self.config.format))
             .transpose()?;
+        let effects = world
+            .effects
+            .map(|library| {
+                DrawnEffects::upload(
+                    &self.device,
+                    &self.queue,
+                    library,
+                    world.players,
+                    self.config.format,
+                )
+            })
+            .transpose()?;
         self.gameplay = Some(GameplayGpu {
             scenes,
             figures: Figures::new(&self.device, self.config.format),
             characters,
             arms,
+            effects,
             last_encode: Instant::now(),
         });
         self.gameplay_scene_uploads += u32::try_from(count)?;
@@ -585,6 +628,7 @@ impl Native {
                 .as_mut()
                 .expect("checked gameplay payload")
                 .encode(
+                    &self.device,
                     &self.queue,
                     &mut encoder,
                     [&color, &depth],

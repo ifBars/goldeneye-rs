@@ -15,7 +15,7 @@ use ge_core::frontend_animation::{Key, Pose, multiply, sample_quaternion, sample
 use ge_render::MaterialImage;
 use std::{collections::BTreeMap, ops::Range};
 
-const SILENCER: u32 = 0x8;
+pub(super) const SILENCER: u32 = 0x8;
 const REFLEX: u32 = 0x10;
 const ACOG: u32 = 0x20;
 const LASER: u32 = 0x40;
@@ -83,6 +83,10 @@ impl GunLook {
         }
     }
 
+    fn silenced(&self) -> bool {
+        self.attachments & SILENCER != 0
+    }
+
     fn scripts(&self) -> impl Iterator<Item = &GunScript> {
         std::iter::once(&self.idle).chain(
             [&self.empty, &self.fire, &self.reload, &self.empty_reload]
@@ -139,7 +143,15 @@ pub(super) struct GunModel {
     /// The bone that holds the gun, where it is in the bind pose.
     pub joint: [f32; 3],
     pub pieces: Vec<(PieceKey, Range<usize>)>,
+    /// The bone's index.
+    pub bone: u8,
+    /// Where shots leave: a piece and a point in that piece's own space.
+    pub muzzle: Option<(usize, [f32; 3])>,
 }
+
+/// Marked points on gun parts: the end of a silencer and of a barrel.
+const SILENCER_TIP: u32 = 0x1000_0146;
+const BARREL: u32 = 0x1000_00b8;
 
 impl GunModel {
     /// The model, with all parts any script needs as one mesh. Their corners
@@ -152,6 +164,7 @@ impl GunModel {
     ) -> Result<(Self, Geometry, BTreeMap<usize, MaterialImage>)> {
         let mut geometry: Option<Geometry> = None;
         let mut pieces: Vec<(PieceKey, Range<usize>)> = Vec::new();
+        let mut points = Vec::new();
         for script in look.scripts() {
             for (key, part) in keyed(script, look.attachments) {
                 if pieces.iter().any(|(known, _)| *known == key) {
@@ -167,6 +180,11 @@ impl GunModel {
                         .is_none_or(|all| all.texture_bindings == mesh.texture_bindings),
                     "gun parts have different texture tables"
                 );
+                points.extend(
+                    guns.locators(entity)?
+                        .into_iter()
+                        .map(|point| (point.tag, (pieces.len(), point.position))),
+                );
                 let start = geometry.as_ref().map_or(0, |all| all.vertices.len());
                 pieces.push((key, start..start + mesh.vertices.len()));
                 join(&mut geometry, mesh)?;
@@ -176,10 +194,22 @@ impl GunModel {
             .with_context(|| format!("a gun of {GUNS:#010x} has no parts for its attachments"))?;
         geometry.bounds = bounds(&geometry);
         let materials = materials(assets, guns, &geometry)?;
+        let point = |tag| {
+            points
+                .iter()
+                .find(|(own, _)| *own == tag)
+                .map(|(_, at)| *at)
+        };
+        let muzzle = Some(SILENCER_TIP)
+            .filter(|_| look.silenced())
+            .and_then(point)
+            .or_else(|| point(BARREL));
         let model = Self {
             look: Some(look),
             joint,
             pieces,
+            bone: 0,
+            muzzle,
         };
         Ok((model, geometry, materials))
     }

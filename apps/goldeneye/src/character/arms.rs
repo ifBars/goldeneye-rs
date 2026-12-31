@@ -12,9 +12,10 @@ use super::{
 use anyhow::{Context, Result};
 use ge_assets::{resource::GameAssets, scene::Vertex};
 use ge_core::{
-    animation::skeleton::LocalPose,
+    animation::{skeleton::LocalPose, skinning::BoneMatrix},
     camera::CameraView,
     combat::{GunId, SwitchProgress},
+    effects::Frame,
 };
 
 /// The bone the original reads the view from.
@@ -93,6 +94,29 @@ impl Arms {
     /// The corners in the world, with the camera bone on `view`'s eye. The
     /// bone looks along its own -Z with +Y up, as the eye producer reads it.
     pub(super) fn corners(&self, motion: &ArmsMotion, view: &CameraView) -> Result<Vec<Vertex>> {
+        self.placed(motion, view, |rig, palette, gun, place| {
+            rig.corners(palette, gun, place)
+        })
+    }
+
+    /// Where shots leave the gun, in the world.
+    pub(super) fn muzzle(&self, motion: &ArmsMotion, view: &CameraView) -> Result<Option<Frame>> {
+        self.placed(motion, view, |rig, palette, gun, place| {
+            Ok(rig.muzzle(palette, gun, place))
+        })
+    }
+
+    fn placed<T>(
+        &self,
+        motion: &ArmsMotion,
+        view: &CameraView,
+        finish: impl FnOnce(
+            &Rig,
+            &[BoneMatrix],
+            &[Option<[f32; 16]>],
+            &dyn Fn([f32; 3]) -> [f32; 3],
+        ) -> Result<T>,
+    ) -> Result<T> {
         let back = unit(subtract(view.eye, view.target))?;
         let right = unit(cross(view.up, back))?;
         let axes = [right, cross(back, right), back];
@@ -104,7 +128,7 @@ impl Arms {
             .context("camera bone is outside the skeleton")?;
         let from = bone.point(*joint);
         let gun = set.rig.gun.places(&motion.grip, &motion.shots)?;
-        set.rig.corners(&palette, &gun, |point| {
+        finish(&set.rig, &palette, &gun, &|point| {
             let offset = subtract(point, from);
             // Into the bone's own axes, then out along the view's.
             let own: [f32; 3] =

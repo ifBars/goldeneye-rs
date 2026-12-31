@@ -2,6 +2,8 @@
 //! posing it on the CPU for `GpuScene::update_vertices`.
 mod arms;
 mod drawn;
+mod drawn_effects;
+mod effects;
 mod gun_model;
 mod guns;
 mod player;
@@ -9,6 +11,8 @@ mod player;
 use anyhow::{Context, Result, ensure};
 pub use arms::{Arms, ArmsMotion};
 pub use drawn::{DrawnArms, DrawnPlayers, Hands};
+pub use drawn_effects::{DrawnEffects, Side, Sight};
+pub use effects::EffectLibrary;
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
@@ -16,10 +20,13 @@ use ge_assets::{
     skeletal_animation::{Animation, Sections},
     skin::{self, Skin, parts::Influence},
 };
-use ge_core::animation::{
-    frame,
-    skeleton::{self, BoneInput, LocalPose, Skeleton},
-    skinning::{self, BoneMatrix},
+use ge_core::{
+    animation::{
+        frame,
+        skeleton::{self, BoneInput, LocalPose, Skeleton},
+        skinning::{self, BoneMatrix},
+    },
+    effects::Frame,
 };
 use ge_render::MaterialImage;
 use gun_model::{GunLook, GunModel};
@@ -266,6 +273,7 @@ impl Rig {
             .context("weapon bone is outside the skeleton")?;
         let (mut gun, mut weapon, images) = GunModel::load(assets, guns, gun, joint)?;
         let first_vertex = geometry.vertices.len();
+        gun.bone = u8::try_from(bone)?;
         for (_, corners) in &mut gun.pieces {
             corners.start += first_vertex;
             corners.end += first_vertex;
@@ -325,10 +333,7 @@ impl Rig {
             for vertex in part {
                 // Bind-pose positions are in the model's space. A hidden part
                 // shrinks to a point, which draws nothing.
-                let own = matrix.map_or([0.; 3], |m| {
-                    let [x, y, z] = vertex.position;
-                    std::array::from_fn(|i| m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12])
-                });
+                let own = matrix.map_or([0.; 3], |m| Frame::from_matrix(&m).point(vertex.position));
                 vertex.position = std::array::from_fn(|i| own[i] + self.gun.joint[i]);
             }
         }
@@ -341,6 +346,33 @@ impl Rig {
             )?);
         }
         Ok(corners)
+    }
+}
+
+impl Rig {
+    /// Where shots leave the gun, with the gun's own directions. The other
+    /// arguments are those of [`Rig::corners`].
+    fn muzzle(
+        &self,
+        palette: &[BoneMatrix],
+        gun: &[Option<[f32; 16]>],
+        place: impl Fn([f32; 3]) -> [f32; 3],
+    ) -> Option<Frame> {
+        let (piece, point) = self.gun.muzzle?;
+        let matrix = (*gun.get(piece)?)?;
+        let bone = palette.get(usize::from(self.gun.bone))?;
+        let point = Frame::from_matrix(&matrix).point(point);
+        let world = |offset: [f32; 3]| {
+            place(bone.point(std::array::from_fn(|i| {
+                point[i] + offset[i] + self.gun.joint[i]
+            })))
+        };
+        let origin = world([0.; 3]);
+        let axes = std::array::from_fn(|axis| {
+            let end = world(std::array::from_fn(|i| if i == axis { 1. } else { 0. }));
+            std::array::from_fn(|i| end[i] - origin[i])
+        });
+        Some(Frame { axes, origin })
     }
 }
 

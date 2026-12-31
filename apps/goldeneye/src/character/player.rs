@@ -11,7 +11,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use ge_assets::{resource::GameAssets, scene::Vertex};
-use ge_core::{animation::skeleton::LocalPose, combat::GunId};
+use ge_core::{animation::skeleton::LocalPose, combat::GunId, effects::Frame};
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 /// Where a model stands: its position between the feet, and its yaw in
@@ -145,18 +145,13 @@ impl Model {
     }
 }
 
-/// The rig's corners in the world.
-fn corners(
-    rig: &Rig,
-    locals: &[LocalPose],
-    gun: &[Option<[f32; 16]>],
-    placement: Placement,
-) -> Result<Vec<Vertex>> {
-    let (sin, cos) = placement.yaw.sin_cos();
-    let [px, py, pz] = placement.position;
-    rig.corners(&rig.palette(locals)?, gun, |[x, y, z]| {
+impl Placement {
+    /// A model's point in the world.
+    fn point(self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let (sin, cos) = self.yaw.sin_cos();
+        let [px, py, pz] = self.position;
         [px + x * cos + z * sin, py + y, pz - x * sin + z * cos]
-    })
+    }
 }
 
 /// Speed above which a character's legs move, in units per second.
@@ -266,7 +261,19 @@ impl Animator {
             self.fade.step(seconds, FADE_SECONDS);
         }
         let gun = set.rig.gun.places(&self.grip, &self.shots)?;
-        corners(&set.rig, &self.locals(model, set), &gun, placement)
+        let palette = set.rig.palette(&self.locals(model, set))?;
+        set.rig
+            .corners(&palette, &gun, |point| placement.point(point))
+    }
+
+    /// Where shots leave the gun of a character at `placement`.
+    pub(super) fn muzzle(&self, model: &Model, placement: Placement) -> Result<Option<Frame>> {
+        let set = &model.guns[model.held(self.grip.gun)?].1;
+        let gun = set.rig.gun.places(&self.grip, &self.shots)?;
+        let palette = set.rig.palette(&self.locals(model, set))?;
+        Ok(set
+            .rig
+            .muzzle(&palette, &gun, |point| placement.point(point)))
     }
 
     /// The gun the character holds.

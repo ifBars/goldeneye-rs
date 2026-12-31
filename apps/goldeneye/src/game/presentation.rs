@@ -24,6 +24,9 @@ pub(crate) struct World {
     pub characters: Vec<crate::character::Model>,
     /// The arms and weapon a player sees in their own view.
     pub arms: Vec<crate::character::Arms>,
+    /// What the guns show when they shoot.
+    pub effects: Option<crate::character::EffectLibrary>,
+    pub players: usize,
     developer_startpoint_pose: Option<ge_core::mission::spawn::Pose>,
 }
 
@@ -51,6 +54,8 @@ impl World {
             scenes,
             characters: Vec::new(),
             arms: Vec::new(),
+            effects: None,
+            players: 1,
             developer_startpoint_pose: context.source_spawn_plan().pose(),
         })
     }

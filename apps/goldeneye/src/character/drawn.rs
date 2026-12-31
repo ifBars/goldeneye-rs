@@ -1,7 +1,7 @@
 //! The local players' characters and first-person arms on the GPU.
 use super::{Animator, Arms, ArmsMotion, Grip, Model, Placement, Rig, Stance};
 use anyhow::{Context, Result};
-use ge_core::camera::CameraView;
+use ge_core::{camera::CameraView, effects::Frame};
 use ge_render::{Clear, GpuScene, ViewTarget};
 
 impl Rig {
@@ -85,6 +85,19 @@ impl DrawnPlayers {
         player.scenes[gun].update_vertices(queue, &vertices)
     }
 
+    /// Where a player's shots leave the gun others see.
+    pub fn muzzle(&self, player: usize) -> Result<Option<Frame>> {
+        match self.players.get(player) {
+            Some(Player {
+                model,
+                animator,
+                placement: Some(placement),
+                ..
+            }) => animator.muzzle(model, *placement),
+            _ => Ok(None),
+        }
+    }
+
     /// Draw a player into one view of targets that already hold the level.
     /// Returns whether there was a posed model to draw.
     pub fn encode(
@@ -156,29 +169,45 @@ impl DrawnArms {
         Ok(Self { players })
     }
 
-    /// Draw a player's own arms over their finished view. They ignore the
-    /// level's depth, so that a wall cannot cut the gun off. Whether the
-    /// original does so is not known. Call it at most once a frame for each
-    /// player: the view is its player's.
-    pub fn encode(
+    /// Move a player's arms on and return where their shots leave the gun. Call
+    /// it once a frame, before [`Self::encode`].
+    pub fn update(
         &mut self,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        [color, depth]: [&wgpu::TextureView; 2],
+        player: usize,
         hands: Hands<'_>,
-        view: ViewTarget,
-    ) -> Result<()> {
+    ) -> Result<Option<Frame>> {
         let OwnArms {
             arms,
             scenes,
             motion,
         } = self
             .players
-            .get_mut(view.index)
+            .get_mut(player)
             .context("drawn arms index is out of range")?;
         motion.step(arms, hands.grip, hands.position, hands.seconds)?;
         let scene = &scenes[arms.held(hands.grip.gun)?];
         scene.update_vertices(queue, &arms.corners(motion, hands.camera)?)?;
+        arms.muzzle(motion, hands.camera)
+    }
+
+    /// Draw a player's own arms over their finished view. They ignore the
+    /// level's depth, so that a wall cannot cut the gun off. Whether the
+    /// original does so is not known. Call it at most once a frame for each
+    /// player: the view is its player's.
+    pub fn encode(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        [color, depth]: [&wgpu::TextureView; 2],
+        hands: Hands<'_>,
+        view: ViewTarget,
+    ) -> Result<()> {
+        let OwnArms { arms, scenes, .. } = self
+            .players
+            .get(view.index)
+            .context("drawn arms index is out of range")?;
+        let scene = &scenes[arms.held(hands.grip.gun)?];
         scene.update_view(queue, view.index, hands.matrix)?;
         scene.encode_view(encoder, color, depth, Clear::Depth, view);
         Ok(())

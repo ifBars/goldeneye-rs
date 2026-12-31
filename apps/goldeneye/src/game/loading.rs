@@ -553,7 +553,8 @@ fn load_hands_and_characters(
     local: &LocalMatch,
     world: &mut presentation::World,
 ) {
-    use crate::character::{Arms, CharacterSource, GunFiles, Model};
+    use crate::character::{Arms, CharacterSource, EffectLibrary, GunFiles, Model};
+    world.players = local.players;
     if local.guns.is_empty() {
         return;
     }
@@ -588,6 +589,9 @@ fn load_hands_and_characters(
             })
             .unwrap_or_default();
     }
+    world.effects = EffectLibrary::load(assets, &files, &local.guns)
+        .inspect_err(|error| eprintln!("shots have no effects: {error:#}"))
+        .ok();
 }
 
 pub(super) fn spawn(

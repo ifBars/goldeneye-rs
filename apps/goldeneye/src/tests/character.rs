@@ -630,20 +630,16 @@ fn each_view_draws_the_other_player_where_they_stand() {
             index: 1,
             rect: [0, 64, 64, 64],
         };
-        arms.encode(
-            &queue,
-            &mut encoder,
-            [&color, &depth],
-            Hands {
-                camera: &camera,
-                matrix: look(40.),
-                position: [0.; 3],
-                grip: HELD,
-                seconds: 0.,
-            },
-            view,
-        )
-        .unwrap();
+        let hands = Hands {
+            camera: &camera,
+            matrix: look(40.),
+            position: [0.; 3],
+            grip: HELD,
+            seconds: 0.,
+        };
+        arms.update(&queue, 1, hands).unwrap();
+        arms.encode(&queue, &mut encoder, [&color, &depth], hands, view)
+            .unwrap();
         queue.submit(Some(encoder.finish()));
         let image = ge_render::readback(&device, &queue, &target).unwrap();
         let red = |row: usize| image.pixels[(row * 64 + 32) * 4] > 200;
@@ -752,6 +748,7 @@ fn a_guns_parts_move_with_what_it_does() {
         }),
         joint: [0.; 3],
         pieces: [1, 2, 3].map(|mesh| ((mesh, 1), 0..0)).into(),
+        ..GunModel::default()
     };
     let x = |gun: &GunModel, grip: &Grip, shots: &guns::Shots| -> Vec<Option<f32>> {
         let places = gun.places(grip, shots).unwrap();
@@ -787,4 +784,23 @@ fn a_reload_remembers_that_it_began_empty() {
     shots.step(&HELD, 0.1);
     shots.step(&reload(false), 0.1);
     assert!(!shots.emptied);
+}
+
+#[test]
+fn the_muzzle_follows_the_gun_part_and_the_bone() {
+    let mut rig = rig(0);
+    let palette = rig.palette(&moved(0., 1.)).unwrap();
+    let mut piece = [0.; 16];
+    for lane in [0, 5, 10, 15] {
+        piece[lane] = 1.;
+    }
+    piece[12] = 3.;
+    let here = |rig: &Rig| rig.muzzle(&palette, &[None, Some(piece)], |point| point);
+    assert_eq!(here(&rig), None);
+    rig.gun.muzzle = Some((1, [0., 0., 0.5]));
+    let unmoved = palette[0].point([3., 0., 0.5]);
+    assert_eq!(here(&rig).unwrap().origin, unmoved);
+    // A part that is not shown has no muzzle.
+    rig.gun.muzzle = Some((0, [0.; 3]));
+    assert_eq!(here(&rig), None);
 }
