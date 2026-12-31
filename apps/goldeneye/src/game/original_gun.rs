@@ -3,7 +3,9 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
-    weapon_metadata::{self, AccuracyRow, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
+    weapon_metadata::{
+        self, AccuracyRow, CombatRow, Damage, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode,
+    },
     weapon_static::{ARMS_RESOURCE, LoadBudget, WeaponTables},
 };
 use ge_core::combat::{
@@ -148,7 +150,7 @@ fn arsenal(
     Arsenal::new(guns)
 }
 
-/// The row's multiplayer numbers.
+/// The row's multiplayer numbers, and its damage to a mission's enemies.
 fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
     ensure!(row.rounds_per_second > 0., "weapon has no rate of fire");
     let mode = match row.first_mode()?.context("weapon has no firing mode")? {
@@ -157,14 +159,15 @@ fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
         Mode::Burst(rounds) => FireMode::Burst(rounds.into()),
         Mode::Launcher => bail!("launchers are not supported"),
     };
-    let damage = row.multiplayer;
+    let falloff = |damage: Damage| Falloff {
+        near: damage.near / FULL_HEALTH,
+        near_distance: damage.near_distance,
+        far_distance: damage.far_distance,
+        far: damage.far / FULL_HEALTH,
+    };
     Ok(WeaponSpec {
-        damage: Falloff {
-            near: damage.near / FULL_HEALTH,
-            near_distance: damage.near_distance,
-            far_distance: damage.far_distance,
-            far: damage.far / FULL_HEALTH,
-        },
+        damage: falloff(row.multiplayer),
+        mission_damage: falloff(row.single_player),
         magazine: row.magazine.into(),
         reserve: u32::from(row.magazine) * u32::from(row.reserve_magazines),
         shot_interval: 1. / row.rounds_per_second,

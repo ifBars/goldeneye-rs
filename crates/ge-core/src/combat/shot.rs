@@ -53,13 +53,21 @@ pub const LIMB_DAMAGE: f32 = 0.9;
 const HEAD_SHARE: f32 = 0.15;
 const LEG_SHARE: f32 = 0.45;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Head,
+    Torso,
+    Limb,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Hit {
     pub shooter: usize,
     pub target: usize,
-    /// Fraction of full health, with distance and body part applied.
+    /// Fraction of a player's full health, with distance and body part applied.
     pub damage: f32,
-    pub head: bool,
+    pub part: Part,
     pub point: [f32; 3],
     pub distance: f32,
 }
@@ -96,19 +104,18 @@ pub fn resolve_shot(shot: &Shot, world: Option<f32>, bodies: &[(usize, Body)]) -
         (Some((target, body, distance)), _) => {
             let point = at(distance);
             let height = (point[1] - body.feet[1]) / body.height;
-            let head = height >= 1. - HEAD_SHARE;
-            let part = if head {
-                HEAD_DAMAGE
+            let (part, factor) = if height >= 1. - HEAD_SHARE {
+                (Part::Head, HEAD_DAMAGE)
             } else if height < LEG_SHARE {
-                LIMB_DAMAGE
+                (Part::Limb, LIMB_DAMAGE)
             } else {
-                1.
+                (Part::Torso, 1.)
             };
             ShotEnd::Player(Hit {
                 shooter: shot.shooter,
                 target,
-                damage: shot.damage.at(distance) * part,
-                head,
+                damage: shot.damage.at(distance) * factor,
+                part,
                 point,
                 distance,
             })
