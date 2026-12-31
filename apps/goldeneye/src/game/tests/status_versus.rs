@@ -31,6 +31,7 @@ const PLAYING: VersusStatus = VersusStatus {
     radar: Radar::Always,
     death: None,
     ended_seconds: None,
+    ending: EndingChoice::None,
 };
 
 fn frame() -> Frame<'static> {
@@ -186,6 +187,55 @@ fn a_dead_player_sees_the_killer_and_then_black() {
             .any(|layer| matches!(layer, Layer::Quad(quad) if quad.color == [0., 0., 0., 1.]))
     };
     assert!(!covers(3.6) && covers(4.));
+    let red = |seconds| {
+        draw(&dead(seconds), SPLIT, 0.).0.iter().any(
+            |layer| matches!(layer, Layer::Quad(quad) if quad.color == [0.6, 0., 0., DEATH_RED]),
+        )
+    };
+    assert!(!red(0.) && red(1.) && red(3.));
+}
+
+#[test]
+fn the_final_scoreboard_asks_each_player_to_continue() {
+    let shown = |ending, confirm| {
+        let versus = VersusStatus {
+            result: Some(MatchResult::Won),
+            ended_seconds: Some(8.),
+            ending,
+            ..PLAYING
+        };
+        lines(&PlayerStatus {
+            confirm,
+            ..status(versus, &[])
+        })
+    };
+    let has = |lines: Vec<String>, text: &str| lines.iter().any(|line| line == text);
+    assert!(has(shown(EndingChoice::Open, Some("A")), "A  Continue"));
+    assert!(!has(shown(EndingChoice::None, Some("A")), "A  Continue"));
+    assert!(has(
+        shown(EndingChoice::Made, Some("A")),
+        "Waiting for the other player"
+    ));
+}
+
+#[test]
+fn a_match_with_lives_ranks_and_lists_them() {
+    let with_lives = |score, lives| {
+        standing(1, 1, score).map(|row| Standing {
+            lives: Some(lives),
+            ..row
+        })
+    };
+    let versus = VersusStatus {
+        result: Some(MatchResult::Won),
+        ended_seconds: Some(6.),
+        ..PLAYING
+    };
+    let mut status = status(versus, &[]);
+    status.versus.as_mut().unwrap().standings = [with_lives(5, 0), with_lives(2, 3), None, None];
+    let lines = lines(&status);
+    assert_eq!(lines[..5], ["Name", "Kills", "Deaths", "Score", "Lives"]);
+    assert_eq!(lines[5..9], ["Bo", "1", "2", "3"]);
 }
 
 #[test]

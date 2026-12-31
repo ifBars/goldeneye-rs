@@ -23,6 +23,8 @@ pub struct PlayerStatus {
     pub armor: Option<f32>,
     /// The reticle, marks, messages and radar.
     pub display: Display,
+    /// What the player's button for Continue is called; `None` without one.
+    pub confirm: Option<&'static str>,
     /// Present in a versus match.
     pub versus: Option<VersusStatus>,
 }

@@ -31,7 +31,9 @@ fn the_first_step_spawns_both_players_and_opens_input() {
     versus.enter();
     assert!(versus.entrance().is_none());
     assert!(!versus.can_act(0));
-    let events = versus.step(0.016, standing(FLOOR), Vec::new()).unwrap();
+    let events = versus
+        .step(0.016, standing(FLOOR), Vec::new(), None)
+        .unwrap();
     assert_eq!(events.len(), 2);
     assert!(versus.can_act(0) && versus.can_act(1));
     assert_eq!(versus.health(1), Some(1.));
@@ -40,9 +42,11 @@ fn the_first_step_spawns_both_players_and_opens_input() {
 #[test]
 fn falling_out_of_the_map_costs_a_point() {
     let mut versus = versus();
-    versus.step(0., standing(FLOOR), Vec::new()).unwrap();
-    versus.step(2., standing(FLOOR), Vec::new()).unwrap();
-    let events = versus.step(0., standing([2., -40.]), Vec::new()).unwrap();
+    versus.step(0., standing(FLOOR), Vec::new(), None).unwrap();
+    versus.step(2., standing(FLOOR), Vec::new(), None).unwrap();
+    let events = versus
+        .step(0., standing([2., -40.]), Vec::new(), None)
+        .unwrap();
     assert_eq!(
         events,
         [Event::Died {
@@ -56,22 +60,41 @@ fn falling_out_of_the_map_costs_a_point() {
 }
 
 #[test]
-fn a_finished_match_shows_its_result_and_then_starts_again() {
+fn a_test_run_shows_the_result_and_then_starts_again() {
     let mut versus = versus();
-    versus.step(0., standing(FLOOR), Vec::new()).unwrap();
+    versus.step(0., standing(FLOOR), Vec::new(), None).unwrap();
     let limit = Rules::DEFAULT.time_limit_seconds.unwrap();
-    let events = versus.step(limit, standing(FLOOR), Vec::new()).unwrap();
+    let events = versus
+        .step(limit, standing(FLOOR), Vec::new(), None)
+        .unwrap();
     assert_eq!(events, [Event::Ended { winner: None }]);
     assert!(versus.status(0).unwrap().result.is_some());
     assert!(
         versus
-            .step(RESTART_SECONDS - 1., standing(FLOOR), Vec::new())
+            .step(RESTART_SECONDS - 1., standing(FLOOR), Vec::new(), None)
             .unwrap()
             .is_empty()
     );
-    let events = versus.step(2., standing(FLOOR), Vec::new()).unwrap();
+    let events = versus.step(2., standing(FLOOR), Vec::new(), None).unwrap();
     assert_eq!(events.len(), 2);
     assert!(versus.status(0).unwrap().result.is_none());
+}
+
+#[test]
+fn a_finished_match_leaves_once_both_players_continue() {
+    let mut versus = versus();
+    let mut step = |seconds, held| {
+        let held = Some([Some(held); MAX_PLAYERS]);
+        versus
+            .step(seconds, standing(FLOOR), Vec::new(), held)
+            .unwrap();
+        versus.evidence().left
+    };
+    step(0., false);
+    step(Rules::DEFAULT.time_limit_seconds.unwrap(), false);
+    assert!(!step(20., false), "it waits for the players");
+    assert!(!step(0.1, true));
+    assert!(step(1., false));
 }
 
 #[test]

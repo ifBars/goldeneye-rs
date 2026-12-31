@@ -21,11 +21,12 @@ it.
 - **Ammunition, clock:** clip and reserve at the lower left; time left at the upper
   left, flashing red in the last 20 seconds.
 - **Messages:** the last four eliminations, for 5 seconds each.
-- **Death:** who did it, then a fade to black before the respawn.
+- **Death:** a red view with who did it, then a fade to black before the respawn.
 - **Scoreboard:** while the button is held: Tab or 2 on the keyboard, Back on a
   generic pad, Minus on a Classic Controller, Z and A on a GameCube pad. A match
   has no permanent score on screen.
-- **Match end:** the result for 4 seconds and the scoreboard from 5 seconds.
+- **Match end:** the result for 4 seconds, and from 5 seconds the scoreboard with
+  the button to continue. A match with lives adds a column for them.
 - **Radar:** every living opponent, turning with the player. An arrowhead means
   another floor, or a player past the disc's reach. `Rules::radar` can also turn it
   off, or show opponents only where they last fired, for 3 seconds.
@@ -41,7 +42,7 @@ the disc is stored in the repository.
 
 - Inferred: straight lines between the ring's health steps, the radar's range,
   and widescreen stretching the ring and veins.
-- Authored: when each ammunition prompt shows, text heights, the scoreboard's
+- Authored: the strength of the red view, the words around Continue, when each ammunition prompt shows, text heights, the scoreboard's
   backing, the highlight on the player's own row, the darkness behind the result
   and the "eliminated" wording, which replaces the original's cause icon.
 - A left or right half uses the whole screen's layout. The original's is not known.

@@ -400,6 +400,11 @@ impl Controller {
         true
     }
 
+    /// The players have left the result of a match: cancel the session.
+    pub fn match_left(&self) -> bool {
+        self.is_active() && self.frame.match_left()
+    }
+
     /// Mission frames that ran, rather than being paced out.
     pub fn frames_ran(&self) -> u64 {
         self.frame.ran
