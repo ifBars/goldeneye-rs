@@ -1,8 +1,8 @@
 //! A multiplayer level's maps and spawn poses, for the native versus match.
 //!
 //! The level's original loader path is not reconstructed: no trigger, script or
-//! player of the level is created. Only its static maps and trigger poses are
-//! read.
+//! player of the level is created. Only its static maps, trigger poses and the
+//! objects in [`super::props`] are read.
 use super::MissionContext;
 use anyhow::{Context, Result};
 use ge_assets::{
@@ -20,7 +20,7 @@ use ge_core::{
 use serde::Serialize;
 use std::{collections::BTreeMap, path::PathBuf};
 
-const TRIGGERS: TriggerBudget = TriggerBudget {
+pub(super) const TRIGGERS: TriggerBudget = TriggerBudget {
     maps: 128,
     rows: 65_536,
     types: 65_536,

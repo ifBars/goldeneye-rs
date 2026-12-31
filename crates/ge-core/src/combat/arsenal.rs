@@ -210,28 +210,29 @@ impl Arsenal {
             self.guns.push(gun);
             return Pickup::Added;
         }
-        // Another version of a carried gun still gives its ammunition.
-        let like = same.or_else(|| {
-            self.guns
-                .iter()
-                .position(|own| own.id.inventory_key == gun.id.inventory_key)
-        });
-        let rounds = like.map_or(0, |at| self.guns[at].weapon.add_reserve(gun.ammo().total()));
+        let rounds = self.take_rounds(&mut gun);
         match (same.is_some(), rounds > 0) {
             (true, true) => Pickup::Ammunition { rounds, left: None },
-            (true, false) => Pickup::Ammunition {
+            (true, false) | (false, true) => Pickup::Ammunition {
                 rounds,
                 left: Some(gun),
             },
-            (false, true) => {
-                gun.weapon.set_ammo(Ammo::default());
-                Pickup::Ammunition {
-                    rounds,
-                    left: Some(gun),
-                }
-            }
             (false, false) => Pickup::NoRoom(gun),
         }
+    }
+
+    /// Moves the rounds of a gun lying in the level to the carried copy, one
+    /// with the same attachments if there is one. Returns how many fitted; if
+    /// any did, `gun` is left empty.
+    pub(super) fn take_rounds(&mut self, gun: &mut Gun) -> u32 {
+        let find = |same: &dyn Fn(&Gun) -> bool| self.guns.iter().position(same);
+        let like = find(&|own| own.id == gun.id)
+            .or_else(|| find(&|own| own.id.inventory_key == gun.id.inventory_key));
+        let rounds = like.map_or(0, |at| self.guns[at].weapon.add_reserve(gun.ammo().total()));
+        if rounds > 0 {
+            gun.weapon.set_ammo(Ammo::default());
+        }
+        rounds
     }
 
     /// Takes `gun` in hand in place of the current one, which is returned with
@@ -250,6 +251,28 @@ impl Arsenal {
         };
         self.switch = self.raise(0.);
         dropped
+    }
+
+    /// Takes away every gun whose inventory key is not one of `keys`. If that
+    /// includes the one in hand, the first gun left comes up.
+    pub fn keep_only(&mut self, keys: &[u32]) {
+        let kept = |gun: &Gun| keys.contains(&gun.id.inventory_key);
+        let held = self.held().filter(|gun| kept(gun)).map(Gun::id);
+        let count = self.guns.len();
+        self.guns.retain(kept);
+        if self.guns.len() == count {
+            return;
+        }
+        // A switch may be lowering towards a gun that is gone.
+        let lowering = matches!(self.switch, Switch::Lowering { .. });
+        self.held = held
+            .and_then(|id| self.guns.iter().position(|gun| gun.id == id))
+            .unwrap_or_default();
+        if self.guns.is_empty() {
+            self.switch = Switch::Idle;
+        } else if held.is_none() || lowering {
+            self.switch = self.raise(0.);
+        }
     }
 
     /// Empties the arsenal for a death and returns the gun in hand, the only one

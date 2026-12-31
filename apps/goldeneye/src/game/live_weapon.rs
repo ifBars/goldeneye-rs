@@ -6,8 +6,8 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
-        StepEvents, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights,
+        Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -118,7 +118,6 @@ impl LiveWeapon {
     }
 
     /// What the player carries, for pickups and drops.
-    #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
     }
@@ -151,10 +150,6 @@ impl LiveWeapon {
 
     /// How steady the gun is, from 0 to 1, for the reticle's arms. `None`
     /// without a gun.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "The match display will draw it.")
-    )]
     pub fn accuracy(&self) -> Option<f32> {
         Some(self.accuracy.value(&self.steadiness()?))
     }
@@ -189,8 +184,12 @@ impl LiveWeapon {
         self.guns.held().map(Gun::ammo)
     }
 
+    /// The held gun's inventory key; zero for one without a source row.
+    pub fn held_key(&self) -> Option<u32> {
+        Some(self.guns.held()?.id().inventory_key)
+    }
+
     /// What the latest step did, for sounds and animation.
-    #[expect(dead_code, reason = "The mission sound queue will read it.")]
     pub fn events(&self) -> StepEvents {
         self.events
     }
@@ -265,9 +264,31 @@ impl LiveWeapon {
         context: &MissionContext,
         shot: &Shot,
         bodies: &[(usize, Body)],
-    ) -> ShotEnd {
-        let level = level_distance(context, shot);
-        self.land(shot, level, bodies)
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
+        let level = level_distance(context, shot.origin, shot.direction, shot.range);
+        self.land_among(shot, level, bodies, boards)
+    }
+
+    /// Also returns the board the shot ended on, if it met one. A board stops
+    /// a shot as the level does.
+    fn land_among(
+        &mut self,
+        shot: &Shot,
+        level: Result<Option<f32>>,
+        bodies: &[(usize, Body)],
+        boards: &[Board],
+    ) -> (ShotEnd, Option<usize>) {
+        // Without the level, a board behind a wall must not count.
+        let nearest = match &level {
+            Ok(limit) => nearest_board(shot, *limit, boards.iter().copied()),
+            Err(_) => None,
+        };
+        let Some((board, distance)) = nearest else {
+            return (self.land(shot, level, bodies), None);
+        };
+        let end = self.land(shot, Ok(Some(distance)), bodies);
+        (end, matches!(end, ShotEnd::World { .. }).then_some(board))
     }
 
     fn land(
@@ -360,24 +381,24 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
     }
 }
 
-/// Distance to the static level along a shot, from the maps of `context`.
 /// The level does not block the way between two points.
 pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> Result<bool> {
     let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
-    Ok(level_parameter(context, from, delta)?.is_none())
+    let length = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if length <= 0. {
+        return Ok(true);
+    }
+    let direction = delta.map(|v| v / length);
+    Ok(level_distance(context, from, direction, length)?.is_none())
 }
 
-fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
-    let delta = shot.direction.map(|value| value * shot.range);
-    let parameter = level_parameter(context, shot.origin, delta)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
-}
-
-/// How far along `delta` the level is met, from 0 to 1.
-fn level_parameter(
+/// Distance to the static level along a unit direction, up to `range`, from the
+/// maps of `context`.
+pub(super) fn level_distance(
     context: &MissionContext,
     origin: [f32; 3],
-    delta: [f32; 3],
+    direction: [f32; 3],
+    range: f32,
 ) -> Result<Option<f32>> {
     let maps = context.trigger_maps()?;
     let selected = select_loaded_world(maps.len(), origin, |index| {
@@ -387,13 +408,9 @@ fn level_parameter(
             maximum: bits[1].map(f32::from_bits),
         })
     })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
     let line = LineSnapshot {
         origin,
-        delta,
+        delta: direction.map(|value| value * range),
         constructor_delta: None,
         maximum_parameter: 1.,
         filter_slot: LINE_FILTER_SLOT,
@@ -402,7 +419,15 @@ fn level_parameter(
         excluded_any: 0,
         stop_first_raw: 0,
     };
-    crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)
+    let level = match selected.map(|index| &maps[index]) {
+        Some(map) => {
+            crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?
+        }
+        None => None,
+    };
+    let prop = context.props().line(context, &line)?;
+    let nearest = [level, prop].into_iter().flatten().reduce(f32::min);
+    Ok(nearest.map(|parameter| parameter * range))
 }
 
 #[cfg(test)]

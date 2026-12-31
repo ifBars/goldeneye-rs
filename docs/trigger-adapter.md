@@ -134,14 +134,38 @@ in-mission frame in the `WorldTreePass` slot, before the player moves. If the
 graph cannot be built, the mission runs without triggers and the session
 evidence says why.
 
-In hidden runs of the real Tutorial the graph builds and no script halts, but no
-objective starts and no trigger asks for a hint. Triggers stall on the kind steps
-of the character spawns and on kind Radius88, which has no rules yet, and two
-trigger sequences could not be read.
+The opening objectives hang on a sequence. The StartPoint's script enables a
+Generic without a radius, which activates at once and creates the sequence its
+`+0x78` names. That sequence messages the Generic back, and the Generic's script
+sets the first objective and, some seconds later, the second. The host plays such
+sequences. In hidden runs of the real Tutorial at `cd5f891` the Generic activated
+on the first pass and received both messages, at passes 1 and 366. Sequences did
+not wait yet at that commit, so the range targets also reported hits that never
+happened. The second objective
+waits for the P99 of a `Range27`. The host gives such guns by the rules in
+[combat](combat.md#pickups), and a script asking for the default weapon gets yes
+while it is in hand and up. Opcode 0x79 takes every other gun away. Unlimited rounds are cut to a full gun.
+
+A sequence waits at its wait records: for a resource, a message, a time, a shot or
+forever. Messages 3 to 12 jump to its segments. The order of commands within a
+frame is the stored one.
+
+An `Actor12` spawner orders its character (`live_triggers/character.rs`) and
+hears back where it is, its script events and its end. Until something calls
+`serve_characters`, no spawn succeeds and the spawner is listed as unanswered.
+A state change (event 0x10c) puts the state in script variable 4; a death (0x103)
+carries nothing.
+
+A shooting-range target is an upright box with the original board's size
+(`live_triggers/target.rs`). It is there, and drawn, only while its sequence waits
+for a shot; the original swings the model up and down on a hinge. A player's
+bullet that meets it before the level or a body opens the wait. Scripts read
+crouching and aiming down the sights from the live player.
 
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
-`unread_sequences` each sequence with its reason, and `timeline` the pass at
+`unread_sequences` each sequence with its reason, `objective_changes` every
+objective's state changes, and `timeline` the pass at
 which each trigger first activated, received a message, finished or stalled.
 
 On a [split screen](split-screen.md) the triggers see the first player only.
@@ -162,8 +186,13 @@ These answers are host choices or inferences, not reconstructed behaviour:
 - The difficulty is the one New Game asked for.
 - A sequence plays its clock and its messages, without pictures or sound. Only
   a record with exactly one message and one selector is accepted.
+- Command `0x16000054` holds a sequence's clock while its resource is zero.
+- Only a Radius03 records that its sequence ended; a Generic just lets go of it.
+- A sequence file the level did not retain is read once at load.
+- Actor12's frame test counts tree passes, and its room test always passes.
+- A Generic whose sequence cannot be read goes on without it.
 
-Sounds, item spawns, HUD markers and checkpoint stores are reached and counted
+Sounds, item spawns, HUD markers, the map overlay and checkpoint stores are reached and counted
 as omitted. Pickups, enemies, line of sight, Radius74 and the default-weapon
 query have no provider, so triggers that need them stall, and the evidence names
 the missing input.

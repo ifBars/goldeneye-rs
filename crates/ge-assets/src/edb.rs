@@ -446,6 +446,24 @@ impl Edb {
         )
     }
 
+    /// Objects named by one map's trigger records of one native type.
+    pub fn mission_trigger_objects(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<Vec<crate::mission::common_triggers::TriggerObject>>> {
+        crate::mission::common_triggers::read_objects(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
     /// Trigger record counts per native type for one map.
     pub fn mission_trigger_type_counts(
         &self,
@@ -809,6 +827,17 @@ impl Edb {
             hash,
             policy,
         )
+    }
+    /// Separately placed entities of this file as one scene without a map.
+    pub fn objects_scene(&self, objects: &[(u32, [f32; 16])]) -> Result<crate::scene::Scene> {
+        let mut entities = Vec::with_capacity(objects.len());
+        for &(reference, model) in objects {
+            let entity = self
+                .entity_reference(reference)?
+                .context("scene object is absent")?;
+            entities.push((entity.entity.address as usize, model));
+        }
+        crate::scene::read_objects(&self.data, &self.tables, &self.textures, &entities)
     }
     pub fn map_placements(&self, hash: u32) -> Result<Vec<crate::scene::Placement>> {
         crate::scene::read_placements(&self.data, &self.tables, hash)

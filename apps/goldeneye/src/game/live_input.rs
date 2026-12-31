@@ -14,6 +14,7 @@ use ge_core::input::{
     resolve_look_layout, select_preset,
 };
 
+use super::presentation::AimPoint;
 use crate::gameplay_input::{
     channel::HostChannel,
     player::{FRAME_CONTEXT, PlayerInput, Source},
@@ -42,6 +43,18 @@ pub(super) struct Frame {
     pub pointer_valid: bool,
     /// Internal buttons down this frame.
     pub held: Buttons,
+}
+
+impl Frame {
+    /// Where the player aims, which also places the reticle: the middle of the
+    /// view for sticks and centred aiming, or else the pointer, if there is one.
+    pub fn aim_point(&self, middle: bool) -> Option<AimPoint> {
+        if middle {
+            Some(AimPoint::Angles([0.; 2]))
+        } else {
+            self.pointer_valid.then_some(AimPoint::Screen(self.cursor))
+        }
+    }
 }
 
 /// The player's dual-analog flag: a GameCube channel or a Classic record.

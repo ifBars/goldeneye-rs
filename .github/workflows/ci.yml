@@ -1,5 +1,15 @@
 name: Rust workspace
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  # No branch filter, so pull requests stacked on another branch run too.
+  pull_request:
+  workflow_dispatch:
+# A newer commit replaces a pull request's older run. Every commit on main keeps
+# its own run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
 jobs:

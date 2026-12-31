@@ -17,6 +17,20 @@ pub use spawn::Pose;
 /// A player at or below this fraction of full health dies, as in the original.
 const DEATH_HEALTH: f32 = 0.001;
 
+/// Most players in one local match.
+pub const MAX_PLAYERS: usize = 4;
+
+/// Whom each player's radar shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Radar {
+    /// There is no radar.
+    Off,
+    /// Only where an opponent last fired, for a few seconds.
+    WhileFiring,
+    #[default]
+    Always,
+}
+
 /// Match settings. `None` turns the matching rule off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rules {
@@ -28,6 +42,7 @@ pub struct Rules {
     /// Time after a spawn during which damage is ignored.
     pub spawn_protection_seconds: f32,
     pub regeneration: Option<Regeneration>,
+    pub radar: Radar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,12 +66,13 @@ impl Rules {
             delay_seconds: 4.,
             per_second: 0.18,
         }),
+        radar: Radar::Always,
     };
 
     fn validate(&self) -> Result<()> {
         let valid = |value: f32| value.is_finite() && value >= 0.;
         ensure!(
-            (1..=4).contains(&self.players),
+            (1..=MAX_PLAYERS).contains(&self.players),
             "a local match needs one to four players"
         );
         ensure!(self.target_score > 0, "match target score is not positive");
@@ -109,7 +125,7 @@ pub enum MatchResult {
 }
 
 /// What one player's half of the screen shows about the match.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct VersusStatus {
     pub score: i32,
     /// The best score among the other players.
@@ -119,13 +135,39 @@ pub struct VersusStatus {
     /// Time until this player returns, while dead.
     pub respawn_seconds: Option<f32>,
     pub result: Option<MatchResult>,
+    /// This player's place in `standings`.
+    pub slot: usize,
+    pub standings: [Option<Standing>; MAX_PLAYERS],
+    /// While dead in a running match.
+    pub death: Option<Death>,
+    pub radar: Radar,
+    /// Time since the match ended.
+    pub ended_seconds: Option<f32>,
+}
+
+/// One scoreboard row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Standing {
+    pub kills: u32,
+    pub deaths: u32,
+    pub score: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Death {
+    /// `None` for a suicide.
+    pub killer: Option<usize>,
+    /// Time since it happened.
+    pub seconds: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Player {
     health: f32,
     score: i32,
+    kills: u32,
     deaths: u32,
+    killer: Option<usize>,
     /// Remaining respawn delay; `None` while alive.
     respawn: Option<f32>,
     protection: f32,
@@ -136,7 +178,9 @@ impl Player {
     const NEW: Self = Self {
         health: 0.,
         score: 0,
+        kills: 0,
         deaths: 0,
+        killer: None,
         respawn: Some(0.),
         protection: 0.,
         since_damage: 0.,
@@ -159,6 +203,7 @@ pub struct Match {
     players: Vec<Player>,
     spawns: spawn::Chooser,
     elapsed: f32,
+    ended_seconds: f32,
     phase: Phase,
 }
 
@@ -171,6 +216,7 @@ impl Match {
             spawns: spawn::Chooser::new(spawns, seed)?,
             rules,
             elapsed: 0.,
+            ended_seconds: 0.,
             phase: Phase::Waiting,
         })
     }
@@ -179,7 +225,17 @@ impl Match {
     pub fn restart(&mut self) {
         self.players.fill(Player::NEW);
         self.elapsed = 0.;
+        self.ended_seconds = 0.;
         self.phase = Phase::Waiting;
+    }
+
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    /// Time since the match ended; 0 while it runs.
+    pub fn ended_seconds(&self) -> f32 {
+        self.ended_seconds
     }
 
     pub fn is_over(&self) -> bool {
@@ -231,6 +287,23 @@ impl Match {
                 .map(|limit| (limit - self.elapsed).max(0.)),
             respawn_seconds: player.respawn.filter(|_| result.is_none()),
             result,
+            slot,
+            standings: std::array::from_fn(|slot| {
+                self.players.get(slot).map(|player| Standing {
+                    kills: player.kills,
+                    deaths: player.deaths,
+                    score: player.score,
+                })
+            }),
+            death: player
+                .respawn
+                .filter(|_| self.phase == Phase::Running)
+                .map(|left| Death {
+                    killer: player.killer,
+                    seconds: self.rules.respawn_seconds - left,
+                }),
+            radar: self.rules.radar,
+            ended_seconds: self.is_over().then_some(self.ended_seconds),
         })
     }
 
@@ -268,8 +341,15 @@ impl Match {
             // The original's score is kills minus suicides.
             let killer = hit.attacker.filter(|&slot| slot != hit.victim);
             match killer {
-                Some(slot) => self.players[slot].score += 1,
-                None => victim.score -= 1,
+                Some(slot) => {
+                    victim.killer = Some(slot);
+                    self.players[slot].score += 1;
+                    self.players[slot].kills += 1;
+                }
+                None => {
+                    victim.killer = None;
+                    victim.score -= 1;
+                }
             }
             events.push(Event::Died {
                 slot: hit.victim,
@@ -299,7 +379,10 @@ impl Match {
         );
         let mut events = Vec::new();
         match self.phase {
-            Phase::Ended { .. } => return Ok(events),
+            Phase::Ended { .. } => {
+                self.ended_seconds += seconds;
+                return Ok(events);
+            }
             Phase::Waiting => self.phase = Phase::Running,
             Phase::Running => {
                 self.elapsed += seconds;

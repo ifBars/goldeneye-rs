@@ -17,6 +17,7 @@ mod frontend_title;
 mod frontend_title_audit;
 mod frontend_window;
 mod game;
+mod game_audio;
 mod gameplay_input;
 mod geometry_source;
 mod goal_request;
@@ -95,6 +96,11 @@ enum Command {
     VersusMaps {
         #[command(flatten)]
         options: mission::arena::Options,
+    },
+    /// Search multiplayer levels for places where a player falls out of the map.
+    VersusFloors {
+        #[command(flatten)]
+        options: mission::floors::Options,
     },
     /// Check the local title visual program through repeated holds, color loops and its outro.
     FrontendTitleAudit {
@@ -452,6 +458,7 @@ fn main() -> Result<()> {
         Command::Play { options } => frontend::run(options)?,
         Command::MissionContext { options } => mission::cli::run(options)?,
         Command::VersusMaps { options } => mission::arena::run(options)?,
+        Command::VersusFloors { options } => mission::floors::run(options)?,
         Command::FrontendTitleAudit { disc, output } => {
             let mut assets = GameAssets::open(&disc, "Filelist.bin")?;
             anyhow::ensure!(

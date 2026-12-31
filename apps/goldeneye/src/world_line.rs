@@ -278,6 +278,37 @@ pub(crate) fn map_parameter(edb: &Edb, map: u32, input: &LineSnapshot) -> Result
         .context("line hit has no parameter")?;
     Ok(Some(parameter as f32))
 }
+/// Where the line first meets one placed object, as a fraction of `delta`.
+pub(crate) fn object_parameter(
+    edb: &Edb,
+    root: u32,
+    model: &[f32; 16],
+    input: &LineSnapshot,
+) -> Result<Option<f32>> {
+    input.validate()?;
+    let mut runtime = Runtime {
+        edb,
+        input,
+        state: State {
+            maximum_parameter: input.maximum_parameter,
+            world_bounds: line_bounds::endpoint_bounds(input.origin, input.delta, 1.)?,
+            hit: None,
+            world_normal: None,
+            binding: None,
+        },
+        meshes: crate::line_mesh::Meshes::default(),
+        roots: Vec::new(),
+    };
+    let [x, y, z] = input.origin;
+    let [dx, dy, dz] = input.delta;
+    let (origin, delta) = line_frame::working([x, y, z, 1.], [dx, dy, dz, 0.], model)?;
+    runtime.root(root, origin, delta)?;
+    Ok(runtime
+        .state
+        .hit
+        .is_some()
+        .then_some(runtime.state.maximum_parameter))
+}
 pub fn query_map(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Value> {
     input.validate()?;
     let spatial = edb.map_spatial(map)?;

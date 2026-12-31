@@ -25,13 +25,11 @@ fn areas_are_window_fractions() {
 }
 
 #[test]
-fn the_split_field_of_view_narrows_and_widens_evenly() {
+fn a_half_is_magnified_like_the_originals() {
+    assert!((split_fov(49.) - 33.8).abs() < 0.05);
+    // The same factor at any angle, so aimed zoom keeps its strength.
     let tangent = |degrees: f32| (degrees.to_radians() * 0.5).tan();
-    let (full, split) = (55., split_fov(55.));
-    assert!((40. ..41.).contains(&split));
-    // Twice the aspect at 1/sqrt(2) of the height: sqrt(2) times the width.
-    let (tall, wide) = (tangent(split) / tangent(full), 2. * tangent(split));
-    assert!((tall * wide / tangent(full) - 1.).abs() < 1e-5);
+    assert!((tangent(20.) / tangent(split_fov(20.)) - 1.5).abs() < 1e-4);
 }
 
 /// The mouse player's pointer covers all of their half and none of the other.

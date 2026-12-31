@@ -169,6 +169,112 @@ pub fn read_bank_sound(
             && (wave_at - wave_directory).is_multiple_of(40),
         "sound wave reference outside directory"
     );
+    wave_info(file_bytes, &h, sound_hash, wave_at, &mut read)
+}
+
+/// One resident wave of a retained bank. `sound_hash` only labels the result.
+pub fn read_resident_wave(
+    wave: crate::sound_bank::Wave<'_>,
+    bank: crate::sound_bank::View<'_>,
+    sound_hash: u32,
+) -> Result<NgcaInfo> {
+    let bytes = bank.bytes();
+    let mut read = |at: u64, n: usize| -> Result<Vec<u8>> {
+        let at = usize::try_from(at)?;
+        let end = at.checked_add(n).context("sound bank range overflow")?;
+        Ok(bytes
+            .get(at..end)
+            .context("sound bank range outside bank")?
+            .to_vec())
+    };
+    let h = read(0x800, 0x54)?;
+    let directory = relative(0x838, be32(&h, 0x38)?)?;
+    let wave_at = directory + wave.index() as u64 * 40;
+    let info = wave_info(bytes.len() as u64, &h, sound_hash, wave_at, &mut read)?;
+    for channel in 0..u64::from(info.channels) {
+        // The header repeats the first block's predictor and scale. Data read
+        // from anywhere else would decode to loud noise.
+        let at = info.data_offset + channel * info.channel_stride;
+        ensure!(
+            read(at + 0x2e, 2)? == [0, read(at + 0x40, 1)?[0]],
+            "NGCA header does not match its first block"
+        );
+    }
+    Ok(info)
+}
+
+/// Whether the wave is plain samples, for [`read_pcm_wave`]. Bit three marks a
+/// looping wave, as it does for NGCA.
+pub fn is_pcm_wave(wave: crate::sound_bank::Wave<'_>) -> bool {
+    wave.codec_raw() & !8 == 0x17
+}
+
+/// All samples of a resident big-endian 16-bit wave, whose payload is padded to
+/// 32 bytes. How two channels are laid out is not known, so only mono is read.
+pub fn read_pcm_wave(
+    wave: crate::sound_bank::Wave<'_>,
+    bank: crate::sound_bank::View<'_>,
+) -> Result<PcmChunk> {
+    ensure!(is_pcm_wave(wave), "wave is not plain samples");
+    ensure!(wave.channels_raw() == 1, "only mono plain samples are read");
+    let bytes = bank.bytes();
+    let header = bytes.get(0x800..0x854).context("truncated sound bank")?;
+    let directory = relative(0x838, be32(header, 0x38)?)?;
+    let at = usize::try_from(directory)? + wave.index() * 40;
+    let row = bytes.get(at..at + 40).context("truncated wave row")?;
+    let frame_count = usize::try_from(be32(row, 4)?)?;
+    let sample_rate = u32::from(u16::from_be_bytes([row[0x18], row[0x19]]));
+    ensure!(
+        frame_count > 0 && (1000..=192000).contains(&sample_rate),
+        "invalid plain sample count/rate"
+    );
+    let size = usize::try_from(be32(row, 0x20)?)?;
+    let used = frame_count
+        .checked_mul(2)
+        .context("plain sample size overflow")?;
+    ensure!(
+        used.checked_next_multiple_of(32) == Some(size),
+        "plain sample count differs from its payload"
+    );
+    let start = usize::try_from(be32(header, 0x50)?)?
+        .checked_add(usize::try_from(be32(row, 0x1c)?)?)
+        .context("plain sample offset overflow")?;
+    let end = start.checked_add(used).context("plain sample overflow")?;
+    let data = bytes.get(start..end).context("wave outside bank")?;
+    let samples: Vec<i16> = data
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| i16::from_be_bytes(pair))
+        .collect();
+    // Sound is smoother in its real byte order; the other one is loud noise.
+    let roughness = |of: fn(i16) -> i16| -> u64 {
+        samples
+            .windows(2)
+            .map(|pair| u64::from(of(pair[0]).abs_diff(of(pair[1]))))
+            .sum()
+    };
+    ensure!(
+        roughness(|sample| sample) <= roughness(i16::swap_bytes),
+        "plain samples look byte-swapped"
+    );
+    Ok(PcmChunk {
+        first_frame: 0,
+        sample_rate,
+        channels: 1,
+        frame_count,
+        samples,
+    })
+}
+
+fn wave_info(
+    file_bytes: u64,
+    h: &[u8],
+    sound_hash: u32,
+    wave_at: u64,
+    mut read: &mut impl FnMut(u64, usize) -> Result<Vec<u8>>,
+) -> Result<NgcaInfo> {
+    let resource_hash = be32(h, 0xc)?;
     let wave = bounded_read(&mut read, file_bytes, wave_at, 40)?;
     let codec_raw = wave[0x1a];
     ensure!(
@@ -197,8 +303,8 @@ pub fn read_bank_sound(
         channel_stride >= 0x40 + encoded,
         "NGCA sample count exceeds channel payload"
     );
-    let audio_base = u64::from(be32(&h, 0x50)?);
-    let audio_bytes = u64::from(be32(&h, 0x4c)?);
+    let audio_base = u64::from(be32(h, 0x50)?);
+    let audio_bytes = u64::from(be32(h, 0x4c)?);
     ensure!(
         audio_base
             .checked_add(audio_bytes)
@@ -220,10 +326,8 @@ pub fn read_bank_sound(
             data_offset + u64::from(channel) * channel_stride,
             0x40,
         )?;
-        ensure!(
-            &ch[..4] == b"NGCA" && be32(&ch, 8)? == u32::from(channels),
-            "NGCA channel header mismatch"
-        );
+        // The words at +4 and +8 are play positions, not sizes or channels.
+        ensure!(&ch[..4] == b"NGCA", "NGCA channel header mismatch");
         // The confirmed title asset starts with zero histories. Their nonzero
         // header interpretation is deliberately unsupported until reconstructed.
         ensure!(

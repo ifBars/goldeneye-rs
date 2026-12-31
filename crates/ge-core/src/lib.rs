@@ -20,4 +20,5 @@ pub mod mission;
 pub mod movement;
 pub mod navigation;
 pub mod profile;
+pub mod sound;
 pub mod versus;

@@ -5,13 +5,17 @@
 //! follows the last device used. The chosen record still goes through the
 //! original channel reader.
 use super::{
+    bindings::{ClassicButton, RemoteButton},
     channel::HostChannel,
     devices::{ChannelFrame, ChannelInput, Family, PadSnapshot, WiiAttachment, button},
     keyboard::Activity,
 };
 use ge_core::{
     frontend::Input as MenuInput,
-    input::{Buttons, ControlDevice, DEFAULT_AXIS_REMAP, RemoteFrameContext, RemoteStatus},
+    input::{
+        Buttons, ControlDevice, DEFAULT_AXIS_REMAP, RemoteExtension, RemoteFrameContext,
+        RemoteStatus,
+    },
 };
 use std::time::Duration;
 
@@ -28,6 +32,9 @@ pub enum Source {
     /// The gamepad on this input-manager channel.
     Pad(u8),
 }
+
+/// Z and A in the PAD button word.
+const GAMECUBE_Z_A: u16 = 0x0110;
 
 /// One frame of the active device for the local player.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +54,22 @@ impl PlayerInput {
             instance: None,
             device: ControlDevice::Remote,
             sample: ChannelInput::Remote(sample),
+        }
+    }
+
+    /// The scoreboard button is down: the Remote's 2 (the Tab key), a Classic's
+    /// Minus (Back on a generic pad) or the GameCube's Z and A, as in the
+    /// original's default layouts. It is read here rather than with the
+    /// mission's buttons because it also works for a dead player.
+    pub fn scoreboard(&self) -> bool {
+        match &self.sample {
+            ChannelInput::Remote(remote) => match remote.extension {
+                RemoteExtension::Classic(classic) => {
+                    classic.hold & ClassicButton::Minus.kpad_bit() != 0
+                }
+                _ => remote.hold & RemoteButton::Two.kpad_bit() != 0,
+            },
+            ChannelInput::GameCube(pad) => pad.buttons & GAMECUBE_Z_A == GAMECUBE_Z_A,
         }
     }
 }
