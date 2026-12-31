@@ -24,9 +24,20 @@ the heights that divide the body are authored.
   switches take as long as each gun's own arm animations: the times are the
   events in their scripts (`weapon_static::arm_times`). If those cannot be read,
   the game says so and uses authored times. These rules follow
-  the original; the switch button (the 1 key, a pad's top face button) is
-  authored. Nothing
-  places or drops guns in the world yet.
+  the original. Next gun is D-pad right on a pad, as in the original's presets,
+  and also the top face button; on the keyboard it is the 1 key. Nothing places
+  or drops guns in the world yet.
+- `Grenades` is the throwing hand and `Frag` a grenade in the world. A spawn
+  brings two. The grenade button (G, or a pad's right shoulder) puts the gun
+  away; the pin comes out after 0.3 seconds and starts a 3 second fuse, letting
+  go throws from 0.6 seconds on, and the gun comes back. Holding on too long
+  bursts it in the hand, and a dying player drops one whose pin is out. It flies
+  as a small sphere at 19 units a second, or 10 at a target nearer than 4.5, and
+  keeps 35% of its speed into a surface and half of its speed along it. A blast
+  does 1.5 times full health within 3 units of a player's feet and nothing at 6,
+  to its thrower too. One line, from just above the blast to a metre above the
+  feet, decides cover. These numbers are the original's. Its spin, and starting
+  the flight at the hand instead of the eye, are missing.
 - `Sights` raises the gun while aim is held: 0.24 seconds in and 0.2 out, as in
   the original. The view narrows from 49 degrees to the gun's own angle, which
   comes from its row. The easing between them is authored. Reloading, switching
@@ -61,7 +72,10 @@ steps it after that player's camera is committed:
 4. Aim is the right mouse button or the left trigger. `LiveWeapon::raised` hands
    the zoom to the player's camera and to the next frame's movement, which walks
    at the aiming speed. See [aiming](aiming.md) for how it slows turning.
-5. An orange dot marks each impact for 0.6 seconds, visible through walls.
+5. `live_grenades.rs` steps every grenade against the same level lines and gives
+   its damage to the match with the frame's shots. Grenades and blasts are drawn
+   as plain cubes, which are stand-ins.
+6. An orange dot marks each impact for 0.6 seconds, visible through walls.
 
 A match must resolve every player's shot against the same bodies before it
 applies damage, so frame order cannot decide a duel.

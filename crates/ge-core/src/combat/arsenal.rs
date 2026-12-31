@@ -68,6 +68,8 @@ enum Switch {
     Idle,
     /// The gun in hand goes away, and `next` follows.
     Lowering { left: f32, next: usize },
+    /// Out of the way for a grenade.
+    Away,
     /// The gun in hand comes up.
     Raising { left: f32 },
 }
@@ -118,6 +120,7 @@ impl Arsenal {
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
         match self.switch {
             Switch::Idle => {}
+            Switch::Away => return StepEvents::default(),
             Switch::Lowering { left, next } => {
                 let left = left - dt;
                 self.switch = if left > 0. {
@@ -150,7 +153,7 @@ impl Arsenal {
     /// there is another gun.
     pub fn switch_next(&mut self) -> bool {
         let count = self.guns.len();
-        if count < 2 {
+        if count < 2 || self.switch == Switch::Away {
             return false;
         }
         self.switch = if let Switch::Lowering { left, next } = self.switch {
@@ -167,6 +170,19 @@ impl Arsenal {
             }
         };
         true
+    }
+
+    /// Puts the gun away for a grenade, dropping any reload or switch.
+    pub fn put_away(&mut self) {
+        if let Some(gun) = self.guns.get_mut(self.held) {
+            gun.weapon.stow();
+        }
+        self.switch = Switch::Away;
+    }
+
+    /// Takes the gun out again after [`Self::put_away`].
+    pub fn take_out(&mut self) {
+        self.switch = self.raise(0.);
     }
 
     /// The gun now in hand comes up, `late` seconds (negative) into it.

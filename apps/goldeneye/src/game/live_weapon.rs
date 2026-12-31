@@ -4,26 +4,28 @@
 //! fire and reload buttons follow the original presets.
 use anyhow::Result;
 use ge_core::{
-    collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
-        StepEvents, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Shot, ShotEnd,
+        Sights, Steadiness, StepEvents, Toss, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
 
 use super::{
+    level_line,
     live_input::Presses,
     presentation::{AimPoint, CameraSnapshot},
 };
-use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
+use crate::{gameplay_input::aim::Raised, mission::MissionContext};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
 const MAX_IMPACTS: usize = 8;
-/// The grenade line's component filter, the only original line caller read.
-const LINE_FILTER_SLOT: u32 = 1;
+/// Frag grenades handed out with the guns, as in every ordinary loadout.
+const SPAWN_GRENADES: u32 = 2;
+/// How far ahead a throw looks for a target.
+const TARGET_REACH: f32 = 10.;
 
 /// How a player stands this frame.
 #[derive(Debug, Clone, Copy)]
@@ -44,6 +46,8 @@ pub(crate) struct Evidence {
     /// Shots whose level query failed; they pass through walls.
     pub level_query_failures: u64,
     pub reloads: u64,
+    /// Grenades that left the hand or went off in it.
+    pub grenades: u64,
     pub ammo: Option<Ammo>,
     /// The gun in hand's arm animation times.
     pub handling: Option<Handling>,
@@ -86,6 +90,9 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct LiveWeapon {
     guns: Arsenal,
+    grenades: Grenades,
+    /// What the throwing hand did in the latest step.
+    toss: Option<Toss>,
     sights: Sights,
     accuracy: Accuracy,
     crouched: bool,
@@ -101,6 +108,8 @@ impl LiveWeapon {
     /// Replaces everything carried, as on a spawn.
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
+        self.grenades = Grenades::new(SPAWN_GRENADES);
+        self.toss = None;
         self.accuracy = Accuracy::default();
         self.note_gun();
     }
@@ -186,6 +195,55 @@ impl LiveWeapon {
         self.impacts
     }
 
+    /// Grenades left, for the display.
+    #[expect(dead_code, reason = "The match display will draw it.")]
+    pub fn grenades(&self) -> u32 {
+        self.grenades.count()
+    }
+
+    fn throw(&mut self, held: Option<(ControlDevice, Buttons)>, dt: f32) {
+        let button = held.and_then(|(device, held)| grenade_button(device, held));
+        let pressed = button.is_some_and(|button| self.presses.pressed(held, button));
+        self.toss = self.grenades.step(pressed, button.is_some(), dt);
+        match self.toss {
+            Some(Toss::Started) => self.guns.put_away(),
+            Some(Toss::Finished) => self.guns.take_out(),
+            Some(Toss::Thrown { .. } | Toss::Burst) => self.evidence.grenades += 1,
+            None => {}
+        }
+    }
+
+    /// The grenade that left the hand in the latest [`Self::step`].
+    pub fn thrown(
+        &self,
+        owner: usize,
+        view: &View,
+        context: &MissionContext,
+    ) -> Result<Option<Frag>> {
+        let eye = view.camera.view.eye;
+        Ok(match self.toss {
+            Some(Toss::Thrown { fuse }) => {
+                // With the pointer off the screen it goes straight ahead.
+                let aim = view.aim.unwrap_or(AimPoint::Angles([0.; 2]));
+                let direction = aim.direction(&view.camera, view.aspect)?;
+                // A level that cannot be read only costs the softer throw.
+                let target = level_line::trace(context, eye, direction, TARGET_REACH)
+                    .ok()
+                    .flatten()
+                    .map(|contact| contact.distance);
+                Some(Frag::thrown(owner, eye, direction, target, fuse))
+            }
+            Some(Toss::Burst) => Some(Frag::dropped(owner, eye, 0.)),
+            _ => None,
+        })
+    }
+
+    /// The live grenade a dying player lets go of at `position`.
+    pub fn drop_grenade(&mut self, owner: usize, position: [f32; 3]) -> Option<Frag> {
+        let fuse = self.grenades.drop_live()?;
+        Some(Frag::dropped(owner, position, fuse))
+    }
+
     /// Reads one frame of buttons and returns the shot that leaves, if any.
     /// `held` is `None` when the player read no input this frame.
     pub fn step(
@@ -198,7 +256,8 @@ impl LiveWeapon {
         self.impacts.age(dt);
         self.events = StepEvents::default();
         let controls = controls(held, &self.presses);
-        if held.is_some_and(|(device, _)| self.presses.pressed(held, switch_button(device))) {
+        self.throw(held, dt);
+        if switch_buttons(held).any(|button| self.presses.pressed(held, button)) {
             self.guns.switch_next();
         }
         self.presses.end_frame(held);
@@ -249,7 +308,8 @@ impl LiveWeapon {
         shot: &Shot,
         bodies: &[(usize, Body)],
     ) -> ShotEnd {
-        let level = level_distance(context, shot);
+        let level = level_line::trace(context, shot.origin, shot.direction, shot.range)
+            .map(|contact| contact.map(|contact| contact.distance));
         self.land(shot, level, bodies)
     }
 
@@ -319,14 +379,29 @@ const fn aim_button(device: ControlDevice) -> Buttons {
     }
 }
 
-/// Next weapon. Authored: which button the original presets use for it has not
-/// been read. It is the 1 key, a generic pad's top face button and the
-/// GameCube's Y.
-const fn switch_button(device: ControlDevice) -> Buttons {
-    match device {
-        ControlDevice::Remote | ControlDevice::Classic => Buttons::ONE_X,
+/// Next weapon: D-pad down on the Remote and right on the others in the
+/// original's presets. The Remote's 1, which is the 1 key, and a pad's top face
+/// button are the host's own.
+fn switch_buttons(held: Option<(ControlDevice, Buttons)>) -> impl Iterator<Item = Buttons> {
+    let buttons: &[Buttons] = match held {
+        Some((ControlDevice::Remote, _)) => &[Buttons::DPAD_DOWN, Buttons::ONE_X],
+        Some((ControlDevice::Classic, _)) => &[Buttons::DPAD_RIGHT, Buttons::ONE_X],
+        Some((ControlDevice::GameCube, _)) => &[Buttons::DPAD_RIGHT],
+        None => &[],
+    };
+    buttons.iter().copied()
+}
+
+/// The grenade button of the fresh profile's preset, if it is down.
+fn grenade_button(device: ControlDevice, held: Buttons) -> Option<Buttons> {
+    let button = match device {
+        ControlDevice::Remote => Buttons::PLUS,
+        ControlDevice::Classic => Buttons::R,
+        // Read only while Z is up.
+        ControlDevice::GameCube if held.contains(Buttons::ZR) => return None,
         ControlDevice::GameCube => Buttons::TWO_Y,
-    }
+    };
+    held.contains(button).then_some(button)
 }
 
 fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Controls {
@@ -341,36 +416,6 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
         reload_pressed: presses.pressed(held, reload)
             && !(matches!(device, ControlDevice::GameCube) && buttons_held.contains(Buttons::ZR)),
     }
-}
-
-/// Distance to the static level along a shot, from the maps of `context`.
-fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
-    let maps = context.trigger_maps()?;
-    let selected = select_loaded_world(maps.len(), shot.origin, |index| {
-        let bits = maps[index].data.descriptor.declared_bounds_bits;
-        Ok(StoredBounds {
-            minimum: bits[0].map(f32::from_bits),
-            maximum: bits[1].map(f32::from_bits),
-        })
-    })?;
-    let Some(index) = selected else {
-        return Ok(None);
-    };
-    let map = &maps[index];
-    let line = LineSnapshot {
-        origin: shot.origin,
-        delta: shot.direction.map(|value| value * shot.range),
-        constructor_delta: None,
-        maximum_parameter: 1.,
-        filter_slot: LINE_FILTER_SLOT,
-        filter_flags: 0,
-        required_any: 0,
-        excluded_any: 0,
-        stop_first_raw: 0,
-    };
-    let parameter =
-        crate::world_line::map_parameter(map.source, map.data.descriptor.stored_hash, &line)?;
-    Ok(parameter.map(|parameter| parameter * shot.range))
 }
 
 #[cfg(test)]

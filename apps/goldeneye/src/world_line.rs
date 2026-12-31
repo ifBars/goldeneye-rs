@@ -266,8 +266,13 @@ impl Runtime<'_> {
         Ok(())
     }
 }
-/// Where the line first meets the map, as a fraction of `delta`.
-pub(crate) fn map_parameter(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Option<f32>> {
+/// Where the line first meets the map, as a fraction of `delta`, and the unit
+/// normal there.
+pub(crate) fn map_contact(
+    edb: &Edb,
+    map: u32,
+    input: &LineSnapshot,
+) -> Result<Option<(f32, [f32; 3])>> {
     let report = query_map(edb, map, input)?;
     let line = &report["line"];
     if line["hit"].is_null() {
@@ -276,7 +281,13 @@ pub(crate) fn map_parameter(edb: &Edb, map: u32, input: &LineSnapshot) -> Result
     let parameter = line["maximum_parameter"]
         .as_f64()
         .context("line hit has no parameter")?;
-    Ok(Some(parameter as f32))
+    let mut normal = [0.; 3];
+    for (axis, value) in normal.iter_mut().enumerate() {
+        *value = line["world_normal"][axis]
+            .as_f64()
+            .context("line hit has no normal")? as f32;
+    }
+    Ok(Some((parameter as f32, normal)))
 }
 pub fn query_map(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Value> {
     input.validate()?;

@@ -307,7 +307,9 @@ impl GameplayGpu {
                     })
                 })
                 .collect::<Vec<_>>();
-            self.figures.update(queue, index, matrix, &others)?;
+            let blocks = crate::game::live_grenades::blocks(&view.grenades);
+            self.figures
+                .update(queue, index, matrix, &others, &blocks)?;
             self.figures.encode(encoder, color, depth, target);
         }
         Ok(())

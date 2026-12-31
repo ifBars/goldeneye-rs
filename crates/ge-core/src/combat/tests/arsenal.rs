@@ -180,3 +180,16 @@ fn another_press_while_lowering_only_changes_the_next_gun() {
     }
     assert_eq!((holding(&guns), guns.ready()), (3, true));
 }
+
+#[test]
+fn a_gun_put_away_does_nothing_until_it_is_taken_out() {
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0)]).unwrap();
+    guns.put_away();
+    wait(&mut guns);
+    assert!(!guns.ready() && !guns.switch_next());
+    assert_eq!(guns.step(PULL, DT), StepEvents::default());
+    guns.take_out();
+    assert!(!guns.ready());
+    wait(&mut guns);
+    assert_eq!((holding(&guns), guns.ready()), (1, true));
+}

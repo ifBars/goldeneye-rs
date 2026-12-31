@@ -349,10 +349,10 @@ fn selected_resource_error_cannot_be_reported_as_an_unobstructed_world() {
 #[test]
 fn a_shot_line_reports_where_it_first_meets_the_map() {
     let edb = Edb::parse(data()).unwrap();
-    assert_eq!(map_parameter(&edb, MAP, &line()).unwrap(), Some(0.5));
+    assert_eq!(map_contact(&edb, MAP, &line()).unwrap().unwrap().0, 0.5);
     let away = LineSnapshot {
         delta: [0., 1., 0.],
         ..line()
     };
-    assert_eq!(map_parameter(&edb, MAP, &away).unwrap(), None);
+    assert_eq!(map_contact(&edb, MAP, &away).unwrap(), None);
 }

@@ -5,12 +5,14 @@
 //! the original's rules; see `docs/combat.md` for what is authored.
 mod accuracy;
 mod arsenal;
+mod grenade;
 mod shot;
 mod sights;
 mod weapon;
 
 pub use accuracy::{Accuracy, Steadiness, scatter};
 pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
+pub use grenade::{BLAST_REACH, Contact, Frag, Grenades, Toss, blast_damage};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
 pub use sights::{HIP_VIEW_DEGREES, Sights};
 pub use weapon::{
@@ -24,6 +26,9 @@ mod accuracy_tests;
 #[cfg(test)]
 #[path = "tests/arsenal.rs"]
 mod arsenal_tests;
+#[cfg(test)]
+#[path = "tests/grenade.rs"]
+mod grenade_tests;
 #[cfg(test)]
 #[path = "tests/sights.rs"]
 mod sights_tests;

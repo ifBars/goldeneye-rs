@@ -29,6 +29,8 @@ pub(crate) struct PlayerView {
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
+    /// Grenades and blasts, the same for every player.
+    pub grenades: super::live_grenades::AllDrawn,
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two

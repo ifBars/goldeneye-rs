@@ -299,7 +299,7 @@ impl Default for Bindings {
                     (Key(KeyCode::Digit2), RemoteButton::Two),
                     (Key(KeyCode::KeyQ), RemoteButton::Minus),
                     (Key(KeyCode::KeyR), RemoteButton::Minus),
-                    (Key(KeyCode::Escape), RemoteButton::Plus),
+                    (Key(KeyCode::KeyG), RemoteButton::Plus),
                     (Key(KeyCode::KeyH), RemoteButton::Home),
                     (Key(KeyCode::ArrowUp), RemoteButton::Up),
                     (Key(KeyCode::ArrowDown), RemoteButton::Down),

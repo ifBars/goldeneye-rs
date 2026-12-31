@@ -107,6 +107,7 @@ struct LoadedMission {
     versus: Option<super::versus::Versus>,
     frame_input: Option<frame::Request>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
+    grenades: super::live_grenades::LiveGrenades,
     duel: super::duel::Duel,
     hud: Stage,
 }
@@ -152,8 +153,10 @@ impl LoadedMission {
                 .is_none_or(|versus| versus.can_act(slot))
         };
         let duel = request.duel_probe.then(|| self.duel.trigger());
+        let map = stage(&self.context, self.versus.as_ref());
         let mut shots = Vec::new();
         let mut bodies = Vec::new();
+        let mut feet = [None; MAX_PLAYERS];
         for (slot, weapon) in self.weapons.iter_mut().enumerate() {
             let (view, movement) = match (slot, &self.second) {
                 (0, _) => (views[0], &self.movement),
@@ -167,6 +170,7 @@ impl LoadedMission {
             let acts = can_act(slot);
             if let (true, Some(pose)) = (acts, view.pose) {
                 bodies.push((slot, Body::player(pose.position, view.crouch)));
+                feet[slot] = Some(pose.position);
             }
             let held = duel.map_or_else(|| movement.held(), |held| held[slot]);
             let aspect = request.players[slot].map_or(4. / 3., |local| local.aim.aspect);
@@ -177,6 +181,11 @@ impl LoadedMission {
             });
             let held = held.filter(|_| acts);
             shots.extend(weapon.step(slot, held, sight, dt)?);
+            if let Some(sight) = sight
+                && let Some(frag) = weapon.thrown(slot, &sight, map)?
+            {
+                self.grenades.add(frag);
+            }
             let stance = super::live_weapon::Stance {
                 steady: !movement.falling(),
                 push: movement.push(),
@@ -184,8 +193,9 @@ impl LoadedMission {
             };
             weapon.aim(held, stance, dt);
         }
-        let map = stage(&self.context, self.versus.as_ref());
-        let mut hits = Vec::new();
+        let mut hits = self.grenades.step(dt, feet, |origin, direction, length| {
+            super::level_line::trace(map, origin, direction, length)
+        });
         for shot in shots {
             if let ShotEnd::Player(hit) = self.weapons[shot.shooter].resolve(map, &shot, &bodies) {
                 hits.push(Damage {
@@ -267,12 +277,22 @@ impl LoadedMission {
         let events = versus.step(seconds, [first, second], hits)?;
         let mut spawned = false;
         for event in events {
-            if let ge_core::versus::Event::Spawned { slot, pose } = event {
-                self.place_player(slot, pose.position, pose.yaw)?;
-                if let Some(guns) = &request.guns {
-                    self.weapons[slot].equip(guns.as_ref().clone());
+            match event {
+                ge_core::versus::Event::Spawned { slot, pose } => {
+                    self.place_player(slot, pose.position, pose.yaw)?;
+                    if let Some(guns) = &request.guns {
+                        self.weapons[slot].equip(guns.as_ref().clone());
+                    }
+                    spawned = true;
                 }
-                spawned = true;
+                ge_core::versus::Event::Died { slot, .. } => {
+                    let [x, y, z] = [first, second][slot].position;
+                    let hand = [x, y + 1., z];
+                    if let Some(frag) = self.weapons[slot].drop_grenade(slot, hand) {
+                        self.grenades.add(frag);
+                    }
+                }
+                ge_core::versus::Event::Ended { .. } => {}
             }
         }
         if let (true, true, Some(pose)) = (spawned, request.duel_probe, self.player_pose(0)) {
@@ -335,6 +355,7 @@ impl Retained for LoadedMission {
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
             view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();
+            view.grenades = self.grenades.drawn();
             let zoom = weapon.raised().zoom;
             view.camera = view.camera.map(|camera| camera.zoomed(zoom));
         }
@@ -438,7 +459,12 @@ impl Retained for LoadedMission {
         self.hud.take_frame()
     }
     fn player_progress(&self) -> Option<Progress> {
-        self.world.player_progress()
+        let mut progress = self.world.player_progress()?;
+        // Crouching lowers the view after the player's own update.
+        progress.eye_height = progress
+            .eye_height
+            .map(|height| height - self.movement.crouch().view_drop());
+        Some(progress)
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.movement.evidence().clone())
@@ -577,6 +603,7 @@ pub(super) fn spawn(
             versus,
             frame_input: None,
             weapons: Default::default(),
+            grenades: Default::default(),
             duel: Default::default(),
             hud: Stage::new(hud),
         })

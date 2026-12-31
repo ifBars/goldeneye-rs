@@ -1,0 +1,49 @@
+//! Straight lines against the static level, for shots and grenades.
+use crate::{mission::MissionContext, world_line::LineSnapshot};
+use anyhow::Result;
+use ge_core::{
+    collision::world::{StoredBounds, select_loaded_world},
+    combat::Contact,
+};
+
+/// The grenade line's component filter, the only original line caller read.
+const FILTER_SLOT: u32 = 1;
+
+/// Where a line from `origin` along the unit `direction` first meets the maps
+/// of `context`. Characters, moving objects and glass are not tested.
+pub(super) fn trace(
+    context: &MissionContext,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    length: f32,
+) -> Result<Option<Contact>> {
+    let maps = context.trigger_maps()?;
+    let selected = select_loaded_world(maps.len(), origin, |index| {
+        let bits = maps[index].data.descriptor.declared_bounds_bits;
+        Ok(StoredBounds {
+            minimum: bits[0].map(f32::from_bits),
+            maximum: bits[1].map(f32::from_bits),
+        })
+    })?;
+    let Some(index) = selected else {
+        return Ok(None);
+    };
+    let map = &maps[index];
+    let line = LineSnapshot {
+        origin,
+        delta: direction.map(|value| value * length),
+        constructor_delta: None,
+        maximum_parameter: 1.,
+        filter_slot: FILTER_SLOT,
+        filter_flags: 0,
+        required_any: 0,
+        excluded_any: 0,
+        stop_first_raw: 0,
+    };
+    let contact =
+        crate::world_line::map_contact(map.source, map.data.descriptor.stored_hash, &line)?;
+    Ok(contact.map(|(parameter, normal)| Contact {
+        distance: parameter * length,
+        normal,
+    }))
+}

@@ -15,6 +15,15 @@ pub struct Figure {
     pub color: [f32; 3],
 }
 
+/// A plain cube, for grenades and the pieces of a blast.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Block {
+    pub center: [f32; 3],
+    /// Edge length.
+    pub size: f32,
+    pub color: [f32; 3],
+}
+
 /// Box minimum and maximum in metres (x right, y up, z forward) and its
 /// brightness.
 type Part = ([f32; 3], [f32; 3], f32);
@@ -31,7 +40,8 @@ const PARTS: [Part; 8] = [
     ([0.25, 1.22, 0.45], [0.32, 1.32, 0.75], 0.12),
 ];
 const FACES: usize = 6;
-const VERTICES_PER_FIGURE: usize = PARTS.len() * FACES * 6;
+const VERTICES_PER_BOX: usize = FACES * 6;
+const VERTICES_PER_FIGURE: usize = PARTS.len() * VERTICES_PER_BOX;
 const STRIDE: usize = 28;
 
 /// Triangle list in world space: position, then color.
@@ -39,29 +49,51 @@ fn vertices(figure: &Figure) -> Vec<([f32; 3], [f32; 4])> {
     let (sin, cos) = figure.yaw.sin_cos();
     let mut out = Vec::with_capacity(VERTICES_PER_FIGURE);
     for (low, high, brightness) in PARTS {
-        for axis in 0..3 {
-            for side in [low, high] {
-                // Tops read brighter than sides, so the shape is legible
-                // without lighting.
-                let shade = brightness * [0.8, 1.0, 0.65][axis];
-                let [r, g, b] = figure.color.map(|c| c * shade);
-                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                for [s, t] in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] {
-                    let mut p = [0.; 3];
-                    p[axis] = side[axis];
-                    p[u] = [low, high][s][u];
-                    p[v] = [low, high][t][v];
-                    let position = [
-                        figure.feet[0] + p[0] * cos + p[2] * sin,
-                        figure.feet[1] + p[1] * figure.height,
-                        figure.feet[2] - p[0] * sin + p[2] * cos,
-                    ];
-                    out.push((position, [r, g, b, 1.]));
-                }
-            }
-        }
+        let color = figure.color.map(|c| c * brightness);
+        out.extend(cuboid(low, high, color).map(|(p, color)| {
+            let position = [
+                figure.feet[0] + p[0] * cos + p[2] * sin,
+                figure.feet[1] + p[1] * figure.height,
+                figure.feet[2] - p[0] * sin + p[2] * cos,
+            ];
+            (position, color)
+        }));
     }
     out
+}
+
+fn block_vertices(block: &Block) -> [([f32; 3], [f32; 4]); VERTICES_PER_BOX] {
+    let half = block.size * 0.5;
+    cuboid(
+        block.center.map(|c| c - half),
+        block.center.map(|c| c + half),
+        block.color,
+    )
+}
+
+/// The twelve triangles of an axis-aligned box.
+fn cuboid(
+    low: [f32; 3],
+    high: [f32; 3],
+    color: [f32; 3],
+) -> [([f32; 3], [f32; 4]); VERTICES_PER_BOX] {
+    const CORNERS: [[usize; 2]; 6] = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+    std::array::from_fn(|index| {
+        let (face, corner) = (index / 6, index % 6);
+        let axis = face / 2;
+        let ends = [low, high];
+        // Tops read brighter than sides, so the shape is legible without
+        // lighting.
+        let shade = [0.8, 1.0, 0.65][axis];
+        let [r, g, b] = color.map(|c| c * shade);
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        let [s, t] = CORNERS[corner];
+        let mut p = [0.; 3];
+        p[axis] = ends[face % 2][axis];
+        p[u] = ends[s][u];
+        p[v] = ends[t][v];
+        (p, [r, g, b, 1.])
+    })
 }
 
 struct Slot {
@@ -69,7 +101,7 @@ struct Slot {
     count: u32,
 }
 
-/// Draws at most one figure per other view, over scenes already encoded into
+/// Draws at most one figure per other view, and some blocks, over scenes already encoded into
 /// the same targets.
 pub struct Figures {
     pipeline: wgpu::RenderPipeline,
@@ -79,6 +111,8 @@ pub struct Figures {
 
 impl Figures {
     const CAPACITY: usize = MAX_VIEWS;
+    /// More blocks than this are not drawn.
+    pub const BLOCKS: usize = 128;
 
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -121,7 +155,8 @@ impl Figures {
             .map(|_| Slot {
                 vertices: device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("Stand-in player vertices"),
-                    size: (Self::CAPACITY * VERTICES_PER_FIGURE * STRIDE) as u64,
+                    size: ((Self::CAPACITY * VERTICES_PER_FIGURE + Self::BLOCKS * VERTICES_PER_BOX)
+                        * STRIDE) as u64,
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 }),
@@ -135,13 +170,14 @@ impl Figures {
         }
     }
 
-    /// The figures one view sees this frame.
+    /// What one view sees this frame.
     pub fn update(
         &mut self,
         queue: &wgpu::Queue,
         view: usize,
         matrix: [f32; 16],
         figures: &[Figure],
+        blocks: &[Block],
     ) -> Result<()> {
         self.cameras.write(queue, view, matrix)?;
         let slot = self
@@ -149,7 +185,9 @@ impl Figures {
             .get_mut(view)
             .context("view index is out of range")?;
         let mut bytes = Vec::new();
-        for (position, color) in figures.iter().take(Self::CAPACITY).flat_map(vertices) {
+        let figures = figures.iter().take(Self::CAPACITY).flat_map(vertices);
+        let blocks = blocks.iter().take(Self::BLOCKS).flat_map(block_vertices);
+        for (position, color) in figures.chain(blocks) {
             for value in position.into_iter().chain(color) {
                 bytes.extend(value.to_ne_bytes());
             }
