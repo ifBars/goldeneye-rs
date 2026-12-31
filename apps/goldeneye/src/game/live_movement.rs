@@ -348,6 +348,11 @@ impl LiveMovement {
         self.held
     }
 
+    /// Buttons down in the next frame count as already held.
+    pub fn forget_presses(&mut self) {
+        self.presses.end_frame(None);
+    }
+
     /// How far the move stick was pushed in the last frame, from 0 to 1.
     pub fn push(&self) -> f32 {
         let [x, y] = self.evidence.last_move;

@@ -105,6 +105,11 @@ impl LiveWeapon {
         self.note_gun();
     }
 
+    /// Buttons down in the next frame count as already held.
+    pub fn forget_presses(&mut self) {
+        self.presses.end_frame(None);
+    }
+
     fn note_gun(&mut self) {
         self.evidence.ammo = self.ammo();
         self.evidence.handling = self.guns.held().map(|gun| gun.spec().handling);

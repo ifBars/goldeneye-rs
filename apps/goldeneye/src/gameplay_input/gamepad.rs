@@ -21,6 +21,13 @@ impl Gamepad {
         }
     }
 
+    #[cfg(any(windows, test))]
+    pub fn set_bindings(&mut self, bindings: &GamepadBindings) {
+        if self.bindings != *bindings {
+            self.bindings = bindings.clone();
+        }
+    }
+
     /// Background polling must not steer or fire. Keep the connection while
     /// producing a neutral sample, including one release edge for held buttons.
     pub fn focus(&mut self, focused: bool) {
