@@ -122,16 +122,12 @@ fn a_carried_gun_gives_its_ammunition_once() {
 }
 
 #[test]
-fn a_death_drops_everything_with_the_held_gun_first() {
+fn a_death_drops_only_the_gun_in_hand() {
     let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
     guns.switch_next();
-    let keys: Vec<_> = guns
-        .drop_all()
-        .iter()
-        .map(|gun| gun.id().inventory_key)
-        .collect();
-    assert_eq!(keys, [2, 3, 1]);
-    assert!(guns.held().is_none());
+    assert_eq!(guns.die().unwrap().id().inventory_key, 2);
+    assert!(guns.guns().is_empty() && guns.held().is_none());
+    assert_eq!(guns.die(), None);
 }
 
 #[test]
