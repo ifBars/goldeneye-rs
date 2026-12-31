@@ -6,21 +6,34 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Ammo, Arsenal, Body, Controls, Gun, GunId, Shot, ShotEnd, StepEvents, WeaponSpec,
-        resolve_shot,
+        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
+        StepEvents, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
 use serde::Serialize;
 
-use super::presentation::{AimPoint, CameraSnapshot};
-use crate::{mission::MissionContext, world_line::LineSnapshot};
+use super::{
+    live_input::Presses,
+    presentation::{AimPoint, CameraSnapshot},
+};
+use crate::{gameplay_input::aim::Raised, mission::MissionContext, world_line::LineSnapshot};
 
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
 const MAX_IMPACTS: usize = 8;
 /// The grenade line's component filter, the only original line caller read.
 const LINE_FILTER_SLOT: u32 = 1;
+
+/// How a player stands this frame.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stance {
+    /// False for a player who cannot aim now.
+    pub steady: bool,
+    /// How far the move stick is pushed, from 0 to 1.
+    pub push: f32,
+    pub crouched: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub(crate) struct Evidence {
@@ -32,6 +45,10 @@ pub(crate) struct Evidence {
     pub level_query_failures: u64,
     pub reloads: u64,
     pub ammo: Option<Ammo>,
+    /// The gun in hand's arm animation times.
+    pub handling: Option<Handling>,
+    /// Frames spent aiming down the sights.
+    pub aimed_frames: u64,
 }
 
 /// World points of recent shots and the seconds each has left.
@@ -69,36 +86,82 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct LiveWeapon {
     guns: Arsenal,
-    /// Buttons down in the last frame that ran. `None` after a pause: whatever
-    /// is down then was pressed for something else.
-    previous: Option<Buttons>,
+    sights: Sights,
+    accuracy: Accuracy,
+    crouched: bool,
+    /// Shots fired so far, which number the random draws.
+    draws: u64,
+    presses: Presses,
     impacts: Impacts,
     events: StepEvents,
     evidence: Evidence,
 }
 
 impl LiveWeapon {
-    /// Replaces everything carried with one fresh, loaded weapon.
-    pub fn give(&mut self, spec: WeaponSpec) -> Result<()> {
-        // A weapon that did not come from the guns sheet has no key.
-        let id = GunId {
-            inventory_key: 0,
-            attachments: 0,
-        };
-        self.equip(Arsenal::new(vec![Gun::full(id, spec)?])?);
-        Ok(())
-    }
-
     /// Replaces everything carried, as on a spawn.
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
+        self.accuracy = Accuracy::default();
+        self.note_gun();
+    }
+
+    /// Buttons down in the next frame count as already held.
+    pub fn forget_presses(&mut self) {
+        self.presses.end_frame(None);
+    }
+
+    fn note_gun(&mut self) {
         self.evidence.ammo = self.ammo();
+        self.evidence.handling = self.guns.held().map(|gun| gun.spec().handling);
     }
 
     /// What the player carries, for pickups and drops.
     #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
+    }
+
+    /// Raises or lowers the gun and steadies it, after [`Self::step`].
+    pub fn aim(&mut self, held: Option<(ControlDevice, Buttons)>, stance: Stance, dt: f32) {
+        let pressed = held.is_some_and(|(device, held)| held.contains(aim_button(device)));
+        let gun = self
+            .guns
+            .held()
+            .filter(|_| pressed && stance.steady && self.guns.ready());
+        self.sights.step(gun.map(|gun| gun.spec().aimed_view), dt);
+        self.evidence.aimed_frames += u64::from(self.sights.aiming());
+        self.crouched = stance.crouched;
+        if let Some(numbers) = self.steadiness() {
+            let push = if stance.steady { stance.push } else { 1. };
+            self.accuracy.step(&numbers, push, self.events.fired, dt);
+        }
+    }
+
+    fn steadiness(&self) -> Option<Steadiness> {
+        let spec = self.guns.held()?.spec();
+        let numbers = spec.hip.blend(&spec.aimed, self.sights.amount());
+        Some(if self.crouched {
+            numbers.crouched(spec.crouched_accuracy)
+        } else {
+            numbers
+        })
+    }
+
+    /// How steady the gun is, from 0 to 1, for the reticle's arms. `None`
+    /// without a gun.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "The match display will draw it.")
+    )]
+    pub fn accuracy(&self) -> Option<f32> {
+        Some(self.accuracy.value(&self.steadiness()?))
+    }
+
+    pub fn raised(&self) -> Raised {
+        Raised {
+            aiming: self.sights.aiming(),
+            zoom: self.sights.zoom(),
+        }
     }
 
     pub fn armed(&self) -> bool {
@@ -134,11 +197,11 @@ impl LiveWeapon {
     ) -> Result<Option<Shot>> {
         self.impacts.age(dt);
         self.events = StepEvents::default();
-        let controls = controls(held, self.previous);
-        if switch_pressed(held, self.previous) {
+        let controls = controls(held, &self.presses);
+        if held.is_some_and(|(device, _)| self.presses.pressed(held, switch_button(device))) {
             self.guns.switch_next();
         }
-        self.previous = held.map(|(_, buttons)| buttons);
+        self.presses.end_frame(held);
         // Without an aim point the trigger does nothing, but a reload runs on.
         let aimed = view.and_then(|view| Some((view, view.aim?)));
         let controls = if aimed.is_some() {
@@ -157,16 +220,22 @@ impl LiveWeapon {
             ..
         } = self.events;
         self.evidence.reloads += u64::from(reload_started);
-        self.evidence.ammo = self.ammo();
+        self.note_gun();
         let (Some((view, aim)), true, Some(gun)) = (aimed, fired, self.guns.held()) else {
             return Ok(None);
         };
         self.evidence.shots += 1;
-        let spec = gun.spec();
+        let spec = *gun.spec();
+        // The shot's own kick comes after it. The original's order is not known.
+        let spread = self
+            .steadiness()
+            .map_or(0., |numbers| self.accuracy.spread(&numbers));
+        let direction = aim.direction(&view.camera, view.aspect)?;
+        self.draws += 1;
         Ok(Some(Shot {
             shooter,
             origin: view.camera.view.eye,
-            direction: aim.direction(&view.camera, view.aspect)?,
+            direction: scatter(direction, spread, draws(shooter, self.draws)),
             range: spec.range,
             damage: spec.damage,
         }))
@@ -190,6 +259,7 @@ impl LiveWeapon {
         level: Result<Option<f32>>,
         bodies: &[(usize, Body)],
     ) -> ShotEnd {
+        let known = level.is_ok();
         let level = level.unwrap_or_else(|error| {
             if self.evidence.level_query_failures == 0 {
                 eprintln!("A shot could not be tested against the level: {error:#}");
@@ -207,10 +277,24 @@ impl LiveWeapon {
                 self.evidence.world_hits += 1;
                 self.impacts.add(point);
             }
-            ShotEnd::Miss => self.evidence.misses += 1,
+            // Without the level, nothing says the shot met nothing.
+            ShotEnd::Miss => self.evidence.misses += u64::from(known),
         }
         end
     }
+}
+
+/// Two random numbers from 0 to 1 for a player's nth shot (SplitMix64). They
+/// are the host's own and leave the original's random sequence alone.
+fn draws(shooter: usize, shot: u64) -> [f32; 2] {
+    let mix = |mut x: u64| {
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let seed = mix(shooter as u64 + 1);
+    let bits = mix(seed.wrapping_add(shot.wrapping_mul(0x9e37_79b9_7f4a_7c15)));
+    [bits >> 40, bits & 0xff_ffff].map(|bits| bits as f32 / 0x100_0000 as f32)
 }
 
 /// Fire and reload buttons of the fresh profile's preset for each device
@@ -225,33 +309,37 @@ const fn buttons(device: ControlDevice) -> (Buttons, Buttons) {
     }
 }
 
+/// Aim, from the same presets. The right mouse button is the Remote's Z and a
+/// generic pad's left trigger the Classic's ZL.
+const fn aim_button(device: ControlDevice) -> Buttons {
+    match device {
+        ControlDevice::Remote => Buttons::Z,
+        ControlDevice::Classic => Buttons::ZL,
+        ControlDevice::GameCube => Buttons::L,
+    }
+}
+
 /// Next weapon. Authored: which button the original presets use for it has not
 /// been read. It is the 1 key, a generic pad's top face button and the
 /// GameCube's Y.
-fn switch_pressed(held: Option<(ControlDevice, Buttons)>, previous: Option<Buttons>) -> bool {
-    let Some((device, held)) = held else {
-        return false;
-    };
-    let button = match device {
+const fn switch_button(device: ControlDevice) -> Buttons {
+    match device {
         ControlDevice::Remote | ControlDevice::Classic => Buttons::ONE_X,
         ControlDevice::GameCube => Buttons::TWO_Y,
-    };
-    held.contains(button) && !previous.unwrap_or(held).contains(button)
+    }
 }
 
-fn controls(held: Option<(ControlDevice, Buttons)>, previous: Option<Buttons>) -> Controls {
-    let Some((device, held)) = held else {
+fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Controls {
+    let Some((device, buttons_held)) = held else {
         return Controls::default();
     };
     let (fire, reload) = buttons(device);
-    let before = previous.unwrap_or(held);
-    let pressed = |button| held.contains(button) && !before.contains(button);
     Controls {
-        fire_pressed: pressed(fire),
-        fire_held: held.contains(fire),
+        fire_pressed: presses.pressed(held, fire),
+        fire_held: buttons_held.contains(fire),
         // The GameCube preset reads its face buttons only while Z is up.
-        reload_pressed: pressed(reload)
-            && !(matches!(device, ControlDevice::GameCube) && held.contains(Buttons::ZR)),
+        reload_pressed: presses.pressed(held, reload)
+            && !(matches!(device, ControlDevice::GameCube) && buttons_held.contains(Buttons::ZR)),
     }
 }
 

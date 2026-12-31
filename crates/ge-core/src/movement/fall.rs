@@ -7,7 +7,7 @@ use super::math::{self, Vec4, ZERO};
 
 const IMPACT_THRESHOLD: f32 = 2.0;
 const DAMAGE_FACTOR: f32 = f32::from_bits(0x3dcc_cccd); // 0.1
-const LETHAL_THRESHOLD: f32 = 40.0;
+pub const LETHAL_THRESHOLD: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FallState {
@@ -27,7 +27,7 @@ pub struct FallState {
     pub recovery_timer: f32,
     /// +0xe90 accumulated fall distance.
     pub fall_distance: f32,
-    /// +0x564; an exact 0.0 also ends recovery.
+    /// +0x564, the raw move stick magnitude; any push also ends recovery.
     pub field_564: f32,
     /// +0x3ac fall-damage scale.
     pub damage_scale: f32,
@@ -57,7 +57,7 @@ pub enum FallOutcome {
         damage: Option<f32>,
     },
     Recovering {
-        /// Timer reached <= 0, or +0x564 is exactly 0.0; the caller owns the
+        /// Timer reached <= 0, or +0x564 is not 0.0; the caller owns the
         /// expiry sequence at 801219bc.
         expired: bool,
         lethal_request: bool,
@@ -72,7 +72,7 @@ pub fn update(state: &mut FallState, body: &PathBody, gates: LandingGates) -> Fa
     state.angular_velocity = ZERO;
     if state.recovering {
         state.recovery_timer -= state.dt;
-        let expired = state.recovery_timer <= 0. || state.field_564 == 0.;
+        let expired = state.recovery_timer <= 0. || state.field_564 != 0.;
         return FallOutcome::Recovering {
             expired,
             lethal_request: state.fall_distance > LETHAL_THRESHOLD,
