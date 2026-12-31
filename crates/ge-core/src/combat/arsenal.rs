@@ -228,6 +228,28 @@ impl Arsenal {
         dropped
     }
 
+    /// Takes away every gun whose inventory key is not one of `keys`. If that
+    /// includes the one in hand, the first gun left comes up.
+    pub fn keep_only(&mut self, keys: &[u32]) {
+        let kept = |gun: &Gun| keys.contains(&gun.id.inventory_key);
+        let held = self.held().filter(|gun| kept(gun)).map(Gun::id);
+        let count = self.guns.len();
+        self.guns.retain(kept);
+        if self.guns.len() == count {
+            return;
+        }
+        // A switch may be lowering towards a gun that is gone.
+        let lowering = matches!(self.switch, Switch::Lowering { .. });
+        self.held = held
+            .and_then(|id| self.guns.iter().position(|gun| gun.id == id))
+            .unwrap_or_default();
+        if self.guns.is_empty() {
+            self.switch = Switch::Idle;
+        } else if held.is_none() || lowering {
+            self.switch = self.raise(0.);
+        }
+    }
+
     /// Empties the arsenal for a death and returns the gun in hand, the only one
     /// that is dropped.
     pub fn die(&mut self) -> Option<Gun> {

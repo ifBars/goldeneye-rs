@@ -144,7 +144,7 @@ not wait yet at that commit, so the range targets also reported hits that never
 happened. The second objective
 waits for the P99 of a `Range27`. The host gives such guns by the rules in
 [combat](combat.md#pickups), and a script asking for the default weapon gets yes
-while it is in hand and up. Unlimited rounds are cut to a full gun.
+while it is in hand and up. Opcode 0x79 takes every other gun away. Unlimited rounds are cut to a full gun.
 
 A sequence waits at its wait records: for a resource, a message, a time, a shot or
 forever. Messages 3 to 12 jump to its segments. The order of commands within a

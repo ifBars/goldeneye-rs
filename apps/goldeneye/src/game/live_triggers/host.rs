@@ -8,7 +8,7 @@ use ge_core::mission::{
         ItemHandle as HandlerItem, KindEffect, KindReply, Occupant, OccupantQuery, PromptFade,
         Request,
     },
-    trigger_scripts::{CreateGate, ScriptQuery},
+    trigger_scripts::{CreateGate, ScriptEffect, ScriptQuery},
     triggers::{
         AnimatorId, AnimatorRequest, TriggerId,
         runtime::{
@@ -257,6 +257,11 @@ impl Services for Host<'_, '_> {
             {
                 let order = CharacterOrder::FacePlayer(trigger);
                 self.state.characters.orders.push(order);
+            }
+            Work::Script(ScriptEffect::StripToDefaultWeapon) if self.hands.is_some() => {
+                if let Some(hands) = &mut self.hands {
+                    hands.guns.keep_only(&self.level.default_guns);
+                }
             }
             // Only the gun itself is drawn; its item is not built.
             Work::Kind(KindEffect::RangeSpawn) if self.level.guns.contains_key(&trigger) => {
