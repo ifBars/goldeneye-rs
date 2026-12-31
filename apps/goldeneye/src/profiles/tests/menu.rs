@@ -228,6 +228,26 @@ fn controller_look_offers_the_originals_speeds_and_switches() {
 }
 
 #[test]
+fn look_speeds_between_steps_can_still_reach_both_ends() {
+    for (hip, input, ends) in [
+        ([0.11, 0.3], Input::Left, "0.100"),
+        ([1.99, 0.3], Input::Right, "2.000"),
+        ([0.76, 0.3], Input::Right, "0.775"),
+        ([0.76, 0.3], Input::Left, "0.750"),
+    ] {
+        let mut saved = profiles(&["Ana"]);
+        saved[0].settings.stick = Some(StickSettings {
+            hip,
+            ..StickSettings::default()
+        });
+        let mut menu = Menu::list(saved, [None; 2], Some(0));
+        open_controls(&mut menu);
+        press(&mut menu, &[Input::Up, Input::Up, Input::Confirm, input]);
+        assert_eq!(menu.rows()[0].mark.as_deref(), Some(ends));
+    }
+}
+
+#[test]
 fn a_control_waits_for_a_key_and_keeps_it_until_saved() {
     let mut menu = Menu::list(profiles(&["Ana"]), [None; 2], Some(0));
     open_controls(&mut menu);

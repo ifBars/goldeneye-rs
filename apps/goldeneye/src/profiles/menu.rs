@@ -513,7 +513,13 @@ impl Menu {
         let mut stick = self.stick();
         let look = LOOKS[self.cursor].0;
         if let Some(speed) = speed(&mut stick, look) {
-            let next = (*speed * LOOK_STEPS).round() as i32 + if up { 1 } else { -1 };
+            // A hand-edited speed between two steps moves to the nearer one that way.
+            let at = *speed * LOOK_STEPS;
+            let next = if up {
+                (at + 0.001).floor() as i32 + 1
+            } else {
+                (at - 0.001).ceil() as i32 - 1
+            };
             if !(LOOK_RANGE[0]..=LOOK_RANGE[1]).contains(&next) {
                 return Outcome::Effect(Effect::None);
             }
