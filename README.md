@@ -144,8 +144,7 @@ saves. See the [developer guide](docs/development.md) for other commands.
 
 By default the mouse works like the Wii pointer, not PC mouse-look: distance from the
 centre sets the turn speed, and the cursor is not captured. Turning ramps up
-over the first four seconds. `--aim-style centred` gives ordinary mouse-look and
-`--aim-style free` lets the aim point move before the view does; see
+over the first four seconds. `--aim-style centred` gives ordinary mouse-look; see
 [aiming](docs/aiming.md). `--aim-mode 1` uses the original fresh-profile
 setting, which levels the view unless aiming; aiming is not built yet, so the
 default is `0`. Keyboard and mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)

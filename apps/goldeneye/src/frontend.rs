@@ -82,11 +82,11 @@ pub struct PlayOptions {
     #[arg(long, value_name = "MODE", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=1))]
     pub aim_mode: u8,
     /// How the mouse and sticks aim. `original` treats the cursor as the Wii
-    /// pointer; `centred` and `free` capture the mouse. F6 switches in a
-    /// mission.
+    /// pointer; `centred` captures it for ordinary mouse-look. F6 switches in
+    /// a mission.
     #[arg(long, value_enum, default_value_t)]
     pub aim_style: crate::gameplay_input::aim::AimStyle,
-    /// Mouse speed for the centred and free styles; 1 by default.
+    /// Mouse speed for the centred style; 1 by default.
     #[arg(long, value_name = "SCALE", value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: Option<f64>,
     /// Multiplayer level resource the split screen plays on; Facility by default.

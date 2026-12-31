@@ -664,7 +664,7 @@ impl App<'_> {
             self.local_players.set_style(player, style);
         }
     }
-    /// The centred and free styles hold the cursor while a mission is on
+    /// The centred style holds the cursor while a mission is on
     /// screen and a player aims with the mouse. Hidden and bounded probes never touch the host cursor.
     fn sync_mouse_capture(&mut self) {
         let player = self.local_players.mouse_player(&self.pads);

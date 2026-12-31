@@ -42,7 +42,7 @@ fn mouse(pointer: [f32; 2]) -> RemoteStatus {
 }
 
 fn players(count: usize) -> LocalPlayers {
-    LocalPlayers::new(count, 0, AimStyle::Free, 1.)
+    LocalPlayers::new(count, 0, AimStyle::Centred, 1.)
 }
 
 fn sources(players: &mut LocalPlayers, pads: &ChannelFrame) -> [Option<Source>; 2] {
@@ -155,12 +155,12 @@ fn mouse_motion_reaches_only_the_keyboard_player() {
 #[test]
 fn each_player_has_their_own_style() {
     let mut local = players(2);
-    local.set_style(1, AimStyle::Centred);
+    local.set_style(1, AimStyle::Original);
     let pad = pump(&[(0, 1, true)]);
     local.update(&pad, Activity::None);
     let inputs = local.inputs(&pad, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
     let styles = inputs.map(|input| input.unwrap().aim.style);
-    assert_eq!(styles, [AimStyle::Free, AimStyle::Centred]);
+    assert_eq!(styles, [AimStyle::Centred, AimStyle::Original]);
 }
 
 #[test]
