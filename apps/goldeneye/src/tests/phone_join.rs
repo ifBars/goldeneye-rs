@@ -15,7 +15,7 @@ fn join() -> PhoneJoin {
 fn the_panel_shows_until_a_phone_joins_or_the_player_decides() {
     let mut join = join();
     let mut frame = ChannelFrame::default();
-    join.pump(&mut frame, true, false);
+    join.pump(&mut frame, true, Screen::Menu);
     assert_eq!(frame, ChannelFrame::default(), "no phone, no pad");
     assert!(join.visible());
     join.count(1);

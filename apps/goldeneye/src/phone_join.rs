@@ -48,12 +48,8 @@ impl PhoneJoin {
     }
 
     /// Adds the phones to the pumped gamepads. Call once per pump.
-    pub fn pump(&mut self, frame: &mut ChannelFrame, focused: bool, mission: bool) {
-        self.server.show(if mission {
-            Screen::Mission
-        } else {
-            Screen::Menu
-        });
+    pub fn pump(&mut self, frame: &mut ChannelFrame, focused: bool, screen: Screen) {
+        self.server.show(screen);
         let pads = self.server.read();
         self.count(pads.iter().filter(|pad| pad.connected).count());
         self.phones.plug_in(&pads, frame, focused);

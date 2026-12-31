@@ -1,7 +1,7 @@
 //! Serves the controller page without the game and prints what phones send.
 //! A phone sees a moving test picture where its player's view would be.
 //!
-//! `cargo run -p ge-phone --example serve -- [ADDRESS] [mission|menu]`
+//! `cargo run -p ge-phone --example serve -- [ADDRESS] [mission|menu|ended|continue]`
 use anyhow::Result;
 use ge_phone::{DEFAULT_PORT, Frame, PhoneServer, Screen, local_address};
 use std::{
@@ -16,9 +16,12 @@ fn main() -> Result<()> {
         None => local_address()?,
     };
     let server = PhoneServer::start(address, DEFAULT_PORT)?;
-    if arguments.next().as_deref() != Some("menu") {
-        server.show(Screen::Mission);
-    }
+    server.show(match arguments.next().as_deref() {
+        Some("menu") => Screen::Menu,
+        Some("ended") => Screen::Ended,
+        Some("continue") => Screen::Continue,
+        _ => Screen::Mission,
+    });
     println!("{} code {}", server.url(), server.code());
     let start = Instant::now();
     let mut last = Vec::new();

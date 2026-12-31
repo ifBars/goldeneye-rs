@@ -74,6 +74,8 @@ button { cursor: pointer; }
 #fire { background: var(--fire); border-color: var(--fire); color: #240a04; font-size: 22px; }
 #fire.held { background: var(--ivory); border-color: var(--ivory); }
 .pad .key { right: auto; left: calc(var(--left) + var(--x)); border-radius: 14px; font-size: 24px; }
+#continue { position: absolute; left: 50%; bottom: calc(var(--bottom) + 4px); transform: translateX(-50%); height: 60px; padding: 0 44px; border: 0; border-radius: 14px; background: var(--ivory); color: var(--deep); font-size: 22px; touch-action: none; }
+#continue.held { background: var(--fire); }
 #bar { position: absolute; top: calc(var(--top) + 10px); left: var(--left); right: var(--right); display: flex; gap: 10px; align-items: center; pointer-events: none; }
 #bar button { pointer-events: auto; height: 40px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--line); background: var(--deep); font-size: 15px; white-space: nowrap; touch-action: none; }
 #status { font-size: 15px; color: var(--steel); }
@@ -129,6 +131,7 @@ dialog button { width: 100%; height: 48px; margin-top: 10px; border: 0; border-r
     <button class="key" id="mode" data-bit="12" style="--x:298px;--y:76px">Mode</button>
     <p id="turn">Turn your phone sideways for more room.</p>
   </div>
+  <button id="continue" data-bit="0" hidden>Continue</button>
   <div id="menu" hidden>
     <div class="pad">
       <button class="key" aria-label="Up" data-bit="12" style="--x:62px;--y:124px;--d:60px">▲</button>
@@ -294,7 +297,7 @@ const canvas = $('view'), painter = canvas.getContext('2d', { alpha: false });
 let newest = 0, viewing = false;
 
 function askForView() {
-  const wanted = viewing = settings.picture && screenName === 'mission' && !document.hidden;
+  const wanted = viewing = settings.picture && screenName !== 'menu' && !document.hidden;
   if (!wanted) { newest++; canvas.hidden = true; $('play').classList.remove('seeing'); }
   if (!joined || socket.readyState !== WebSocket.OPEN) return;
   const view = new DataView(new ArrayBuffer(5)), pixels = Math.min(devicePixelRatio, 3);
@@ -349,7 +352,8 @@ function show(name) {
   screenName = name;
   $('mission').hidden = name !== 'mission';
   $('menu').hidden = name !== 'menu';
-  $('leave').hidden = name !== 'mission';
+  $('continue').hidden = name !== 'continue';
+  $('leave').hidden = name === 'menu';
   askForView();
   drawStick();
 }

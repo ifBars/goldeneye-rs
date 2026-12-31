@@ -124,6 +124,10 @@ pub enum Screen {
     #[default]
     Menu,
     Mission,
+    /// A finished match: the player's view without the mission's buttons.
+    Ended,
+    /// The same, with one button that sends [`Button::South`].
+    Continue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

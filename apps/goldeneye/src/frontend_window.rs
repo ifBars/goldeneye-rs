@@ -21,6 +21,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
+use ge_phone::Screen;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     Clear, GpuScene, ViewTarget,
@@ -1482,7 +1483,15 @@ impl ApplicationHandler for App<'_> {
             self.pads = gamepads.pump(self.active).clone();
         }
         if let Some(phones) = &mut self.phones {
-            phones.pump(&mut self.pads, self.active, self.game.is_active());
+            let over = |view: &PlayerView| view.status.versus.is_some_and(|v| v.result.is_some());
+            let screen = if !self.game.is_active() {
+                Screen::Menu
+            } else if self.game.views().iter().any(over) {
+                Screen::Ended
+            } else {
+                Screen::Mission
+            };
+            phones.pump(&mut self.pads, self.active, screen);
         }
         if let Err(error) = self.gamepad_frame() {
             self.fail(event_loop, error);

@@ -51,6 +51,9 @@ aim. Buttons without a reconstructed action do nothing yet. Turning uses the
 drag is a distance, like mouse motion. In the menus the page shows a D-pad with
 Select and Back.
 
+When a match is over the page keeps the view and hides these buttons, so that
+they do not cover the scores.
+
 The button names follow the default Classic Controller preset. Rebinding a
 gamepad does not move them.
 
