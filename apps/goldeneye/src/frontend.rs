@@ -2,7 +2,6 @@
 use crate::menu::view::sprite;
 use anyhow::{Context, Result, ensure};
 use ge_assets::{frontend_font::FrontendFont, resource::GameAssets, tpl::RgbaImage};
-use ge_core::frontend::State;
 use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Layer, Quad};
 use std::sync::Arc;
@@ -92,9 +91,9 @@ pub struct PlayOptions {
     pub aim_mode: u8,
     /// How the mouse and sticks aim. `original` treats the cursor as the Wii
     /// pointer; `centred` captures it for ordinary mouse-look. F6 switches in
-    /// a mission.
-    #[arg(long, value_enum, default_value_t)]
-    pub aim_style: crate::gameplay_input::aim::AimStyle,
+    /// a mission. Overrides the players' saved choices.
+    #[arg(long, value_enum)]
+    pub aim_style: Option<crate::gameplay_input::aim::AimStyle>,
     /// Mouse speed for the centred style; 1 by default.
     #[arg(long, value_name = "SCALE", value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: Option<f64>,
@@ -115,6 +114,8 @@ pub struct PlayOptions {
         default_missing_value = "p99"
     )]
     pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
+    #[command(flatten)]
+    pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -274,11 +275,10 @@ impl Assets {
     }
     pub fn layers(
         &self,
-        state: &State,
         stage: Stage,
         elapsed: f64,
         title: &mut crate::frontend_title::Scene,
-        menu_elapsed: f64,
+        menu: &crate::menu::session::Session,
     ) -> Result<Vec<Layer>> {
         let mut q = Vec::new();
         match stage {
@@ -327,7 +327,12 @@ impl Assets {
             }
             Stage::MainMenu => {}
         }
-        q.extend(crate::menu::view::layers(self, state, menu_elapsed));
+        q.extend(crate::menu::view::layers(
+            self,
+            &menu.state,
+            &menu.profiles,
+            menu.elapsed(),
+        ));
         Ok(q)
     }
 }
@@ -397,7 +402,12 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let hud_probe = crate::game::live_hud::probe::Script::parse(&options.dev_hud)?;
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
-    let session = crate::menu::session::Session::open(options.settings_file, options.menu_inputs)?;
+    let interactive = !options.window.hidden && options.window.frames.is_none();
+    let session = crate::menu::session::Session::open(
+        options.settings_file,
+        options.menu_inputs,
+        crate::profiles::Profiles::open(options.profiles, interactive),
+    )?;
     let path = disc_path(options.disc)?;
     let mut source = GameAssets::open(&path, "Filelist.bin")?;
     ensure!(
