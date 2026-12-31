@@ -94,17 +94,26 @@ struct Arms {
 fn arms(assets: &mut GameAssets) -> Result<Arms> {
     Ok(Arms {
         animations: resource::load(assets, ARMS_RESOURCE, ARMS_LIMIT)?,
-        tables: assets.disc.weapon_tables(LoadBudget {
-            max_dol_bytes: 16 * 1024 * 1024,
-            retained_data_bytes: 512 * 1024,
-            registry_keys: 1024,
-        })?,
+        tables: weapon_tables(assets)?,
     })
+}
+
+pub(crate) fn weapon_tables(assets: &mut GameAssets) -> Result<WeaponTables> {
+    assets.disc.weapon_tables(LoadBudget {
+        max_dol_bytes: 16 * 1024 * 1024,
+        retained_data_bytes: 512 * 1024,
+        registry_keys: 1024,
+    })
+}
+
+/// Whether a gun moves as one with a grenade launcher.
+pub(crate) fn has_launcher(gun: GunId) -> bool {
+    gun.attachments & LAUNCHER != 0
 }
 
 impl Arms {
     fn handling(&self, gun: GunId) -> Result<Handling> {
-        let launcher = gun.attachments & LAUNCHER != 0;
+        let launcher = has_launcher(gun);
         let times = self
             .tables
             .arm_times(&self.animations, gun.inventory_key, launcher)?;

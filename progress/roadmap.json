@@ -113,7 +113,7 @@
       "state": "in_progress",
       "weight": 4,
       "progress": 25,
-      "basis": "Split screen poses the other player's skinned model from the game's movement clips, and a player sees their own arms with a pistol in one idle clip; no enemies, other weapons, original clip selection or lighting. Seen working in Facility matches."
+      "basis": "Split screen poses each player's character and first-person arms with the gun in hand, from the clips the game's own scripts name; no enemies, original clip mixing or lighting. An earlier version with one pistol was seen working in Facility matches."
     },
     {
       "id": "render.ui",
@@ -223,7 +223,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "The first-person skeleton is posed and ticked each frame; blending, third person and visible characters are missing."
+      "basis": "The first-person skeleton is posed and ticked each frame. Split-screen characters and arms play decoded clips outside that system, with authored blending; the original's mixing is missing."
     },
     {
       "id": "sim.player",

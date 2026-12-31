@@ -64,7 +64,7 @@ impl WeaponRecord<'_> {
     fn word(&self, offset: u32) -> Result<u32> {
         self.data.u32(field(self.index.address, offset)?)
     }
-    fn map_field(&self, offset: u32) -> Result<Option<MapRef>> {
+    pub(super) fn map_field(&self, offset: u32) -> Result<Option<MapRef>> {
         let raw = self.word(offset)?;
         Ok((raw != 0).then_some(MapRef(raw)))
     }

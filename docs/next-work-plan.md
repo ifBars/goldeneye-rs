@@ -22,8 +22,8 @@ Resume here, roughly in this order:
    session evidence for stalls, then supply the
    [inputs still missing](trigger-adapter.md#in-the-live-level) for the level
    change.
-3. Draw the Tutorial's characters, then make the first-person arms fire, reload
-   and aim. Split screen already draws the other player from
+3. Draw the Tutorial's characters. Split screen already draws the other player
+   from
    [skinned meshes](asset-formats.md#skinned-meshes-observed-wii-v263). Hint and
    notice text draws when a trigger requests it.
 4. Add actions (`8010a260`): aim, crouch, fire, reload and use. Then ground

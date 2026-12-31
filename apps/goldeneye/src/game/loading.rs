@@ -537,10 +537,57 @@ pub(super) struct Worker {
 }
 
 /// Who plays, and the multiplayer level two players use.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct LocalMatch {
     pub players: usize,
     pub level: u32,
+    /// Every gun a player may hold.
+    pub guns: Vec<ge_core::combat::GunId>,
+    /// Who each player is in a match.
+    pub characters: [crate::character::CharacterSource; 2],
+}
+
+/// Nothing here is needed to play, so a failure is only reported.
+fn load_hands_and_characters(
+    assets: &mut GameAssets,
+    local: &LocalMatch,
+    world: &mut presentation::World,
+) {
+    use crate::character::{Arms, CharacterSource, GunFiles, Model};
+    if local.guns.is_empty() {
+        return;
+    }
+    let files = match GunFiles::load(assets) {
+        Ok(files) => files,
+        Err(error) => {
+            eprintln!("gun animations unavailable; drawing no arms or characters: {error:#}");
+            return;
+        }
+    };
+    let versus = local.players > 1;
+    let tutorial = CharacterSource::tutorial();
+    let sources = if versus {
+        &local.characters[..]
+    } else {
+        std::slice::from_ref(&tutorial)
+    };
+    world.arms = sources
+        .iter()
+        .map(|source| Arms::load(assets, &files, &local.guns, &source.arms))
+        .collect::<Result<_>>()
+        .inspect_err(|error| eprintln!("first-person arms unavailable: {error:#}"))
+        .unwrap_or_default();
+    // Only another player's view shows a player's character.
+    if versus {
+        world.characters = sources
+            .iter()
+            .map(|source| Model::load(assets, &files, &local.guns, &source.body))
+            .collect::<Result<_>>()
+            .inspect_err(|error| {
+                eprintln!("player character unavailable; drawing box figures: {error:#}");
+            })
+            .unwrap_or_default();
+    }
 }
 
 pub(super) fn spawn(
@@ -614,19 +661,7 @@ pub(super) fn spawn(
             }
             None => (None, presentation::World::prepare(&context)?),
         };
-        // Only another player's view shows a player's character.
-        if local.players > 1 {
-            render_world.character = crate::character::Model::load(&mut assets)
-                .inspect_err(|error| {
-                    eprintln!("player character unavailable; drawing box figures: {error:#}");
-                })
-                .ok()
-                .map(Box::new);
-        }
-        render_world.arms = crate::character::Arms::load(&mut assets)
-            .inspect_err(|error| eprintln!("first-person arms unavailable: {error:#}"))
-            .ok()
-            .map(Box::new);
+        load_hands_and_characters(&mut assets, &local, &mut render_world);
         let stage = stage(&context, versus.as_ref());
         let movement = super::live_movement::LiveMovement::build(stage)?;
         let second = (local.players > 1)

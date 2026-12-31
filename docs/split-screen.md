@@ -69,30 +69,42 @@ pose, shot marks and the health, ammunition and score its half shows.
 
 ## Characters
 
-Each half shows the other player as Davis, one of the multiplayer characters, holding a pistol, posed on the CPU
-from decoded clips (`character/player.rs`). The legs step in one of eight
-directions, running, walking or crouched, at the speed the player really moves.
-The upper body keeps the pistol stance. In a fall the legs play the clips for
-leaving the ground, falling and landing. A dead player falls where they last
-stood. If the model cannot load, a plain box figure (`ge-render/src/figure.rs`)
-stands in.
+The first player is Davis and the second Jones, two of the original's
+multiplayer characters; a match can be given any others (`CharacterSource`): a
+body of one or more skins with replacement textures, and arms. Alone, the player
+has James Bond's arms from the Tutorial. A replacement goes on its skin's
+largest part; that rule comes from renders, not the original's code. Each half
+shows the other one, posed on the CPU from decoded clips
+(`character/player.rs`). The legs step in one of eight directions, running,
+walking or crouched, at the speed the player really moves, and play their own
+clips for falling and landing. The upper body holds, fires and reloads the gun
+in hand. A dead player falls where they last stood. If a character cannot load,
+plain box figures (`ge-render/src/figure.rs`) stand in.
 
-A living player with a weapon also sees their own arms and pistol
-(`character/arms.rs`), in split screen and alone.
+A living player with a weapon also sees their own arms and gun
+(`character/arms.rs`), in split screen and alone. The arms stand, walk, run, aim,
+fire, reload, and put guns away and draw them.
 
-The clips, their speeds and the bones each one moves come from the disc's
-animation tables. The rest is a stand-in:
+`character/guns.rs` finds what a gun needs on the disc. The weapon tables turn
+each general action into the gun's own mode, whose script names the clips
+(`weapon_static::action_clips`). Other tables name the scripts that build the gun
+from rigid parts while it idles, fires or reloads (`weapon_static::parts`), so
+slides and magazines move. `character/gun_model.rs` places those parts and leaves
+out the ones for attachments the gun does not have. If the parts cannot be read, a
+gun is drawn as its single plain mesh; if the clips cannot, it looks like the P99.
+The log says so either way.
 
-- The original chooses and mixes clips through its script and layer system, which
-  does not drive drawn characters yet. The speeds that switch between running and
-  walking, and the fades, are authored.
-- Aiming up or down does not move the other player's arms.
-- A player's own arms play one idle clip, fixed to the view. A shot pushes them
-  back, aiming slides the top of the gun onto the line of sight, and a reload or
-  switch dips them out of sight. These movements are authored; the original plays
-  a clip for each. The arms draw over walls.
+The rest is a stand-in:
+
+- The original mixes clips through its script and layer system, which does not
+  drive drawn characters yet. The speeds that switch between clips, and the
+  fades, are authored. That a clip's key means speed is inferred.
+- Aiming does not move the other player's arms, and a switch of guns is instant
+  on them.
+- A player's own arms are fixed to the view, so clips do not shake it, and they
+  draw over walls.
 - Lighting is missing: characters show their own vertex colors only.
-- There is no muzzle flash, and every weapon looks like the pistol.
+- There is no muzzle flash.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second
 player itself needs the disc image to run.

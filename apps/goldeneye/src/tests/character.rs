@@ -1,5 +1,6 @@
-use super::*;
+use super::{arms::ArmsSet, player::BodySet, *};
 use ge_assets::skin::parts::Influence;
+use ge_core::combat::{GunId, SwitchProgress};
 
 /// Bones whose root alone is moved, to `x` and `height`.
 fn moved(x: f32, height: f32) -> Vec<LocalPose> {
@@ -66,7 +67,37 @@ fn rig(bone: u8) -> Rig {
         )
         .unwrap(),
         joints: vec![[0.; 3]; 4],
-        carried: 0,
+        gun: GunModel::default(),
+    }
+}
+
+const GUN: GunId = GunId {
+    inventory_key: 1,
+    attachments: 0,
+};
+const OTHER: GunId = GunId {
+    inventory_key: 2,
+    ..GUN
+};
+const HELD: Grip = Grip {
+    gun: Some(GUN),
+    raised: 0.,
+    shots: 0,
+    switch: None,
+    reload: None,
+    empty: false,
+};
+
+/// Fire and reload clips lift the root by another 1 and 2.
+fn body(standing: f32, crouched: f32) -> BodySet {
+    let both = |extra: f32, frames: usize| {
+        [standing, crouched].map(|height| clip(&vec![[0., height + extra]; frames]))
+    };
+    BodySet {
+        rig: rig(0),
+        poses: both(0., 1),
+        fire: both(1., 3),
+        reload: both(2., 3),
     }
 }
 
@@ -75,8 +106,7 @@ fn rig(bone: u8) -> Rig {
 /// carry it 7 units aside.
 fn model() -> Model {
     Model {
-        rig: rig(0),
-        poses: [clip(&[[0., 0.]]), clip(&[[0., 20.]])],
+        guns: vec![(GUN, body(0., 20.)), (OTHER, body(5., 25.))],
         die: clip(&[[0., 30.], [0., 31.]]),
         air: [
             clip(&[[0., 40.]]),
@@ -112,7 +142,7 @@ fn near(actual: [f32; 3], expected: [f32; 3]) {
 fn a_model_turns_about_its_feet_and_faces_its_yaw() {
     let quarter = std::f32::consts::FRAC_PI_2;
     let corner = Animator::default()
-        .step(&model(), at(3., quarter), Stance::Standing, 0.)
+        .step(&model(), at(3., quarter), Stance::Standing, HELD, 0.)
         .unwrap()[0]
         .position;
     near(corner, [4., 5., 0.]);
@@ -158,7 +188,7 @@ fn walked(model: &Model, velocity: [f32; 2], yaw: f32, stance: Stance) -> ([f32;
     for _ in 0..60 {
         placement.position[0] += velocity[0] * dt;
         placement.position[2] += velocity[1] * dt;
-        corner = animator.step(model, placement, stance, dt).unwrap()[0].position;
+        corner = animator.step(model, placement, stance, HELD, dt).unwrap()[0].position;
     }
     (subtract(corner, placement.position), animator)
 }
@@ -197,13 +227,13 @@ fn legs_follow_the_direction_and_speed_without_drifting_off() {
 #[test]
 fn the_upper_body_keeps_the_weapon_pose_while_the_legs_move() {
     let mut model = model();
-    model.rig = rig(3);
+    model.guns[0].1.rig = rig(3);
     let lifted = |clip: &mut Clip, height: f32| {
         for frame in &mut clip.frames {
             frame[3].translation_bits[1] = height.to_bits();
         }
     };
-    lifted(&mut model.poses[0], 3.);
+    lifted(&mut model.guns[0].1.poses[0], 3.);
     lifted(&mut model.steps[0][0], 50.);
     let (corner, _) = walked(&model, [0., 4.], 0., Stance::Standing);
     near(corner, [0., 103., 1.]);
@@ -216,14 +246,14 @@ fn stopping_or_spawning_elsewhere_stands() {
     assert!(animator.action.step.is_some());
     let step = |animator: &mut Animator, x| {
         animator
-            .step(&model, at(x, 0.), Stance::Standing, 1. / 60.)
+            .step(&model, at(x, 0.), Stance::Standing, HELD, 1. / 60.)
             .unwrap()[0]
             .position
     };
     // A second update in the same instant changes nothing.
     let before = format!("{animator:?}");
     animator
-        .step(&model, at(9., 0.), Stance::Standing, 0.)
+        .step(&model, at(9., 0.), Stance::Standing, HELD, 0.)
         .unwrap();
     assert_eq!(before, format!("{animator:?}"));
     step(&mut animator, 50.);
@@ -234,65 +264,139 @@ fn stopping_or_spawning_elsewhere_stands() {
     near(step(&mut animator, 50.), [50., 5., 1.]);
 }
 
+/// Arms whose clips put the root, a unit behind the corner, at the camera
+/// bone's own place, each at its own height.
+fn arms() -> Arms {
+    let at = |height| clip(&[[0., height]; 3]);
+    let set = |own: f32| ArmsSet {
+        rig: rig(0),
+        idle: vec![
+            (0., at(own)),
+            (0.5, at(own)),
+            (0.7, at(own + 1.)),
+            (1., at(own + 2.)),
+        ],
+        aimed: at(own + 10.),
+        fire: [at(own + 20.), at(own + 30.)],
+        reload: at(own + 40.),
+        lower: at(own + 50.),
+        raise: at(own + 60.),
+    };
+    Arms {
+        guns: vec![(GUN, set(0.)), (OTHER, set(100.))],
+        camera: 0,
+    }
+}
+
 #[test]
 fn arms_sit_on_the_view_wherever_it_looks() {
-    let mut arms = Arms {
-        rig: rig(0),
-        idle: clip(&[[2., 3.]]),
-        camera: 1,
-    };
+    let mut arms = arms();
     // The corner is one unit ahead of the camera bone, which looks along -Z.
-    arms.rig.scene.geometry.vertices[0].position = [0.25, 0.5, -1.];
+    arms.guns[0].1.rig.scene.geometry.vertices[0].position = [0.25, 0.5, -1.];
     let view = |target: [f32; 3]| ge_core::camera::CameraView {
         eye: [10., 20., 30.],
         target,
         up: [0., 1., 0.],
         fov_degrees: 50.,
     };
-    let still = ArmsMotion::default();
-    let corner = |target| {
-        arms.corners(&still, Grip::default(), &view(target))
-            .unwrap()[0]
-            .position
-    };
+    let mut motion = ArmsMotion::default();
+    motion.step(&arms, HELD, [0.; 3], 0.01).unwrap();
+    let corner = |target| arms.corners(&motion, &view(target)).unwrap()[0].position;
     near(corner([10., 20., 25.]), [10.25, 20.5, 29.]);
     // Looking along +X, right is +Z.
     near(corner([12., 20., 30.]), [11., 20.5, 30.25]);
-    assert!(
-        arms.corners(&still, Grip::default(), &view([10., 20., 30.]))
-            .is_err()
-    );
-    // Aimed, the top of the gun is on the line of sight.
-    let held = |motion: &ArmsMotion, grip| {
-        arms.corners(motion, grip, &view([10., 20., 25.])).unwrap()[0].position
+    assert!(arms.corners(&motion, &view([10., 20., 30.])).is_err());
+}
+
+#[test]
+fn arms_play_what_the_player_does() {
+    let arms = arms();
+    let height = |motion: &ArmsMotion| {
+        let set = &arms.guns[arms.held(motion.gun()).unwrap()].1;
+        f32::from_bits(motion.locals(set)[0].translation_bits[1])
     };
-    let aimed = Grip {
-        raised: 1.,
-        ..Grip::default()
-    };
-    near(held(&still, aimed), [10., 20., 29.]);
-    // Halfway through a reload the arms are down, and back up at its end.
-    let busy = |done| Grip {
-        reload: Some([done, 1.]),
-        ..Grip::default()
-    };
-    assert!(held(&still, busy(0.5))[1] < 20.2);
-    near(held(&still, busy(1.)), [10.25, 20.5, 29.]);
-    let lowered = Grip {
-        lowered: 1.,
-        ..Grip::default()
-    };
-    assert!(held(&still, lowered)[1] < 20.2);
-    // A shot pushes them back, once.
     let mut motion = ArmsMotion::default();
-    let fired = Grip {
-        shots: 1,
-        ..Grip::default()
+    let mut x = 0.;
+    let mut play = |grip, speed: f32, frames| {
+        for _ in 0..frames {
+            x += speed / 60.;
+            motion.step(&arms, grip, [x, 0., 0.], 1. / 60.).unwrap();
+        }
+        height(&motion)
     };
-    motion.step(fired, 0.01);
-    assert!(held(&motion, fired)[2] > 29.02);
-    motion.step(fired, 1.);
-    near(held(&motion, fired), [10.25, 20.5, 29.]);
+    let close = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
+    close(play(HELD, 0., 10), 0.);
+    close(play(HELD, 2., 60), 1.);
+    close(play(HELD, 4.2, 60), 2.);
+    let aimed = Grip { raised: 1., ..HELD };
+    close(play(aimed, 0., 60), 10.);
+    // A shot shows at once, then the arms settle again.
+    let fired = Grip { shots: 1, ..HELD };
+    close(play(fired, 0., 1), 20.);
+    close(
+        play(
+            Grip {
+                raised: 1.,
+                ..fired
+            },
+            0.,
+            1,
+        ),
+        30.,
+    );
+    close(play(fired, 0., 90), 0.);
+    let reload = Grip {
+        reload: Some(0.5),
+        ..fired
+    };
+    let halfway = play(reload, 0., 3);
+    assert!(halfway > 1. && halfway < 39., "{halfway} jumps");
+    close(play(reload, 0., 30), 40.);
+    let switch = |gun, progress| Grip {
+        gun: Some(gun),
+        switch: Some(progress),
+        ..fired
+    };
+    close(play(switch(GUN, SwitchProgress::Lowering(0.)), 0., 30), 50.);
+    // The next gun starts its own clip without a mix from the last one's.
+    close(
+        play(switch(OTHER, SwitchProgress::Raising(0.)), 0., 1),
+        160.,
+    );
+}
+
+#[test]
+fn a_character_fires_reloads_and_shows_the_gun_in_hand() {
+    let model = model();
+    let mut animator = Animator::default();
+    let mut height = |stance, grip, frames| {
+        let mut height = 0.;
+        for _ in 0..frames {
+            height = animator
+                .step(&model, at(0., 0.), stance, grip, 1. / 60.)
+                .unwrap()[0]
+                .position[1];
+        }
+        height - 5.
+    };
+    assert_eq!(height(Stance::Standing, HELD, 10), 0.);
+    let fired = Grip { shots: 1, ..HELD };
+    assert_eq!(height(Stance::Standing, fired, 1), 1.);
+    assert_eq!(height(Stance::Standing, fired, 90), 0.);
+    let reload = Grip {
+        reload: Some(0.5),
+        ..fired
+    };
+    assert_eq!(height(Stance::Crouched, reload, 30), 22.);
+    let other = Grip {
+        gun: Some(OTHER),
+        ..fired
+    };
+    assert_eq!(height(Stance::Standing, other, 30), 5.);
+    // Dying drops the arsenal, but the body keeps its gun.
+    let empty = Grip::default();
+    height(Stance::Dead, empty, 1);
+    assert_eq!(animator.gun(), Some(OTHER));
 }
 
 #[test]
@@ -302,7 +406,10 @@ fn a_fall_leaves_the_ground_drops_and_lands() {
     let mut height = |stance, frames| {
         let mut height = 0.;
         for _ in 0..frames {
-            height = animator.step(&model, at(0., 0.), stance, 1. / 60.).unwrap()[0].position[1];
+            height = animator
+                .step(&model, at(0., 0.), stance, HELD, 1. / 60.)
+                .unwrap()[0]
+                .position[1];
         }
         height - 5.
     };
@@ -319,7 +426,7 @@ fn a_dead_character_falls_once_and_stays_down() {
     let mut height = 0.;
     for _ in 0..120 {
         height = animator
-            .step(&model, at(0., 0.), Stance::Dead, 1. / 60.)
+            .step(&model, at(0., 0.), Stance::Dead, HELD, 1. / 60.)
             .unwrap()[0]
             .position[1];
     }
@@ -329,20 +436,21 @@ fn a_dead_character_falls_once_and_stays_down() {
 /// The one-corner model as a 2 by 2 red square, with clips that stand still.
 fn square() -> Model {
     let mut model = model();
-    let corner = model.rig.scene.geometry.vertices.remove(0);
+    model.guns.truncate(1);
+    let corner = model.guns[0].1.rig.scene.geometry.vertices.remove(0);
     let corners = [[-1., 0.], [1., 0.], [1., 2.], [-1., 2.]];
-    model.rig.scene.geometry.vertices = corners
+    model.guns[0].1.rig.scene.geometry.vertices = corners
         .map(|[x, y]| Vertex {
             position: [x, y, 0.],
             ..corner
         })
         .into();
-    model.rig.scene.geometry.indices = vec![0, 1, 2, 0, 2, 3];
-    model.rig.influences = vec![model.rig.influences[0]; 4];
-    model.rig.scene.geometry.texture_bindings = vec![7];
-    model.rig.scene.geometry.batches = vec![ge_assets::scene::Batch {
-        sort_priority: 0,
+    model.guns[0].1.rig.scene.geometry.indices = vec![0, 1, 2, 0, 2, 3];
+    model.guns[0].1.rig.influences = vec![model.guns[0].1.rig.influences[0]; 4];
+    model.guns[0].1.rig.scene.geometry.texture_bindings = vec![7];
+    model.guns[0].1.rig.scene.geometry.batches = vec![ge_assets::scene::Batch {
         model: std::array::from_fn(|i| if i % 5 == 0 { 1. } else { 0. }),
+        sort_priority: 0,
         placement_index: None,
         entity_address: 0,
         entity_flags: 0,
@@ -357,7 +465,7 @@ fn square() -> Model {
         first_index: 0,
         index_count: 6,
     }];
-    model.rig.materials.insert(
+    model.guns[0].1.rig.materials.insert(
         0,
         MaterialImage {
             image: ge_assets::tpl::RgbaImage {
@@ -420,7 +528,7 @@ fn each_view_draws_the_other_player_where_they_stand() {
             ..Default::default()
         });
         let mut drawn =
-            DrawnPlayers::upload(&device, &queue, Box::new(square()), format, 2).unwrap();
+            DrawnPlayers::upload(&device, &queue, vec![square(), square()], format).unwrap();
         // The second player stands 40 units away, so each view finds only the
         // player it looks at.
         for (player, x) in [(0, 0.), (1, 40.)] {
@@ -429,7 +537,13 @@ fn each_view_draws_the_other_player_where_they_stand() {
                 yaw: 0.,
             };
             drawn
-                .update(&queue, player, Some((placement, Stance::Standing)), 0.)
+                .update(
+                    &queue,
+                    player,
+                    Some((placement, Stance::Standing)),
+                    HELD,
+                    0.,
+                )
                 .unwrap();
         }
         let look = |x: f32| {
@@ -468,24 +582,24 @@ fn each_view_draws_the_other_player_where_they_stand() {
         assert!(!red(96), "the bottom view looks away from the first");
         // A player without a pose falls where they last stood. One who never
         // had a pose is not drawn.
-        drawn.update(&queue, 1, None, 1.).unwrap();
-        assert!(drawn.players[1].present);
-        let mut unseen =
-            DrawnPlayers::upload(&device, &queue, Box::new(square()), format, 1).unwrap();
-        unseen.update(&queue, 0, None, 1.).unwrap();
-        assert!(!unseen.players[0].present);
+        drawn.update(&queue, 1, None, HELD, 1.).unwrap();
+        assert!(drawn.players[1].posed.is_some());
+        let mut unseen = DrawnPlayers::upload(&device, &queue, vec![square()], format).unwrap();
+        unseen.update(&queue, 0, None, HELD, 1.).unwrap();
+        assert!(unseen.players[0].posed.is_none());
         // A wall fills the target up close; arms still draw over it, and only
         // in their own view.
-        let mut arms = Arms {
-            rig: square().rig,
-            idle: clip(&[[0., 0.]]),
-            camera: 0,
-        };
-        for vertex in &mut arms.rig.scene.geometry.vertices {
-            vertex.position[1] -= 1.;
-            vertex.position[2] = -5.;
-        }
-        let mut arms = DrawnArms::upload(&device, &queue, Box::new(arms), format, 2).unwrap();
+        let sets = [(); 2].map(|()| {
+            let mut set = arms();
+            set.guns[0].1.rig = square().guns.remove(0).1.rig;
+            for vertex in &mut set.guns[0].1.rig.scene.geometry.vertices {
+                vertex.position[1] -= 1.;
+                vertex.position[2] = -5.;
+            }
+            set.guns.truncate(1);
+            set
+        });
+        let mut arms = DrawnArms::upload(&device, &queue, sets.into(), format).unwrap();
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -518,9 +632,14 @@ fn each_view_draws_the_other_player_where_they_stand() {
             &queue,
             &mut encoder,
             [&color, &depth],
-            (&camera, look(40.)),
+            Hands {
+                camera: &camera,
+                matrix: look(40.),
+                position: [0.; 3],
+                grip: HELD,
+                seconds: 0.,
+            },
             view,
-            (Grip::default(), 0.),
         )
         .unwrap();
         queue.submit(Some(encoder.finish()));
@@ -534,21 +653,136 @@ fn each_view_draws_the_other_player_where_they_stand() {
 
 #[test]
 fn a_carried_mesh_follows_its_bone_and_keeps_its_own_textures() {
-    let mut mesh = square().rig.scene.geometry;
+    let mut mesh = square().guns.remove(0).1.rig.scene.geometry;
     let mut influences = Vec::new();
-    carry(&mut mesh, &mut influences, 1, [0., 1., 0.], 5);
+    carry(&mut mesh, &mut influences, 1, 5);
     assert_eq!(mesh.batches[0].binding_index, 5);
     // The bone lies on its side: its own x axis points up, from (2, 3, 0).
     let joint = BoneMatrix([[0., -1., 0., 3.], [1., 0., 0., 3.], [0., 0., 1., 0.]]);
     let still = BoneMatrix([[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]]);
     let palette = [still, joint];
-    let vertex = &mesh.vertices[1];
+    let [x, y, z] = mesh.vertices[1].position;
     let posed = skinning::position(
         &palette,
         influences[1].bones,
         influences[1].weights(),
-        vertex.position,
+        // The joint is one up in the bind pose.
+        [x, y + 1., z],
     )
     .unwrap();
     near(posed, [2., 4., 0.]);
+}
+
+#[test]
+fn skins_drawn_together_keep_their_own_textures() {
+    let skin = || {
+        let mut skin = square().guns.remove(0).1.rig.scene.geometry;
+        skin.texture_bindings = vec![1, 2];
+        skin.batches[0].binding_index = 1;
+        // A small part with a texture of its own.
+        let mut small = skin.batches[0].clone();
+        small.binding_index = 0;
+        small.index_count = 3;
+        skin.batches[0].index_count = 6;
+        skin.batches.insert(0, small);
+        skin
+    };
+    let (first, mut second) = (skin(), skin());
+    dress(&mut second, 3);
+    let mut model = None;
+    merge(&mut model, first).unwrap();
+    merge(&mut model, second).unwrap();
+    let model = model.unwrap();
+    let worn = model
+        .batches
+        .iter()
+        .map(|batch| model.texture_bindings[batch.binding_index])
+        .collect::<Vec<_>>();
+    assert_eq!(worn, [1, 2, 1, 3]);
+}
+
+#[test]
+fn a_guns_parts_move_with_what_it_does() {
+    use ge_assets::{
+        frontend_script::Key,
+        weapon_static::parts::{GunPart, GunScript},
+    };
+    let part = |mesh, tag, keys: &[(f32, f32)]| GunPart {
+        mesh,
+        tag,
+        slot: mesh as u8,
+        parent: None,
+        start: 0,
+        position: keys
+            .iter()
+            .map(|&(time, x)| Key {
+                time,
+                value: [x, 0., 0.],
+            })
+            .collect(),
+        turn: Vec::new(),
+        scale: Vec::new(),
+    };
+    let script = |parts| GunScript {
+        frames_per_second: 10.,
+        frames: 10,
+        parts,
+    };
+    let mut hanging = part(3, None, &[(0., 1.)]);
+    hanging.parent = Some(1);
+    let silencer = Some(0x1500_00cd);
+    let look = GunLook {
+        attachments: 0x8,
+        idle: script(vec![part(1, None, &[]), part(2, silencer, &[(0., 5.)])]),
+        empty: Some(script(vec![part(1, None, &[(0., -1.)])])),
+        // In another order, with a part that only this script has.
+        fire: Some(script(vec![
+            hanging,
+            part(1, None, &[(0., 0.), (10., 10.)]),
+        ])),
+        reload: None,
+        empty_reload: None,
+    };
+    let gun = |attachments| GunModel {
+        look: Some(GunLook {
+            attachments,
+            ..look.clone()
+        }),
+        joint: [0.; 3],
+        pieces: [1, 2, 3].map(|mesh| ((mesh, 1), 0..0)).into(),
+    };
+    let x = |gun: &GunModel, grip: &Grip, shots: &guns::Shots| -> Vec<Option<f32>> {
+        let places = gun.places(grip, shots).unwrap();
+        places.iter().map(|place| place.map(|m| m[12])).collect()
+    };
+    let mut shots = guns::Shots::default();
+    assert_eq!(x(&gun(0x8), &HELD, &shots), [Some(0.), Some(5.), None]);
+    assert_eq!(x(&gun(0), &HELD, &shots), [Some(0.), None, None]);
+    let empty = Grip {
+        empty: true,
+        shots: 1,
+        ..HELD
+    };
+    shots.step(&empty, 0.5);
+    shots.step(&empty, 0.5);
+    // Halfway through firing, the hanging part follows the moving one.
+    assert_eq!(x(&gun(0), &empty, &shots), [Some(5.), None, Some(6.)]);
+    shots.step(&empty, 0.6);
+    assert_eq!(x(&gun(0), &empty, &shots), [Some(-1.), None, None]);
+}
+
+#[test]
+fn a_reload_remembers_that_it_began_empty() {
+    let mut shots = guns::Shots::default();
+    let reload = |empty| Grip {
+        empty,
+        reload: Some(0.),
+        ..HELD
+    };
+    shots.step(&reload(true), 0.1);
+    shots.step(&reload(false), 0.1);
+    assert!(shots.emptied);
+    shots.step(&HELD, 0.1);
+    shots.step(&reload(false), 0.1);
+    assert!(!shots.emptied);
 }

@@ -1,8 +1,10 @@
 //! Explicit raw type-102 frame decoding, before root bias, format conversion,
 //! skin mapping or skeleton commit. Integer frames follow `8029bb00`; direct
 //! fractional frames follow `8029ca30`, including its one-pass endpoint search,
-//! unfused translation lerp and quaternion interpolation. The first supported
-//! format is 1..128 frames. Auxiliary channels are not part of this payload: on
+//! unfused translation lerp and quaternion interpolation. Clips of up
+//! to [`MAXIMUM_FRAMES`] decode alike: segment lengths add up, so nothing in the
+//! records caps them at 128. Whether the original treats longer clips apart is not
+//! known. Auxiliary channels are not part of this payload: on
 //! the supported image its records end with the last bone's rotation, whatever
 //! the auxiliary count, so they stay undecoded here. Host f32/FMA ordering
 //! follows the source polynomial path; this does not establish native
@@ -17,6 +19,9 @@ pub use types::{
 use crate::animation::rotation::interpolate;
 use anyhow::{Context, Result, ensure};
 use stream::Stream;
+
+/// A host bound, well above the longest clip seen.
+pub const MAXIMUM_FRAMES: u16 = 1024;
 
 pub fn decode(
     payload: &[u8],
@@ -182,8 +187,8 @@ pub fn decode_fractional(
 
 fn validate_layout(layout: Layout, budget: Budget) -> Result<usize> {
     ensure!(
-        (1..=128).contains(&layout.frame_count),
-        "unsupported skeletal frame count; supported range is 1..128"
+        (1..=MAXIMUM_FRAMES).contains(&layout.frame_count),
+        "unsupported skeletal frame count; supported range is 1..{MAXIMUM_FRAMES}"
     );
     ensure!(
         layout.rotation_count > 0 && layout.rotation_count <= 128,

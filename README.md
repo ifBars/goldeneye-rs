@@ -36,7 +36,7 @@ of the N64 game.
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
 > where you can walk and look around with keyboard and mouse. A split
 > screen lets two players shoot each other on a multiplayer map. Each sees
-> the other as a character with a pistol. There are no enemies. Objectives and
+> the other as a character holding their gun. There are no enemies. Objectives and
 > on-screen hints are connected, but no objective starts in the real level yet.
 
 ## Status

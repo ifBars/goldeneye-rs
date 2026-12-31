@@ -1,5 +1,5 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::character::{DrawnArms, DrawnPlayers, Placement, Stance};
+use crate::character::{DrawnArms, DrawnPlayers, Hands, Placement, Stance};
 use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{
     aim::AimStyle,
@@ -302,7 +302,7 @@ impl GameplayGpu {
                     let PlayerPose { position, yaw } = pose;
                     (Placement { position, yaw }, stance)
                 });
-                characters.update(queue, player, pose, seconds)?;
+                characters.update(queue, player, pose, view.grip, seconds)?;
             }
         }
         let mut clear = Clear::ColorAndDepth;
@@ -343,17 +343,16 @@ impl GameplayGpu {
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);
             // A living player with a weapon sees their own hands.
-            let armed = view.status.ammo.is_some() && view.pose.is_some();
-            if let Some(arms) = self.arms.as_mut().filter(|_| armed) {
-                let through = (&camera.view, matrix);
-                arms.encode(
-                    queue,
-                    encoder,
-                    [color, depth],
-                    through,
-                    target,
-                    (view.grip, seconds),
-                )?;
+            let position = view.status.ammo.and(view.pose).map(|pose| pose.position);
+            if let Some((arms, position)) = self.arms.as_mut().zip(position) {
+                let hands = Hands {
+                    camera: &camera.view,
+                    matrix,
+                    position,
+                    grip: view.grip,
+                    seconds,
+                };
+                arms.encode(queue, encoder, [color, depth], hands, target)?;
             }
         }
         Ok(())
@@ -472,29 +471,18 @@ impl Native {
         }
         ensure!(!scenes.is_empty(), "gameplay render payload is empty");
         let count = scenes.len();
-        let characters = world
-            .character
-            .map(|model| {
+        let characters = (!world.characters.is_empty())
+            .then(|| {
                 DrawnPlayers::upload(
                     &self.device,
                     &self.queue,
-                    model,
+                    world.characters,
                     self.config.format,
-                    split::MAX_PLAYERS,
                 )
             })
             .transpose()?;
-        let arms = world
-            .arms
-            .map(|arms| {
-                DrawnArms::upload(
-                    &self.device,
-                    &self.queue,
-                    arms,
-                    self.config.format,
-                    split::MAX_PLAYERS,
-                )
-            })
+        let arms = (!world.arms.is_empty())
+            .then(|| DrawnArms::upload(&self.device, &self.queue, world.arms, self.config.format))
             .transpose()?;
         self.gameplay = Some(GameplayGpu {
             scenes,

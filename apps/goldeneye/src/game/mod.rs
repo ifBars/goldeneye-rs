@@ -68,6 +68,8 @@ pub struct Controller {
     players: usize,
     /// The multiplayer level a split screen loads.
     versus_level: u32,
+    /// Who each player is in a match.
+    characters: [crate::character::CharacterSource; 2],
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
     /// The guns players start with; a single player goes without by default.
@@ -108,6 +110,7 @@ impl Controller {
             duel_probe: false,
             duel_collect: false,
             versus_level: ge_core::versus::VersusMap::Facility.level(),
+            characters: crate::character::CharacterSource::match_defaults(),
             versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
@@ -123,6 +126,12 @@ impl Controller {
     pub(crate) fn with_hud_probe(mut self, probe: live_hud::probe::Script) -> Self {
         self.hud_probe = probe;
         self
+    }
+
+    /// Who each player is in the next match.
+    #[allow(dead_code, reason = "the match setup page will call it")]
+    pub fn set_characters(&mut self, characters: [crate::character::CharacterSource; 2]) {
+        self.characters = characters;
     }
 
     pub fn set_versus_level(&mut self, level: u32) {
@@ -153,6 +162,10 @@ impl Controller {
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
         let level = self.versus_level;
+        let characters = self.characters.clone();
+        let guns = self.carried(players).map_or_else(Vec::new, |guns| {
+            guns.guns().iter().map(ge_core::combat::Gun::id).collect()
+        });
         let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
             let result = loading::spawn(
@@ -162,7 +175,12 @@ impl Controller {
                 profile,
                 resource_states,
                 attempt,
-                loading::LocalMatch { players, level },
+                loading::LocalMatch {
+                    players,
+                    level,
+                    guns,
+                    characters,
+                },
             );
             if result.is_err() {
                 world_hooks.invalidate();
@@ -173,6 +191,13 @@ impl Controller {
             self.players = players;
         }
         result
+    }
+
+    /// What each of `players` starts with.
+    fn carried(&self, players: usize) -> Option<&std::sync::Arc<ge_core::combat::Arsenal>> {
+        self.guns
+            .as_ref()
+            .or(self.versus_guns.as_ref().filter(|_| players > 1))
     }
 
     pub fn advance_frame_clock(&self, elapsed: std::time::Duration) -> Result<()> {
@@ -434,11 +459,7 @@ impl Controller {
             requested_at,
             players,
             movement_probe,
-            guns: self
-                .guns
-                .as_ref()
-                .or(self.versus_guns.as_ref().filter(|_| self.players > 1))
-                .cloned(),
+            guns: self.carried(self.players).cloned(),
             duel_probe: self.duel_probe,
             duel_collect: self.duel_collect,
             hud_event,

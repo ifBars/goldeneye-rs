@@ -2,16 +2,18 @@
 //! posing it on the CPU for `GpuScene::update_vertices`.
 mod arms;
 mod drawn;
+mod gun_model;
+mod guns;
 mod player;
 
 use anyhow::{Context, Result, ensure};
-pub use arms::{Arms, ArmsMotion, Grip};
-pub use drawn::{DrawnArms, DrawnPlayers};
+pub use arms::{Arms, ArmsMotion};
+pub use drawn::{DrawnArms, DrawnPlayers, Hands};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
     scene::{Geometry, Scene, Vertex},
-    skeletal_animation::Animation,
+    skeletal_animation::{Animation, Sections},
     skin::{self, Skin, parts::Influence},
 };
 use ge_core::animation::{
@@ -20,8 +22,65 @@ use ge_core::animation::{
     skinning::{self, BoneMatrix},
 };
 use ge_render::MaterialImage;
+use gun_model::{GunLook, GunModel};
+pub use guns::{Grip, GunFiles};
 pub use player::{Animator, Model, Placement, Stance};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// One skin of a model, and the texture it wears instead of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DressedSkin {
+    pub skin: u32,
+    pub texture: Option<u32>,
+}
+
+/// Where a skinned model is stored. Its skins are drawn together and share
+/// one skeleton.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkinSource {
+    pub resource: u32,
+    pub skins: Vec<DressedSkin>,
+}
+
+impl SkinSource {
+    pub fn plain(resource: u32, skin: u32) -> Self {
+        Self {
+            resource,
+            skins: vec![DressedSkin {
+                skin,
+                texture: None,
+            }],
+        }
+    }
+}
+
+/// Who a player is: what others see, and what they see of themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterSource {
+    pub body: SkinSource,
+    pub arms: SkinSource,
+}
+
+impl CharacterSource {
+    /// Two of the original's multiplayer characters: Davis, then Jones.
+    pub fn match_defaults() -> [Self; 2] {
+        [0x0d00_025d, 0x0d00_029a].map(|skin| Self {
+            body: SkinSource::plain(0x010a_003e, skin),
+            arms: SkinSource::plain(0x010a_0034, ARMS_SKIN),
+        })
+    }
+
+    /// James Bond, as the Tutorial dresses him.
+    pub fn tutorial() -> Self {
+        Self {
+            body: SkinSource::plain(0x010a_0053, 0x0d00_016e),
+            arms: SkinSource::plain(0x010a_0050, ARMS_SKIN),
+        }
+    }
+}
+
+/// Every first-person arms file names its skin so.
+const ARMS_SKIN: u32 = 0x0d00_016f;
 
 pub const MAXIMUM_BONES: usize = 128;
 const MAXIMUM_FRAMES: u16 = 1024;
@@ -86,6 +145,65 @@ fn blend(from: &[LocalPose], to: &[LocalPose], amount: f32) -> Vec<LocalPose> {
         .collect()
 }
 
+/// A short mix from the pose a change of clip began with.
+#[derive(Debug, Clone, Default)]
+struct Fade {
+    from: Option<(Vec<LocalPose>, f32)>,
+}
+
+impl Fade {
+    fn begin(&mut self, from: Vec<LocalPose>) {
+        self.from = Some((from, 0.));
+    }
+
+    fn step(&mut self, seconds: f32, length: f32) {
+        self.from = self
+            .from
+            .take()
+            .map(|(from, time)| (from, time + seconds))
+            .filter(|(_, time)| *time < length);
+    }
+
+    fn mix(&self, locals: Vec<LocalPose>, length: f32) -> Vec<LocalPose> {
+        match &self.from {
+            Some((from, time)) => blend(from, &locals, time / length),
+            None => locals,
+        }
+    }
+}
+
+/// A player's velocity over the ground, smoothed because a view can be drawn
+/// more often than players move.
+#[derive(Debug, Clone, Copy, Default)]
+struct Ground {
+    last: Option<[f32; 3]>,
+    velocity: [f32; 2],
+}
+
+/// How fast the smoothed velocity follows the real one, per second.
+const SMOOTHING: f32 = 12.;
+/// A longer gap between two positions than this is a spawn, not a step.
+const STEP_LIMIT: f32 = 2.;
+
+impl Ground {
+    fn follow(&mut self, position: [f32; 3], seconds: f32) {
+        let last = self.last.replace(position).unwrap_or(position);
+        let moved = [position[0] - last[0], position[2] - last[2]];
+        if moved[0].hypot(moved[1]) > STEP_LIMIT {
+            self.velocity = [0.; 2];
+            return;
+        }
+        let follow = (seconds * SMOOTHING).min(1.);
+        for (velocity, moved) in self.velocity.iter_mut().zip(moved) {
+            *velocity += (moved / seconds - *velocity) * follow;
+        }
+    }
+
+    fn speed(&self) -> f32 {
+        self.velocity[0].hypot(self.velocity[1])
+    }
+}
+
 /// A skinned mesh, what it carries, and the skeleton that moves both.
 pub struct Rig {
     /// All parts in the bind pose.
@@ -94,53 +212,67 @@ pub struct Rig {
     pub materials: BTreeMap<usize, MaterialImage>,
     skeleton: Skeleton,
     joints: Vec<[f32; 3]>,
-    /// Where the carried mesh's corners begin.
-    carried: usize,
+    /// What the hand holds, on corners after the skin's.
+    gun: GunModel,
 }
 
-/// A rigid mesh carried by a tagged bone.
-#[derive(Debug, Clone, Copy)]
-struct Carried {
-    resource: u32,
-    entity: u32,
-    tag: u32,
-}
-
-const PISTOL: Carried = Carried {
-    resource: 0x0109_000f,
-    entity: 0x0200_016e,
-    tag: 0x70,
-};
+/// The file with every gun's parts, and the tag of the bone that holds one.
+const GUNS: u32 = 0x0109_000f;
+const GUN_TAG: u32 = 0x70;
 
 impl Rig {
-    fn load(assets: &mut GameAssets, edb: &Edb, skin: &Skin, carried: Carried) -> Result<Self> {
+    /// `gun` goes in the skin's hand; its parts are in `guns`.
+    fn load(
+        assets: &mut GameAssets,
+        edb: &Edb,
+        skins: &[(Skin, Option<u32>)],
+        guns: &Edb,
+        gun: GunLook,
+    ) -> Result<Self> {
+        let (skin, _) = skins.first().context("model has no skins")?;
         let joints = skin.bind_joints(edb, MAXIMUM_BONES)?;
         let mut geometry = None;
         let mut influences = Vec::new();
-        for part in edb.skin_parts(skin, Default::default())? {
-            let mesh = edb.skinned_mesh(&part)?;
-            influences.extend(mesh.influences);
-            join(&mut geometry, mesh.geometry)?;
+        for (skin, texture) in skins {
+            ensure!(
+                skin.bind_joints(edb, MAXIMUM_BONES)?.len() == joints.len(),
+                "the model's skins have different skeletons"
+            );
+            let mut own = None;
+            for part in edb.skin_parts(skin, Default::default())? {
+                let mesh = edb.skinned_mesh(&part)?;
+                influences.extend(mesh.influences);
+                join(&mut own, mesh.geometry)?;
+            }
+            let mut own = own.context("skin has no parts")?;
+            if let Some(texture) = *texture {
+                if edb.texture_info(texture).is_ok() {
+                    dress(&mut own, texture);
+                } else {
+                    eprintln!("replacement texture {texture:#010x} is absent; keeping the skin's");
+                }
+            }
+            merge(&mut geometry, own)?;
         }
-        let mut geometry = geometry.context("skin has no parts")?;
+        let mut geometry = geometry.context("model has no parts")?;
         let mut materials = materials(assets, edb, &geometry)?;
 
         let bone = skin
-            .find_tag(edb, carried.tag, 4096)?
+            .find_tag(edb, GUN_TAG, 4096)?
             .context("skin has no bone for its weapon")?
             .bone_index;
         let joint = *joints
             .get(usize::from(bone))
             .context("weapon bone is outside the skeleton")?;
-        let guns = assets.load_edb(&format!("0x{:08x}", carried.resource))?;
-        let entity = guns
-            .entity_reference_index(carried.entity)?
-            .context("carried weapon is absent")?;
-        let mut weapon = guns.entity_geometry_at(entity)?;
+        let (mut gun, mut weapon, images) = GunModel::load(assets, guns, gun, joint)?;
+        let first_vertex = geometry.vertices.len();
+        for (_, corners) in &mut gun.pieces {
+            corners.start += first_vertex;
+            corners.end += first_vertex;
+        }
         let first_binding = geometry.texture_bindings.len();
-        let first_carried = geometry.vertices.len();
         materials.extend(
-            self::materials(assets, &guns, &weapon)?
+            images
                 .into_iter()
                 .map(|(binding, image)| (binding + first_binding, image)),
         );
@@ -148,7 +280,6 @@ impl Rig {
             &mut weapon,
             &mut influences,
             u8::try_from(bone)?,
-            joint,
             first_binding,
         );
         geometry
@@ -168,7 +299,7 @@ impl Rig {
             materials,
             skeleton: skeleton(skin, &bind_locals(edb, skin)?)?,
             joints,
-            carried: first_carried,
+            gun,
         })
     }
 
@@ -178,55 +309,85 @@ impl Rig {
         skinning::palette(&skeleton, &self.joints)
     }
 
-    /// The posed corners, each moved on from model space by `place`.
+    /// The posed corners, each moved on from model space by `place`. `gun` is
+    /// where the gun's parts are, from [`GunModel::places`].
     fn corners(
         &self,
         palette: &[BoneMatrix],
+        gun: &[Option<[f32; 16]>],
         place: impl Fn([f32; 3]) -> [f32; 3],
     ) -> Result<Vec<Vertex>> {
-        self.scene
-            .geometry
-            .vertices
-            .iter()
-            .zip(&self.influences)
-            .map(|(vertex, influence)| {
-                let position = skinning::position(
-                    palette,
-                    influence.bones,
-                    influence.weights(),
-                    vertex.position,
-                )?;
-                Ok(Vertex {
-                    position: place(position),
-                    ..*vertex
-                })
-            })
-            .collect()
+        let mut corners = self.scene.geometry.vertices.clone();
+        for ((_, range), matrix) in self.gun.pieces.iter().zip(gun) {
+            let part = corners
+                .get_mut(range.clone())
+                .context("gun part is outside the model")?;
+            for vertex in part {
+                // Bind-pose positions are in the model's space. A hidden part
+                // shrinks to a point, which draws nothing.
+                let own = matrix.map_or([0.; 3], |m| {
+                    let [x, y, z] = vertex.position;
+                    std::array::from_fn(|i| m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12])
+                });
+                vertex.position = std::array::from_fn(|i| own[i] + self.gun.joint[i]);
+            }
+        }
+        for (vertex, influence) in corners.iter_mut().zip(&self.influences) {
+            vertex.position = place(skinning::position(
+                palette,
+                influence.bones,
+                influence.weights(),
+                vertex.position,
+            )?);
+        }
+        Ok(corners)
     }
 }
 
-/// Bind a rigid mesh to one bone. The mesh sits in the bone's own space, and
-/// bind-pose positions are in the model's, so the joint moves it over.
-fn carry(
-    mesh: &mut Geometry,
-    influences: &mut Vec<Influence>,
-    bone: u8,
-    joint: [f32; 3],
-    first_binding: usize,
-) {
-    for vertex in &mut mesh.vertices {
-        for (value, offset) in vertex.position.iter_mut().zip(joint) {
-            *value += offset;
-        }
-        influences.push(Influence {
-            bones: [bone, bone],
-            weights_raw: [0x2000, 0],
-        });
+/// Change a skin's main texture: the one on the part with the most corners.
+/// Smaller ones, such as those on goggles, stay. The rule was read off renders
+/// of the disc's characters, not from the original's code.
+fn dress(geometry: &mut Geometry, texture: u32) {
+    let main = geometry
+        .batches
+        .iter()
+        .max_by_key(|batch| batch.index_count)
+        .map(|batch| batch.binding_index);
+    if let Some(binding) = main {
+        geometry.texture_bindings[binding] = texture;
     }
+}
+
+/// Add a skin that has its own texture table.
+fn merge(target: &mut Option<Geometry>, mut geometry: Geometry) -> Result<()> {
+    if let Some(target) = target {
+        let first = target.texture_bindings.len();
+        for batch in &mut geometry.batches {
+            batch.binding_index += first;
+        }
+        target
+            .texture_bindings
+            .append(&mut geometry.texture_bindings);
+    }
+    join(target, geometry)
+}
+
+/// Bind a rigid mesh to one bone.
+fn carry(mesh: &mut Geometry, influences: &mut Vec<Influence>, bone: u8, first_binding: usize) {
+    influences.extend(mesh.vertices.iter().map(|_| Influence {
+        bones: [bone, bone],
+        weights_raw: [0x2000, 0],
+    }));
     for batch in &mut mesh.batches {
         batch.binding_index += first_binding;
     }
-    mesh.bounds = bounds(mesh);
+}
+
+fn finite(pose: &LocalPose) -> bool {
+    pose.translation_bits
+        .iter()
+        .chain(&pose.quaternion_bits)
+        .all(|&bits| f32::from_bits(bits).is_finite())
 }
 
 fn load_clip(edb: &Edb, skin: &Skin, owner: &Edb, reference: u32) -> Result<Clip> {
@@ -244,6 +405,10 @@ fn load_clip(edb: &Edb, skin: &Skin, owner: &Edb, reference: u32) -> Result<Clip
             .map(|index| {
                 let mut locals = bind.clone();
                 sample(owner, &clip, index, &mut locals)?;
+                ensure!(
+                    locals.iter().all(finite),
+                    "frame {index} has a value that is not a number"
+                );
                 Ok(locals)
             })
             .collect::<Result<_>>()?;
@@ -264,6 +429,15 @@ pub fn select(edb: &Edb, reference: u32) -> Result<Skin> {
         },
     )?
     .context("skin reference is absent")
+}
+
+/// All of a model's skins, each with its replacement texture.
+fn select_all(edb: &Edb, source: &SkinSource) -> Result<Vec<(Skin, Option<u32>)>> {
+    source
+        .skins
+        .iter()
+        .map(|dressed| Ok((select(edb, dressed.skin)?, dressed.texture)))
+        .collect()
 }
 
 /// The skin's hierarchy holding its bind pose, or `clip`'s frame when given.
@@ -310,8 +484,9 @@ fn skeleton(skin: &Skin, locals: &[LocalPose]) -> Result<Skeleton> {
 
 fn animation(owner: &Edb, reference: u32) -> Result<Animation> {
     owner
-        .skeletal_animation(
+        .skeletal_animation_in(
             reference,
+            Sections::Any,
             ge_assets::skeletal_animation::Budget {
                 directory_entries: 4096,
                 rotation_channels: MAXIMUM_BONES,

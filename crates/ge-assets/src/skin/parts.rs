@@ -132,6 +132,7 @@ pub(crate) fn read(
     b.range(records, groups.len() * PART_STRIDE)?;
 
     let mut remaining = budget;
+    let mut visits = MAXIMUM_VISITS;
     let mut parts = Vec::new();
     for (index, group) in groups.into_iter().enumerate() {
         let record = offset(records, index, PART_STRIDE)?;
@@ -149,7 +150,7 @@ pub(crate) fn read(
             ensure!(b.u32(record)? != 0, "skin binding list is absent");
             let list = b.relative(record)?;
             let mut meshes = Vec::new();
-            leaves(b, entity, 0, remaining.meshes, &mut meshes)?;
+            leaves(b, entity, 0, remaining.meshes, &mut visits, &mut meshes)?;
             remaining.meshes -= meshes.len();
             ensure!(
                 meshes.len() == count,
@@ -184,14 +185,22 @@ pub(crate) fn read(
     Ok(parts)
 }
 
+/// Entities one skin may visit. Splits can share children, so neither the depth
+/// nor the mesh budget bounds a damaged tree.
+const MAXIMUM_VISITS: usize = 65_536;
+
 /// Mesh leaves in the order the scene reader visits them.
 fn leaves(
     b: Bytes<'_>,
     address: usize,
     depth: usize,
     budget: usize,
+    visits: &mut usize,
     found: &mut Vec<usize>,
 ) -> Result<()> {
+    *visits = visits
+        .checked_sub(1)
+        .context("skin part entity visits exhausted")?;
     ensure!(depth < 16, "skin part entity is nested too deeply");
     match b.u32(address)? {
         MESH => {
@@ -208,7 +217,7 @@ fn leaves(
             for child in 0..count {
                 let child = offset(offset(address, 0x5c, 1)?, child, 4)?;
                 ensure!(b.u32(child)? != 0, "skin part split child is absent");
-                leaves(b, b.relative(child)?, depth + 1, budget, found)?;
+                leaves(b, b.relative(child)?, depth + 1, budget, visits, found)?;
             }
         }
         kind => anyhow::bail!("unsupported skin part entity type {kind:#x}"),
