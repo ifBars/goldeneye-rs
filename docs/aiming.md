@@ -75,9 +75,11 @@ These need `--hidden --mute --frames`, and split screen chosen with
 `--menu-inputs`:
 
 - `--dev-versus-duel --dev-duel-pad on` gives the first player a gamepad that
-  aims, fires and sidesteps without touching the look stick, about 8 units from
-  the target. The movement report counts `assist_slow_frames` and
-  `assist_pull_frames`. With `off` both stay zero and the view never turns.
+  aims, fires and sidesteps across the target without touching the look stick,
+  about 8 units away. The movement report counts `assist_slow_frames` and
+  `assist_pull_frames`, and `assist_checks` counts what each frame's check met
+  first: no gun, aim off the body, hidden, out of range, or all met. With `off`
+  all stay zero and the view never turns.
 - `--dev-gameplay-input 60:mouse:9000,9000` with the original style pushes the
   held pointer to the bottom right corner of its half. In the movement report
   `last_cursor` ends near `[1, 1]`, the corner of that half, `turn_frames` rises

@@ -5,6 +5,15 @@ use super::Body;
 /// distance along it: about 3 cm at 10 units.
 const CONE_SLOPE: f32 = 0.0028;
 
+/// Why no enemy counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoTarget {
+    /// The aim line passes every body by.
+    Aside,
+    /// The aim is on a body that cannot be seen.
+    Hidden,
+}
+
 /// The nearest body on the aim line, or a few centimetres off it, that `visible`
 /// can see, as a point on
 /// the body's upright axis. `direction` is unit length.
@@ -13,7 +22,7 @@ pub fn assist_target(
     direction: [f32; 3],
     bodies: impl IntoIterator<Item = Body>,
     mut visible: impl FnMut([f32; 3]) -> bool,
-) -> Option<[f32; 3]> {
+) -> Result<[f32; 3], NoTarget> {
     let mut near = bodies
         .into_iter()
         .filter_map(|body| {
@@ -32,8 +41,12 @@ pub fn assist_target(
             (along > 0. && aside <= along * CONE_SLOPE).then_some((along, point))
         })
         .collect::<Vec<_>>();
+    if near.is_empty() {
+        return Err(NoTarget::Aside);
+    }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter()
         .map(|(_, point)| point)
         .find(|point| visible(*point))
+        .ok_or(NoTarget::Hidden)
 }

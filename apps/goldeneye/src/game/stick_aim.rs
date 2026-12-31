@@ -5,10 +5,31 @@ use ge_core::{
     combat::HIP_VIEW_DEGREES,
     input::{AssistInputs, LOOK_GAIN, TurnSettings, ZoomScale, yaw_input, yaw_step},
 };
+use serde::Serialize;
 
 /// The aimed speeds' scale by view angle in degrees (`805e04a8..805e04b4`).
 const ZOOM_DEGREES: [f32; 2] = [15., 38.];
 const ZOOM_SPEEDS: [f32; 2] = [0.35, 0.78];
+
+/// Frames of a gamepad player with aim assist on, by what the check met first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct AssistChecks {
+    /// The player cannot act, or has no view yet.
+    pub idle: u64,
+    /// No gun ready to fire.
+    pub gun: u64,
+    /// The other player is dead or absent.
+    pub no_enemy: u64,
+    /// The aim passes the enemy by.
+    pub aside: u64,
+    /// The level hides the enemy.
+    pub hidden: u64,
+    /// Sight tests that failed, which count as hidden.
+    pub sight_failures: u64,
+    /// The enemy is nearer or farther than assist reaches.
+    pub distance: u64,
+    pub met: u64,
+}
 
 #[derive(Default)]
 pub(super) struct StickAim {

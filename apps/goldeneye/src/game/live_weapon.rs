@@ -345,9 +345,9 @@ fn controls(held: Option<(ControlDevice, Buttons)>, presses: &Presses) -> Contro
 
 /// Distance to the static level along a shot, from the maps of `context`.
 /// The level does not block the way between two points.
-pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> bool {
+pub(super) fn clear_line(context: &MissionContext, from: [f32; 3], to: [f32; 3]) -> Result<bool> {
     let delta: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
-    matches!(level_parameter(context, from, delta), Ok(None))
+    Ok(level_parameter(context, from, delta)?.is_none())
 }
 
 fn level_distance(context: &MissionContext, shot: &Shot) -> Result<Option<f32>> {
