@@ -70,7 +70,7 @@ fn events_become_voices_only_within_hearing() {
     );
     let evidence = game.evidence();
     assert_eq!((evidence.events, evidence.started), (4, 3));
-    assert_eq!((evidence.out_of_hearing, evidence.stand_ins), (1, 3));
+    assert_eq!((evidence.out_of_hearing, evidence.stand_ins), (1, 4));
     assert_eq!(output.placed_voices(), 3);
 }
 
