@@ -17,7 +17,7 @@ fn rules() -> Rules {
     Rules {
         target_score: 2,
         spawn_protection_seconds: 0.,
-        ..Rules::STAND_IN
+        ..Rules::DEFAULT
     }
 }
 
@@ -128,7 +128,7 @@ fn the_clock_ends_the_match_for_the_leader() {
 }
 
 #[test]
-fn own_and_world_kills_score_for_nobody() {
+fn own_and_world_kills_cost_a_point() {
     let mut game = started(rules());
     let world = Damage {
         attacker: None,
@@ -142,8 +142,8 @@ fn own_and_world_kills_score_for_nobody() {
             .all(|event| matches!(event, Event::Died { killer: None, .. }))
     );
     assert_eq!(events.len(), 2);
-    assert_eq!(game.status(0).unwrap().score, 0);
-    assert_eq!(game.status(1).unwrap().score, 0);
+    assert_eq!(game.status(0).unwrap().score, -1);
+    assert_eq!(game.status(1).unwrap().score, -1);
 }
 
 #[test]

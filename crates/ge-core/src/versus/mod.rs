@@ -2,8 +2,9 @@
 //! end of the match.
 //!
 //! This is a native mode, not a reconstruction of the original's match flow.
-//! The respawn delay and the free-for-all spawn choice follow the original, from
-//! static reading. The other values in [`Rules::STAND_IN`] are authored.
+//! The respawn delay, score and time limits, scoring and the free-for-all spawn
+//! choice follow the original's default mode, from static reading. Spawn
+//! protection, health regeneration and calling a tie a draw are authored.
 //! The match never moves a player or reads a device: the caller applies the
 //! returned events and supplies poses, elapsed time and damage.
 mod spawn;
@@ -15,8 +16,8 @@ pub use spawn::Pose;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rules {
     pub players: usize,
-    /// First player to reach this many kills wins.
-    pub target_score: u32,
+    /// First player whose score reaches this wins.
+    pub target_score: i32,
     pub time_limit_seconds: Option<f32>,
     pub respawn_seconds: f32,
     /// Time after a spawn during which damage is ignored.
@@ -33,8 +34,9 @@ pub struct Regeneration {
 }
 
 impl Rules {
-    /// Two-player defaults. Only the respawn delay is an original value.
-    pub const STAND_IN: Self = Self {
+    /// Two-player defaults: the original's limits and respawn delay, with
+    /// authored protection and regeneration.
+    pub const DEFAULT: Self = Self {
         players: 2,
         target_score: 10,
         time_limit_seconds: Some(600.),
@@ -52,7 +54,7 @@ impl Rules {
             (1..=4).contains(&self.players),
             "a local match needs one to four players"
         );
-        ensure!(self.target_score > 0, "match target score is zero");
+        ensure!(self.target_score > 0, "match target score is not positive");
         ensure!(
             valid(self.respawn_seconds)
                 && valid(self.spawn_protection_seconds)
@@ -71,7 +73,7 @@ impl Rules {
 /// Damage one player took this frame, as a fraction of full health.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Damage {
-    /// `None` for the world, such as a fall.
+    /// `None` for the world, such as a fall. Dying to it counts as a suicide.
     pub attacker: Option<usize>,
     pub victim: usize,
     pub amount: f32,
@@ -104,10 +106,10 @@ pub enum MatchResult {
 /// What one player's half of the screen shows about the match.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VersusStatus {
-    pub score: u32,
+    pub score: i32,
     /// The best score among the other players.
-    pub opponent_score: u32,
-    pub target_score: u32,
+    pub opponent_score: i32,
+    pub target_score: i32,
     pub remaining_seconds: Option<f32>,
     /// Time until this player returns, while dead.
     pub respawn_seconds: Option<f32>,
@@ -117,7 +119,7 @@ pub struct VersusStatus {
 #[derive(Debug, Clone, Copy)]
 struct Player {
     health: f32,
-    score: u32,
+    score: i32,
     deaths: u32,
     /// Remaining respawn delay; `None` while alive.
     respawn: Option<f32>,
@@ -257,10 +259,11 @@ impl Match {
             }
             victim.deaths += 1;
             victim.respawn = Some(self.rules.respawn_seconds);
-            // Killing yourself or dying to the world scores for nobody.
+            // The original's score is kills minus suicides.
             let killer = hit.attacker.filter(|&slot| slot != hit.victim);
-            if let Some(slot) = killer {
-                self.players[slot].score += 1;
+            match killer {
+                Some(slot) => self.players[slot].score += 1,
+                None => victim.score -= 1,
             }
             events.push(Event::Died {
                 slot: hit.victim,

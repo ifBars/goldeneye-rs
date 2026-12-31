@@ -39,7 +39,7 @@ fn the_first_step_spawns_both_players_and_opens_input() {
 }
 
 #[test]
-fn falling_out_of_the_map_kills_without_a_score() {
+fn falling_out_of_the_map_costs_a_point() {
     let mut versus = versus();
     versus.step(0., standing(FLOOR), Vec::new()).unwrap();
     versus.step(2., standing(FLOOR), Vec::new()).unwrap();
@@ -52,7 +52,7 @@ fn falling_out_of_the_map_kills_without_a_score() {
         }]
     );
     assert!(!versus.alive(1) && versus.alive(0));
-    assert_eq!(versus.evidence().scores, [0, 0]);
+    assert_eq!(versus.evidence().scores, [0, -1]);
     assert_eq!(versus.evidence().deaths, 1);
 }
 
@@ -60,7 +60,7 @@ fn falling_out_of_the_map_kills_without_a_score() {
 fn a_finished_match_shows_its_result_and_then_starts_again() {
     let mut versus = versus();
     versus.step(0., standing(FLOOR), Vec::new()).unwrap();
-    let limit = Rules::STAND_IN.time_limit_seconds.unwrap();
+    let limit = Rules::DEFAULT.time_limit_seconds.unwrap();
     let events = versus.step(limit, standing(FLOOR), Vec::new()).unwrap();
     assert_eq!(events, [Event::Ended { winner: None }]);
     assert!(versus.status(0).unwrap().result.is_some());

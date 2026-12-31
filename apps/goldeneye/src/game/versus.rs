@@ -26,7 +26,7 @@ pub(crate) struct Evidence {
     pub spawns: u32,
     pub deaths: u32,
     pub matches_ended: u32,
-    pub scores: [u32; MAX_PLAYERS],
+    pub scores: [i32; MAX_PLAYERS],
 }
 
 pub(super) struct Versus {
@@ -51,7 +51,7 @@ impl Versus {
             .first()
             .context("the multiplayer level has no spawn points")?;
         ensure!(
-            Rules::STAND_IN.players == MAX_PLAYERS,
+            Rules::DEFAULT.players == MAX_PLAYERS,
             "match and split-screen player counts differ"
         );
         let lowest_spawn = spawns
@@ -65,7 +65,7 @@ impl Versus {
                 spawn_points: spawns.len(),
                 ..Evidence::default()
             },
-            game: Match::new(Rules::STAND_IN, spawns, seed)?,
+            game: Match::new(Rules::DEFAULT, spawns, seed)?,
             first_spawn,
             lowest_spawn,
             entered: false,
