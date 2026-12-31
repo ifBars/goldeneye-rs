@@ -21,6 +21,7 @@ pub mod radius06;
 pub mod radius1b;
 pub mod range;
 pub mod range27;
+pub mod range_use;
 pub mod relay;
 pub mod resource08;
 pub mod sequence;
@@ -46,8 +47,6 @@ pub enum Coverage {
     DefaultReceive,
     /// Generic and CommonBe, owned by the shared runtime.
     SharedRuntime,
-    /// Kind absent from the Tutorial survey; not examined by this module.
-    NotSurveyed,
 }
 
 /// Coverage for one kind's three slots, in [`Slot`] order.
@@ -55,7 +54,7 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
     use Coverage::*;
     match kind {
         TriggerKind::Generic | TriggerKind::CommonBe => [SharedRuntime; 3],
-        TriggerKind::A3 | TriggerKind::Radius06 | TriggerKind::Radius74 => {
+        TriggerKind::A3 | TriggerKind::Radius06 | TriggerKind::Radius74 | TriggerKind::Radius88 => {
             [Here, Here, DefaultReceive]
         }
         TriggerKind::Shape71 | TriggerKind::AuxAc => [Here, Here, DefaultReceive],
@@ -71,7 +70,6 @@ pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
         TriggerKind::Radius1b | TriggerKind::Radius03 | TriggerKind::StartPoint => {
             [Here, Here, Here]
         }
-        TriggerKind::Radius88 => [NotSurveyed; 3],
     }
 }
 
@@ -96,7 +94,6 @@ pub fn dispatch<H: Host + ?Sized>(
         Coverage::Here => {}
         Coverage::DefaultReceive => return unowned(0x8002_3c70),
         Coverage::SharedRuntime => return unowned(0),
-        Coverage::NotSurveyed => return unowned(0),
     }
     let message = || msg.ok_or(contract::pending(slot, Missing::KindStep));
     match (kind, slot) {
@@ -106,6 +103,8 @@ pub fn dispatch<H: Host + ?Sized>(
         (K::Radius06, Slot::InactivePoll) => radius06::inactive_poll(rt, host),
         (K::Radius74, Slot::ActiveUpdate) => volumes::radius74_active_update(rt, host),
         (K::Radius74, Slot::InactivePoll) => volumes::radius74_inactive_poll(rt, host),
+        (K::Radius88, Slot::ActiveUpdate) => volumes::radius88_active_update(rt, host),
+        (K::Radius88, Slot::InactivePoll) => volumes::radius88_inactive_poll(rt, host),
         (K::Shape71, Slot::ActiveUpdate) => volumes::shape71_active_update(rt, host),
         (K::Shape71, Slot::InactivePoll) => volumes::shape71_inactive_poll(rt, host),
         (K::AuxAc, Slot::ActiveUpdate) => volumes::aux_ac_active_update(rt, host),

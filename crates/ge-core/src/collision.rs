@@ -98,6 +98,21 @@ impl OrientedBox {
         );
         Ok(())
     }
+    /// Whether a point lies in the box or on its surface. Host rule: the
+    /// original's point test is not decoded.
+    pub fn contains(&self, point: [f32; 3]) -> Result<bool> {
+        let offset: [f32; 3] = std::array::from_fn(|i| point[i] - self.center[i]);
+        for (index, extent) in self.half_extents.into_iter().enumerate() {
+            let axis = self.axis(index)?;
+            let distance: f32 = (0..3).map(|i| offset[i] * axis[i]).sum();
+            // NaN is outside.
+            if distance.abs() <= extent {
+                continue;
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
     /// Original axis accessor uses rounded products followed by fused subtracts.
     pub fn axis(&self, index: usize) -> Result<[f32; 3]> {
         self.validate()?;

@@ -2,9 +2,8 @@
 
 `ge-core/src/mission/triggers/runtime/adapter` joins the
 [trigger runtime](trigger-runtime.md), the [per-kind handlers](trigger-handlers.md)
-and the [script VM](trigger-scripts.md) into one graph. It is pure and is **not
-wired into the app**: there is no controllable player yet. The rules come from
-static analysis of SJBE52 revision 0, and the tests use authored fixtures.
+and the [script VM](trigger-scripts.md) into one graph. It is pure; the app
+runs it [in the live level](#in-the-live-level). The rules come from static analysis of SJBE52 revision 0, and the tests use authored fixtures.
 Nothing here establishes runtime parity.
 
 ## What it does
@@ -20,8 +19,10 @@ Nothing here establishes runtime parity.
 - A script or handler delivery runs the target synchronously. A script can reach
   its own VM this way. Nesting is bounded by `MAX_DELIVERY_DEPTH` and the script
   limits, which are host choices.
-- The first missing input halts the operation. Earlier writes are kept and
-  nothing later runs.
+- The first missing input halts the operation. Earlier writes are kept. By
+  default nothing later runs. Under `HaltPolicy::Continue`, a host choice, the
+  halted trigger is recorded as a stall and the pass goes on to the next one; a
+  script that halts is not run again.
 
 ## The Tutorial exit path
 
@@ -54,6 +55,7 @@ to 5 with authored identities, positions, keys and programs.
 | A sequence reaches command `0x16000060` | `sequence_message(owner, message, selector)` |
 | A sequence ends or is destroyed | `sequence_finished(owner)`, then `item_gone` |
 | The host creates an item for a `RangeSpawn` request | `attach_item` |
+| Use is pressed at a button, or a character reports an event | `script_event` |
 | Each application update | `take_level_change`, then run the level change |
 
 Sequence commands are not issued once the owning item is marked for deletion.
@@ -114,7 +116,7 @@ A host that answers `resource_query` should perform `ResourceNotify` in
 | Variant | Meaning |
 | --- | --- |
 | `Trigger(Request)` | Player hold, sequence busy byte, prompt fade, item delete and skip, level bookkeeping, teleport, level change |
-| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, pickup list removal, actor mark and fade write, checkpoint store, shape set, aux and Common8a actions |
+| `Kind(KindEffect)` | HUD marker, AI orders, range spawn and refresh, door moves, pickup list removal, actor mark and fade write, checkpoint store, shape set, aux and Common8a actions |
 | `RefreshShape` | Shape payload refresh |
 | `ResourceNotify` | Resource-state write |
 | `MarkOccupant` | Occupant flag 0x10 |
@@ -125,11 +127,110 @@ A host that answers `resource_query` should perform `ResourceNotify` in
 The runtime keeps a level change itself and always reports it. It is never
 offered to `perform`.
 
+## In the live level
+
+`game::live_triggers` builds the graph once the player has its camera, starts
+the scripts of the triggers registered active and runs one tree pass per
+in-mission frame in the `WorldTreePass` slot, before the player moves. If the
+graph cannot be built, the mission runs without triggers and the session
+evidence says why.
+
+The opening objectives hang on a sequence. The StartPoint's script enables a
+Generic without a radius, which activates at once and creates the sequence its
+`+0x78` names. That sequence messages the Generic back, and the Generic's script
+sets the first objective and, some seconds later, the second. The host plays such
+sequences. In hidden runs of the real Tutorial at `cd5f891` the Generic activated
+on the first pass and received both messages, at passes 1 and 366. Sequences did
+not wait yet at that commit, so the range targets also reported hits that never
+happened. The second objective
+waits for the P99 of a `Range27`. The host gives such guns by the rules in
+[combat](combat.md#pickups), and a script asking for the default weapon gets yes
+while it is in hand and up. Opcode 0x79 takes every other gun away. Unlimited rounds are cut to a full gun.
+
+A sequence waits at its wait records: for a resource, a message, a time, a shot or
+forever. Messages 3 to 12 jump to its segments. The order of commands within a
+frame is the stored one.
+
+An `Actor12` spawner orders its character (`live_triggers/character.rs`) and
+hears back where it is, its script events and its end. Until something calls
+`serve_characters`, no spawn succeeds and the spawner is listed as unanswered.
+A state change (event 0x10c) puts the state in script variable 4; a death (0x103)
+carries nothing.
+
+A shooting-range target is an upright box with the original board's size
+(`live_triggers/target.rs`). It is there, and drawn, only while its sequence waits
+for a shot; the original swings the model up and down on a hinge. A player's
+bullet that meets it before the level or a body opens the wait. Scripts read
+crouching and aiming down the sights from the live player.
+
+Buttons and doors work by Use (`live_triggers/door.rs`). `Range0c` and `Range82`
+triggers refresh each frame while active; the nearest one that offers Use puts a
+prompt on the first player's half, and a fresh press then goes to it before any gun
+on the ground, vault or climb. The press sends the trigger its side message and 0x10, posts event
+0x105 to its script, or both, as numeric 3 says. A door answers 0x10 (open), 0x11
+(close), 0xa5 (unlock), 0xa9 (both) and 0xa6 (no more Use). It closes once the
+player is as far away as numeric 5 says, and some doors open for a living enemy in
+reach instead of a press. The Tutorial's exit doors belong to a `Generic`'s
+sequence and follow the same 0x10 and 0x11. So do the two covers of its vent, which
+come off for good near the end of the sequence their button starts, and leave the
+player crouched. The original crouches at frame 50 of the first sequence and shows
+the player pulling the cover away.
+
+A closed door is an upright box of the original doors' size that stops both
+players (`ge_core::movement::barrier`) and shots, and is drawn as a plain board.
+It goes at once; the original's two panels slide apart for 21 frames. Grenades and
+rockets do not meet closed doors yet.
+
+Hidden runs can visit the level: `play --dev-visit FRAME:ROW` (repeatable) stands
+the first player just before the trigger of that map row, looking along it,
+`--dev-aim-targets` shoots the range targets in turn while they are up, and
+`--dev-gameplay-input` presses the keys. `triggers.ranges_used`, `doors_open` and
+`targets_shot`, and `door_stopped_frames` in the movement evidence, show what
+happened.
+
+The session evidence's `triggers` table shows where a chain stops. `stalls` names
+the kind, slot and missing input, `unanswered` the question behind it,
+`unread_sequences` each sequence with its reason, `objective_changes` every
+objective's state changes, and `timeline` the pass at
+which each trigger first activated, received a message, finished or stalled.
+
+On a [split screen](split-screen.md) the triggers see the first player only.
+Either player's A or B continues past a blocking hint, which holds them both.
+None of them runs while a match map replaces the Tutorial.
+
+Hints and notices go to the [text HUD](tutorial-hud.md). A level change ends the
+mission: no more frames run and the screen says the next mission is not
+available.
+
+These answers are host choices or inferences, not reconstructed behaviour:
+
+- The reference point is the player item's position, and every room counts as
+  visible.
+- A box volume's descriptor words are read as half extents, and the point test
+  against it is the host's.
+- The player is the only occupant, and only when the query has bit 0 set.
+- The difficulty is the one New Game asked for.
+- A sequence plays its clock and its messages, without pictures or sound. Only
+  a record with exactly one message and one selector is accepted.
+- Command `0x16000054` holds a sequence's clock while its resource is zero.
+- Only a Radius03 records that its sequence ended; a Generic just lets go of it.
+- A sequence file the level did not retain is read once at load.
+- Actor12's frame test counts tree passes, and its room test always passes.
+- A Generic whose sequence cannot be read goes on without it.
+- Scripts are told that the attempt began at New Game's start point, because no
+  checkpoint is stored.
+- Message 0xa6 is read as "held shut", and which side of a door sends 0x03 is not
+  known; it only chooses the panels' motion.
+- The prompts for Use are authored, not the trigger's own text.
+
+Sounds, item spawns, HUD markers, the map overlay and checkpoint stores are reached and counted
+as omitted. Enemies and line of sight have no provider yet, so triggers that need
+them stall, and the evidence names the missing input.
+
 ## Still pending
 
-A halt stops the whole tree pass. Every slot of the Tutorial kinds now has a
-rule except Range82's item-control messages (0x10, 0x11, 0xa5, 0xa6, 0xa9 at
-`80032220`). Other halts come from providers the host has not supplied.
+Every slot of the Tutorial kinds now has a rule. Halts come from providers the
+host has not supplied.
 
 Range27's three slots are reconstructed. Its item spawn (`800c7d20`) and take
 routine (`800c8270`) are host operations. A host that has not provided the take

@@ -440,6 +440,74 @@ impl Edb {
         )
     }
 
+    /// Common pose of every trigger record with one native type.
+    pub fn mission_trigger_poses(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::startpoints::Budget,
+    ) -> Result<Option<Vec<crate::mission::startpoints::StartPoint>>> {
+        crate::mission::startpoints::read_type(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
+    /// Objects named by one map's trigger records of one native type.
+    pub fn mission_trigger_objects(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<Vec<crate::mission::common_triggers::TriggerObject>>> {
+        crate::mission::common_triggers::read_objects(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
+    /// Trigger record counts per native type for one map.
+    pub fn mission_trigger_type_counts(
+        &self,
+        reference: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<std::collections::BTreeMap<u32, usize>>> {
+        crate::mission::startpoints::type_counts(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            budget,
+        )
+    }
+
+    /// Kind and script of every trigger row on one map, for coverage reports.
+    pub fn mission_trigger_usage(
+        &self,
+        reference: u32,
+        budget: crate::mission::trigger_scripts::Budget,
+    ) -> Result<Option<Vec<crate::mission::trigger_usage::RowUsage>>> {
+        crate::mission::trigger_usage::read(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            budget,
+        )
+    }
+
     /// Native coded-map lookup and first source linked-map trigger. This does
     /// not activate triggers, load the returned resource or register worlds.
     pub fn mission_linked_map(
@@ -788,6 +856,17 @@ impl Edb {
             policy,
         )
     }
+    /// Separately placed entities of this file as one scene without a map.
+    pub fn objects_scene(&self, objects: &[(u32, [f32; 16])]) -> Result<crate::scene::Scene> {
+        let mut entities = Vec::with_capacity(objects.len());
+        for &(reference, model) in objects {
+            let entity = self
+                .entity_reference(reference)?
+                .context("scene object is absent")?;
+            entities.push((entity.entity.address as usize, model));
+        }
+        crate::scene::read_objects(&self.data, &self.tables, &self.textures, &entities)
+    }
     pub fn map_placements(&self, hash: u32) -> Result<Vec<crate::scene::Placement>> {
         crate::scene::read_placements(&self.data, &self.tables, hash)
     }
@@ -821,6 +900,10 @@ impl Edb {
     /// infer live animator transforms, portal clearance or collision results.
     pub fn map_spatial(&self, hash: u32) -> Result<crate::spatial::MapSpatial> {
         crate::spatial::read(&self.data, &self.tables, hash)
+    }
+    /// The edges of a map that players can vault or climb.
+    pub fn map_edge_lines(&self, hash: u32) -> Result<Vec<crate::edge_lines::EdgeLine>> {
+        crate::edge_lines::read_map(&self.data, &self.tables, hash)
     }
     /// Only the selected zone reference, without decoding BSPs or other zones.
     pub fn map_zone_entity_reference(&self, hash: u32, zone: usize) -> Result<u32> {

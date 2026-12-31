@@ -20,6 +20,12 @@ pub(crate) struct ScenePayload {
 
 pub(crate) struct World {
     pub scenes: Vec<ScenePayload>,
+    /// What other players see of each player; empty leaves box figures.
+    pub characters: Vec<crate::character::Model>,
+    /// The arms and weapon a player sees in their own view.
+    pub arms: Vec<crate::character::Arms>,
+    /// Each kind of enemy the level can bring.
+    pub enemies: Vec<(super::enemies::Part, crate::character::Model)>,
     developer_startpoint_pose: Option<ge_core::mission::spawn::Pose>,
 }
 
@@ -39,12 +45,19 @@ impl World {
             let materials = scene_materials(map.source, &scene)?;
             scenes.push(ScenePayload { scene, materials });
         }
+        for (source, scene) in context.props().scenes(context)? {
+            let materials = scene_materials(source, &scene)?;
+            scenes.push(ScenePayload { scene, materials });
+        }
         ensure!(
             !scenes.is_empty(),
             "registered mission owns no renderable static maps"
         );
         Ok(Self {
             scenes,
+            characters: Vec::new(),
+            arms: Vec::new(),
+            enemies: Vec::new(),
             developer_startpoint_pose: context.source_spawn_plan().pose(),
         })
     }
@@ -73,16 +86,7 @@ fn scene_materials(
             .texture_bindings
             .get(binding)
             .context("static-world texture binding is absent")?;
-        let tpl = edb.texture_tpl(texture_hash, 0)?;
-        let image = tpl.decode(0, 0)?;
-        materials.insert(
-            binding,
-            MaterialImage {
-                image,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
+        materials.insert(binding, MaterialImage::read(edb, texture_hash)?);
     }
     Ok(materials)
 }
@@ -100,30 +104,65 @@ impl AimPoint {
     /// Fractions of the view, (0, 0) at the top left. `None` when the aim
     /// point is behind the view.
     pub fn on_screen(self, camera: &CameraSnapshot, aspect: f32) -> Result<Option<[f32; 2]>> {
-        let [right, up] = match self {
-            Self::Screen(point) => return Ok(Some(point)),
-            Self::Angles(angles) => angles,
-        };
-        let CameraView { eye, target, .. } = camera.view;
-        let forward: [f32; 3] = std::array::from_fn(|i| target[i] - eye[i]);
-        let yaw = forward[0].atan2(forward[2]) + right;
-        let pitch = forward[1].atan2(forward[0].hypot(forward[2])) + up;
-        let direction = [
-            pitch.cos() * yaw.sin(),
-            pitch.sin(),
-            pitch.cos() * yaw.cos(),
-        ];
-        let point: [f32; 3] = std::array::from_fn(|i| eye[i] + direction[i] * 100.);
-        let matrix = camera.view_projection(aspect)?;
-        let row = |r: usize| {
-            matrix[r] * point[0]
-                + matrix[4 + r] * point[1]
-                + matrix[8 + r] * point[2]
-                + matrix[12 + r]
-        };
-        let w = row(3);
-        Ok((w > 0.).then(|| [0.5 + 0.5 * row(0) / w, 0.5 - 0.5 * row(1) / w]))
+        match self {
+            Self::Screen(point) => Ok(Some(point)),
+            Self::Angles(_) => {
+                let direction = self.direction(camera, aspect)?;
+                let eye = camera.view.eye;
+                camera.project(
+                    std::array::from_fn(|i| eye[i] + direction[i] * 100.),
+                    aspect,
+                )
+            }
+        }
     }
+
+    /// The unit direction from the eye through the aim point.
+    pub fn direction(self, camera: &CameraSnapshot, aspect: f32) -> Result<[f32; 3]> {
+        let direction = match self {
+            Self::Screen([x, y]) => {
+                // The eye projects to x = y = w = 0, so a direction's clip
+                // coordinates come from the matrix's 3x3 part alone. Solve for
+                // the direction with w = 1.
+                let matrix = camera.view_projection(aspect)?;
+                let row = |r: usize| [matrix[r], matrix[4 + r], matrix[8 + r]];
+                let (rx, ry, rw) = (row(0), row(1), row(3));
+                let scale = dot(rx, cross(ry, rw));
+                let [a, b, c] = [cross(ry, rw), cross(rw, rx), cross(rx, ry)];
+                let (x, y) = (2. * x - 1., 1. - 2. * y);
+                std::array::from_fn(|i| (x * a[i] + y * b[i] + c[i]) / scale)
+            }
+            Self::Angles([right, up]) => {
+                let CameraView { eye, target, .. } = camera.view;
+                let forward: [f32; 3] = std::array::from_fn(|i| target[i] - eye[i]);
+                let yaw = forward[0].atan2(forward[2]) + right;
+                let pitch = forward[1].atan2(forward[0].hypot(forward[2])) + up;
+                [
+                    pitch.cos() * yaw.sin(),
+                    pitch.sin(),
+                    pitch.cos() * yaw.cos(),
+                ]
+            }
+        };
+        let length = dot(direction, direction).sqrt();
+        ensure!(
+            length.is_finite() && length > 0.,
+            "aim direction is not usable"
+        );
+        Ok(direction.map(|value| value / length))
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -161,6 +200,34 @@ impl CameraSnapshot {
         Ok(snapshot)
     }
 
+    /// The view from `drop` lower, for a crouching player.
+    pub(crate) fn lowered(mut self, drop: f32) -> Self {
+        self.view.eye[1] -= drop;
+        self.view.target[1] -= drop;
+        self
+    }
+
+    /// The view narrowed to `zoom` of its size, a ratio of tangents.
+    pub(crate) fn zoomed(mut self, zoom: f32) -> Self {
+        if zoom != 1. {
+            let half = (self.view.fov_degrees.to_radians() * 0.5).tan() * zoom;
+            self.view.fov_degrees = (half.atan() * 2.).to_degrees();
+        }
+        self
+    }
+
+    /// The same view for half of a split screen.
+    pub(crate) fn for_split(mut self, layout: ge_core::versus::SplitLayout) -> Self {
+        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees, layout);
+        self
+    }
+
+    /// Undoes [`CameraSnapshot::for_split`].
+    pub(crate) fn for_whole(mut self, layout: ge_core::versus::SplitLayout) -> Self {
+        self.view.fov_degrees = super::split::whole_fov(self.view.fov_degrees, layout);
+        self
+    }
+
     pub fn view_projection(self, aspect: f32) -> Result<[f32; 16]> {
         Ok(column_major_view_projection(
             &self.view,
@@ -171,6 +238,20 @@ impl CameraSnapshot {
                 origin: self.origin,
             },
         )?)
+    }
+
+    /// A world point as fractions of the view, (0, 0) at the top left. `None`
+    /// when it is behind the view.
+    pub fn project(&self, point: [f32; 3], aspect: f32) -> Result<Option<[f32; 2]>> {
+        let matrix = self.view_projection(aspect)?;
+        let row = |r: usize| {
+            matrix[r] * point[0]
+                + matrix[4 + r] * point[1]
+                + matrix[8 + r] * point[2]
+                + matrix[12 + r]
+        };
+        let w = row(3);
+        Ok((w > 0.).then(|| [0.5 + 0.5 * row(0) / w, 0.5 - 0.5 * row(1) / w]))
     }
 
     pub fn developer_probe(values: &[f32]) -> Result<Option<Self>> {

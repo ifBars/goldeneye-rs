@@ -1,19 +1,35 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
+use crate::character::{DrawnArms, DrawnEnemies, DrawnPlayers, Hands, Placement, Stance};
+use crate::game::{
+    enemies::Seen,
+    split::{self, PlayerPose, PlayerView},
+    status::Scene,
+};
 use crate::gameplay_input::{
-    aim::{AimInput, AimStyle, RADIANS_PER_COUNT},
-    player::MenuPress,
+    aim::AimStyle,
+    bindings::Input as Binding,
+    controls::{Device, PadCapture, Pressed},
+    keyboard::HeldPointer,
+    local_players::LocalPlayers,
+    player::{MenuPress, Source},
 };
 use crate::menu::{
     session::Session,
     view::{Hit, hit},
 };
+use crate::profiles::menu::Menu;
 use crate::{frontend::Assets, frontend_playback::Playback};
 use anyhow::{Context, Result, bail, ensure};
 use ge_assets::tpl::RgbaImage;
 use ge_core::frontend::{Command, Effect, Input};
 use ge_core::frontend_sequence::Stage;
-use ge_render::GpuScene;
+use ge_core::versus::{EndingChoice, SplitLayout};
+use ge_phone::Screen;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
+use ge_render::{
+    Clear, GpuScene, ViewTarget,
+    figure::{Figure, Figures, Shape},
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -71,8 +87,12 @@ pub struct GameSession {
     pub developer_startpoint_camera: bool,
     pub movement_probe: Option<[f32; 2]>,
     pub aim_mode: u8,
-    pub aim_style: AimStyle,
-    pub mouse_sensitivity: f64,
+    pub aim_style: Option<AimStyle>,
+    /// Replaces the saved mouse speeds.
+    pub mouse_sensitivity: Option<f64>,
+    /// Present when phones may join, with an address to use instead of the
+    /// detected one.
+    pub phones: Option<Option<std::net::Ipv4Addr>>,
     pub gameplay_input: crate::gameplay_input::script::Script,
     pub menu: Session,
     pub game: crate::game::Controller,
@@ -108,10 +128,16 @@ pub fn run(
         developer_camera: session.developer_camera,
         developer_startpoint_camera: session.developer_startpoint_camera,
         movement_probe: session.movement_probe,
-        aim_mode: session.aim_mode,
-        aim_style: session.aim_style,
-        mouse_sensitivity: session.mouse_sensitivity,
+        aim_override: [session.aim_style; 2],
+        local_players: LocalPlayers::new(
+            1,
+            session.aim_mode,
+            session.aim_style.unwrap_or_default(),
+            session.mouse_sensitivity.unwrap_or(1.),
+        ),
+        mouse_speed_override: session.mouse_sensitivity,
         mouse_captured: false,
+        mouse_hold_failed: false,
         gameplay_input: session.gameplay_input,
         keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse::new(
             crate::gameplay_input::bindings::Bindings::default().keyboard,
@@ -131,9 +157,10 @@ pub fn run(
         retry_at: None,
         #[cfg(windows)]
         gamepads: start_gamepads(options),
+        phones: session.phones.and_then(start_phones),
         pads: Default::default(),
-        active_device: Default::default(),
         menu_pad: Default::default(),
+        pad_capture: Default::default(),
         last_pump: Instant::now(),
     };
     let window_result = event_loop.run_app(&mut app);
@@ -229,6 +256,7 @@ struct Native {
     resize_count: u32,
     capture: Option<RgbaImage>,
     zero_size: bool,
+    phone_views: crate::phone_view::PhoneViews,
     acquisition_attempts: u32,
     acquisition_skips: BTreeMap<String, u32>,
     gameplay_scene_uploads: u32,
@@ -238,15 +266,223 @@ struct Native {
 
 struct GameplayGpu {
     scenes: Vec<GpuScene>,
+    /// Drawn for a player without a character model.
+    figures: Figures,
+    characters: Option<DrawnPlayers>,
+    arms: Option<DrawnArms>,
+    enemies: DrawnEnemies,
+    /// Boxes for the living enemies without a model.
+    missing: Vec<Figure>,
+    last_encode: Instant,
 }
 
 struct GameplayPresentation<'a> {
     snapshot: Option<&'a crate::game::Snapshot>,
-    camera: Option<crate::game::presentation::CameraSnapshot>,
+    /// Drawn above everything else, menus included.
+    overlay: Vec<Layer>,
+    /// One entry per player on screen. The first one's camera decides whether
+    /// the mission is drawn at all.
+    views: Vec<PlayerView>,
+    /// One name per player on screen.
+    names: Vec<String>,
+    enemies: &'a [Seen],
+    /// The first player's hint text.
     hud: &'a [Layer],
-    /// Where to draw the reticle; `None` draws nothing.
-    aim: Option<crate::game::presentation::AimPoint>,
-    status: Option<crate::game::status::PlayerStatus>,
+    layout: SplitLayout,
+}
+
+/// Stand-in colors for the first and second player's figures.
+const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
+
+const ENEMY_COLOR: [f32; 3] = [0.7, 0.1, 0.1];
+const BOARD_COLOR: [f32; 3] = [0.9, 0.9, 0.85];
+const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
+
+impl GameplayGpu {
+    /// Draws each player's view into its own part of the targets, which are
+    /// `size` pixels.
+    fn encode(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        [color, depth]: [&wgpu::TextureView; 2],
+        size: [u32; 2],
+        gameplay: &GameplayPresentation<'_>,
+    ) -> Result<()> {
+        let views = &gameplay.views;
+        let rects = split::views(size, views.len(), gameplay.layout);
+        // A stall must not skip through a clip.
+        let seconds = self.last_encode.elapsed().as_secs_f32().min(0.1);
+        self.last_encode = Instant::now();
+        if let Some(characters) = &mut self.characters {
+            for (player, view) in views.iter().enumerate() {
+                let stance = if view.falling {
+                    Stance::Falling
+                } else if view.crouch > 0.5 {
+                    Stance::Crouched
+                } else {
+                    Stance::Standing
+                };
+                let pose = view.pose.map(|pose| {
+                    let PlayerPose { position, yaw } = pose;
+                    (Placement { position, yaw }, stance)
+                });
+                characters.update(queue, player, pose, view.grip, seconds)?;
+            }
+        }
+        self.enemies
+            .update(device, queue, gameplay.enemies, seconds)?;
+        let living = gameplay
+            .enemies
+            .iter()
+            .filter(|enemy| enemy.dead_seconds.is_none());
+        self.missing = living
+            .filter(|enemy| !self.enemies.draws(enemy.id))
+            .map(|enemy| Figure {
+                shape: Shape::Player,
+                feet: enemy.position,
+                yaw: enemy.yaw,
+                height: 1.,
+                size: [1.; 2],
+                color: ENEMY_COLOR,
+            })
+            .collect();
+        let mut clear = Clear::ColorAndDepth;
+        for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
+            // The second player can appear a frame after the first.
+            let Some(camera) = view.camera else {
+                continue;
+            };
+            let target = ViewTarget { index, rect };
+            let parts = [color, depth];
+            self.encode_view(queue, encoder, parts, target, camera, clear, views, seconds)?;
+            clear = Clear::Nothing;
+        }
+        Ok(())
+    }
+
+    /// Draws what one player sees into one part of the targets.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one render pass needs all of its inputs"
+    )]
+    fn encode_view(
+        &mut self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        [color, depth]: [&wgpu::TextureView; 2],
+        target: ViewTarget,
+        camera: crate::game::presentation::CameraSnapshot,
+        mut clear: Clear,
+        views: &[PlayerView],
+        seconds: f32,
+    ) -> Result<()> {
+        let ViewTarget { index, rect } = target;
+        let matrix = camera.view_projection(rect[2] as f32 / rect[3] as f32)?;
+        for scene in &self.scenes {
+            scene.update_view(queue, index, matrix)?;
+            scene.encode_view(encoder, color, depth, clear, target);
+            clear = Clear::Nothing;
+        }
+        self.enemies
+            .encode(queue, encoder, [color, depth], matrix, target)?;
+        let mut others = self.missing.clone();
+        for (other, view) in views.iter().enumerate().filter(|&(i, _)| i != index) {
+            if let Some(characters) = &self.characters {
+                characters.encode(queue, encoder, [color, depth], other, matrix, target)?;
+            } else if let Some(pose) = view.pose {
+                others.push(Figure {
+                    shape: Shape::Player,
+                    feet: pose.position,
+                    yaw: pose.yaw,
+                    height: ge_core::combat::Body::player(pose.position, view.crouch).height
+                        / ge_core::combat::STAND_IN_BODY.height,
+                    size: [1.; 2],
+                    color: PLAYER_COLORS[other],
+                });
+            }
+        }
+        others.extend(views[index].guns.iter().flatten().map(|&feet| Figure {
+            shape: Shape::Gun,
+            feet,
+            yaw: 0.6,
+            color: GUN_COLOR,
+            height: 1.,
+            size: [1.; 2],
+        }));
+        others.extend(views[index].boards.iter().flatten().map(|board| {
+            let size: [f32; 3] = std::array::from_fn(|i| board.high[i] - board.low[i]);
+            let middle = |axis: usize| (board.low[axis] + board.high[axis]) / 2.;
+            Figure {
+                shape: Shape::Board,
+                feet: [middle(0), board.low[1], middle(2)],
+                yaw: 0.,
+                height: size[1],
+                size: [size[0], size[2]],
+                color: BOARD_COLOR,
+            }
+        }));
+        let blocks = crate::game::live_grenades::blocks(&views[index].grenades);
+        self.figures
+            .update(queue, index, matrix, &others, &blocks)?;
+        self.figures.encode(encoder, color, depth, target);
+        // A living player with a weapon sees their own hands.
+        let view = &views[index];
+        let position = view.status.ammo.and(view.pose).map(|pose| pose.position);
+        if let Some((arms, position)) = self.arms.as_mut().zip(position) {
+            let hands = Hands {
+                camera: &camera.view,
+                matrix,
+                position,
+                grip: view.grip,
+                seconds,
+            };
+            arms.encode(queue, encoder, [color, depth], hands, target)?;
+        }
+        Ok(())
+    }
+}
+
+/// One player's reticle, shot marks and readouts for a view of `size` pixels.
+fn status_layers(
+    assets: &Assets,
+    view: &PlayerView,
+    names: &[String],
+    size: [u32; 2],
+    phone: bool,
+) -> Result<Vec<Layer>> {
+    let Some(camera) = &view.camera else {
+        return Ok(Vec::new());
+    };
+    let aspect = size[0] as f32 / size[1] as f32;
+    let aim = match view.aim {
+        Some(aim) => aim.on_screen(camera, aspect)?,
+        None => None,
+    };
+    let mut impacts = Vec::new();
+    for point in view.impacts.points() {
+        impacts.extend(camera.project(point, aspect)?);
+    }
+    let kit = &assets.match_kit;
+    let look: [f32; 3] = std::array::from_fn(|i| camera.view.target[i] - camera.view.eye[i]);
+    let scene = Scene {
+        size,
+        split: names.len() > 1 && !phone,
+        phone,
+        aim,
+        impacts: &impacts,
+        heading: look[0].atan2(look[2]),
+        names,
+        words: &kit.words,
+    };
+    Ok(crate::game::status::layers(
+        &view.status,
+        &scene,
+        |out: &mut Vec<Layer>, face, line: &str, align, at, height, most, color| {
+            kit.text(out, face, line, align, at, height, most, color);
+        },
+    ))
 }
 
 impl Native {
@@ -315,6 +551,7 @@ impl Native {
             resize_count: 0,
             capture: None,
             zero_size: false,
+            phone_views: Default::default(),
             acquisition_attempts: 0,
             acquisition_skips: BTreeMap::new(),
             gameplay_scene_uploads: 0,
@@ -335,7 +572,28 @@ impl Native {
         }
         ensure!(!scenes.is_empty(), "gameplay render payload is empty");
         let count = scenes.len();
-        self.gameplay = Some(GameplayGpu { scenes });
+        let characters = (!world.characters.is_empty())
+            .then(|| {
+                DrawnPlayers::upload(
+                    &self.device,
+                    &self.queue,
+                    world.characters,
+                    self.config.format,
+                )
+            })
+            .transpose()?;
+        let arms = (!world.arms.is_empty())
+            .then(|| DrawnArms::upload(&self.device, &self.queue, world.arms, self.config.format))
+            .transpose()?;
+        self.gameplay = Some(GameplayGpu {
+            scenes,
+            figures: Figures::new(&self.device, self.config.format),
+            characters,
+            arms,
+            enemies: DrawnEnemies::new(world.enemies, self.config.format),
+            missing: Vec::new(),
+            last_encode: Instant::now(),
+        });
         self.gameplay_scene_uploads += u32::try_from(count)?;
         Ok(count)
     }
@@ -394,73 +652,66 @@ impl Native {
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let color = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let present_gameplay =
-            gameplay.snapshot.is_some() && self.gameplay.is_some() && gameplay.camera.is_some();
-        let mut status_layers = Vec::new();
-        let mut layers = if present_gameplay {
-            match gameplay.camera.expect("checked gameplay camera").source {
+        let size = [self.config.width, self.config.height];
+        let camera = gameplay
+            .views
+            .first()
+            .and_then(|view| view.camera)
+            .filter(|_| gameplay.snapshot.is_some() && self.gameplay.is_some());
+        let mut view_layers = Vec::new();
+        let mut layers = if let Some(camera) = camera {
+            match camera.source {
                 crate::game::presentation::CameraSource::DeveloperProbe => {
                     crate::game::view::developer_render_probe_layers(assets)
                 }
                 crate::game::presentation::CameraSource::Live => {
-                    let camera = gameplay.camera.expect("checked gameplay camera");
-                    let size = [self.config.width, self.config.height];
-                    let aspect = size[0] as f32 / size[1] as f32;
-                    let point = match gameplay.aim {
-                        Some(aim) => aim.on_screen(&camera, aspect)?,
-                        None => None,
-                    };
-                    status_layers = crate::game::status::layers(
-                        &gameplay.status.unwrap_or_default(),
-                        point,
-                        size,
-                        |out: &mut Vec<Layer>, text: &str, right, y, height, color| {
-                            let x = right - assets.text_width(text, height);
-                            assets.text(out, text, x, y, height, color);
-                        },
-                    );
-                    gameplay.hud.to_vec()
+                    let rects = split::views(size, gameplay.views.len(), gameplay.layout);
+                    for (view, &rect) in gameplay.views.iter().zip(&rects) {
+                        let layers = status_layers(
+                            assets,
+                            view,
+                            &gameplay.names,
+                            [rect[2], rect[3]],
+                            false,
+                        )?;
+                        view_layers.push((rect, Fit::Fill, layers));
+                    }
+                    view_layers.push((rects[0], Fit::Letterbox, gameplay.hud.to_vec()));
+                    Vec::new()
                 }
             }
         } else if let Some(snapshot) = gameplay.snapshot {
             crate::game::view::layers(assets, snapshot)
         } else {
-            assets.layers(
-                &menu.state,
-                playback.stage(),
-                playback.elapsed(),
-                title,
-                menu.elapsed(),
-            )?
+            assets.layers(playback.stage(), playback.elapsed(), title, menu)?
         };
         for cue in title.take_cues() {
             playback.play_intro_cue(&cue)?;
         }
-        if present_gameplay {
-            let camera = gameplay.camera.expect("checked gameplay camera");
-            let matrix =
-                camera.view_projection(self.config.width as f32 / self.config.height as f32)?;
-            let gameplay = self.gameplay.as_ref().expect("checked gameplay payload");
-            for scene in &gameplay.scenes {
-                scene.update_view_projection(&self.queue, matrix)?;
-            }
+        if let Some(camera) = camera {
             let depth = self.depth.create_view(&Default::default());
-            for (index, scene) in gameplay.scenes.iter().enumerate() {
-                if index == 0 {
-                    scene.encode(&mut encoder, &color, &depth);
-                } else {
-                    scene.encode_continuation(&mut encoder, &color, &depth);
-                }
-            }
-            if !status_layers.is_empty() {
-                self.gpu.encode_view_layers(
+            self.gameplay
+                .as_mut()
+                .expect("checked gameplay payload")
+                .encode(
                     &self.device,
+                    &self.queue,
                     &mut encoder,
-                    &color,
-                    [0, 0, self.config.width, self.config.height],
-                    Fit::Fill,
-                    &status_layers,
+                    [&color, &depth],
+                    size,
+                    &gameplay,
                 )?;
+            for (rect, fit, layers) in &view_layers {
+                if !layers.is_empty() {
+                    self.gpu.encode_view_layers(
+                        &self.device,
+                        &mut encoder,
+                        &color,
+                        *rect,
+                        *fit,
+                        layers,
+                    )?;
+                }
             }
             if !layers.is_empty() {
                 self.gpu.encode_layers_overlay(
@@ -494,6 +745,15 @@ impl Native {
                 &layers,
             )?;
         }
+        if !gameplay.overlay.is_empty() {
+            self.gpu.encode_layers_overlay(
+                &self.device,
+                &mut encoder,
+                &color,
+                [self.config.width, self.config.height],
+                &gameplay.overlay,
+            )?;
+        }
         self.queue.submit(Some(encoder.finish()));
         if capture {
             self.capture = Some(ge_render::readback(
@@ -509,6 +769,59 @@ impl Native {
         }
         self.frames += 1;
         Ok(true)
+    }
+    /// Sends each phone the view of the player it controls. Runs after the
+    /// window's own submission, so it can reuse that player's camera slot.
+    fn stream_views(
+        &mut self,
+        phones: &crate::phone_join::PhoneJoin,
+        players: &[(u32, usize)],
+        views: &[PlayerView],
+        names: &[String],
+        assets: &Assets,
+        layout: SplitLayout,
+    ) -> Result<()> {
+        let Some(gameplay) = &mut self.gameplay else {
+            return Ok(());
+        };
+        let (device, queue, gpu) = (&self.device, &self.queue, &self.gpu);
+        self.phone_views.update(
+            device,
+            queue,
+            self.config.format,
+            phones,
+            players,
+            |encoder, [color, depth], size, index| {
+                let Some(mut camera) = views[index].camera else {
+                    return Ok(());
+                };
+                if views.len() > 1 {
+                    camera = camera.for_whole(layout);
+                }
+                let rect = [0, 0, size[0], size[1]];
+                let target = ViewTarget { index, rect };
+                gameplay.encode_view(
+                    queue,
+                    encoder,
+                    [color, depth],
+                    target,
+                    camera,
+                    Clear::ColorAndDepth,
+                    views,
+                    // The window's own frame has already moved the arms on.
+                    0.,
+                )?;
+                let whole = PlayerView {
+                    camera: Some(camera),
+                    ..views[index]
+                };
+                let layers = status_layers(assets, &whole, names, size, true)?;
+                if !layers.is_empty() {
+                    gpu.encode_view_layers(device, encoder, color, rect, Fit::Fill, &layers)?;
+                }
+                Ok(())
+            },
+        )
     }
     fn skip(&mut self, status: &str) -> Result<bool> {
         *self.acquisition_skips.entry(status.into()).or_default() += 1;
@@ -527,11 +840,15 @@ struct App<'a> {
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     developer_startpoint_camera: bool,
     movement_probe: Option<[f32; 2]>,
-    aim_mode: u8,
-    aim_style: AimStyle,
-    mouse_sensitivity: f64,
+    /// `--aim-style`, until the player changes style with a key.
+    aim_override: [Option<AimStyle>; 2],
+    mouse_speed_override: Option<f64>,
+    /// Each local player's device and aiming style.
+    local_players: LocalPlayers,
     /// The window holds and hides the cursor.
     mouse_captured: bool,
+    /// Set when the system refused, so that it is not asked every frame.
+    mouse_hold_failed: bool,
     gameplay_input: crate::gameplay_input::script::Script,
     keyboard_mouse: crate::gameplay_input::keyboard::KeyboardMouse,
     last_tick: Instant,
@@ -548,26 +865,42 @@ struct App<'a> {
     /// means no gamepad input.
     #[cfg(windows)]
     gamepads: Option<crate::gameplay_input::sdl::SdlInput>,
+    /// Phones as controllers; `None` unless the player turned them on.
+    phones: Option<crate::phone_join::PhoneJoin>,
     /// The latest pumped gamepad frame; empty without a backend.
     pads: crate::gameplay_input::devices::ChannelFrame,
-    active_device: crate::gameplay_input::player::ActiveDevice,
     menu_pad: crate::gameplay_input::player::MenuPad,
+    pad_capture: PadCapture,
     last_pump: Instant,
 }
 
+/// F6 changes the first player's aiming style and F7 the second's.
+fn aim_style_key(key: PhysicalKey) -> Option<usize> {
+    match key {
+        PhysicalKey::Code(KeyCode::F6) => Some(0),
+        PhysicalKey::Code(KeyCode::F7) => Some(1),
+        _ => None,
+    }
+}
+
+/// Only an explicit `--phones` gets here, also in a hidden check that uses a
+/// local browser as the phone. A server that cannot start is reported, and the
+/// game runs without phones.
+fn start_phones(address: Option<std::net::Ipv4Addr>) -> Option<crate::phone_join::PhoneJoin> {
+    crate::phone_join::PhoneJoin::start(address)
+        .inspect_err(|error| eprintln!("phones cannot join: {error:#}"))
+        .ok()
+}
+
 /// Bounded and hidden probes must not depend on host devices, so they never
-/// start the gamepad backend. A malformed bindings file is reported and left
-/// untouched; the backend then stays off.
+/// start the gamepad backend. Each pad gets its player's bindings later.
 #[cfg(windows)]
 fn start_gamepads(options: &Options) -> Option<crate::gameplay_input::sdl::SdlInput> {
     use crate::gameplay_input::{bindings, sdl::SdlInput};
     if options.hidden || options.frames.is_some() {
         return None;
     }
-    let result = bindings::default_path()
-        .and_then(|path| bindings::load(&path))
-        .and_then(|bindings| SdlInput::new(bindings.gamepad));
-    match result {
+    match SdlInput::new(bindings::Bindings::default().gamepad) {
         Ok(input) => Some(input),
         Err(error) => {
             eprintln!("gamepad input unavailable: {error:#}");
@@ -588,49 +921,139 @@ impl App<'_> {
             };
         }
         let effect = self.menu.input(input, &mut self.playback)?;
-        if let Some(Command::NewGame(request)) = self.menu.state.take_command() {
-            self.game.start(request)?;
+        let start = match self.menu.take_command() {
+            Some(Command::NewGame(request)) => Some((request, 1)),
+            Some(Command::SplitScreen(request, setup)) => {
+                self.game.set_match_setup(setup);
+                Some((request, 2))
+            }
+            None => None,
+        };
+        if let Some((request, players)) = start {
+            self.game.set_profile_name(self.menu.profiles.name(0));
+            self.game.start(request, players)?;
+            self.set_players(players);
             self.playback.set_session_suspended(true)?;
         }
         Ok(effect)
     }
-    /// The centred and free styles hold the cursor while a mission is on
-    /// screen. Hidden and bounded probes never touch the host cursor.
-    fn sync_mouse_capture(&mut self) {
-        let wanted = self.aim_style != AimStyle::Original
-            && self.active
-            && !self.options.hidden
-            && self.options.frames.is_none()
-            && self.game.camera_snapshot().is_some();
-        if wanted == self.mouse_captured {
-            return;
+    /// Gives a new session's players their devices and their own aiming styles.
+    fn set_players(&mut self, players: usize) {
+        self.mouse_hold_failed = false;
+        self.local_players.set_count(players);
+        for player in 0..players {
+            let saved = self.menu.profiles.aim_style(player);
+            let style = self.aim_override[player].or(saved).unwrap_or_default();
+            self.local_players.set_style(player, style);
+            let speed = self
+                .mouse_speed_override
+                .unwrap_or_else(|| self.menu.profiles.mouse_speed(player));
+            self.local_players.set_mouse_speed(player, speed);
+            self.local_players
+                .set_stick(player, self.menu.profiles.stick(player));
         }
+    }
+    /// Gives every device the bindings of the player who uses it.
+    fn sync_bindings(&mut self) {
+        for player in 0..self.local_players.count() {
+            let bindings = self.menu.profiles.bindings(player);
+            // A single player can pick up any device at any time.
+            let source =
+                (self.local_players.count() > 1).then(|| self.local_players.source(player));
+            if matches!(source, None | Some(Some(Source::KeyboardMouse))) {
+                self.keyboard_mouse.set_bindings(&bindings.keyboard);
+            }
+            #[cfg(windows)]
+            if let Some(gamepads) = &mut self.gamepads {
+                for channel in 0..8 {
+                    if source.is_none() || source == Some(Some(Source::Pad(channel))) {
+                        gamepads.set_bindings(channel, &bindings.gamepad);
+                    }
+                }
+            }
+        }
+    }
+    /// The device a Controls page is waiting for.
+    fn listening(&self) -> Option<Device> {
+        self.menu.profiles.page().and_then(Menu::listening)
+    }
+    /// Gives the waiting Controls page its key or button.
+    fn bind(&mut self, pressed: Option<Pressed>) -> Result<()> {
+        if let Some(page) = self.menu.profiles.page_mut() {
+            match pressed {
+                Some(pressed) => {
+                    if page.bind(pressed) {
+                        self.playback.menu_effect(Effect::Accept)?;
+                    }
+                }
+                None => page.set_notice("That key cannot be used. Try another one.".into()),
+            }
+        }
+        Ok(())
+    }
+    /// The window holds the mouse while a mission is on screen and its player
+    /// uses centred aim, or two players share the window. Hidden and bounded
+    /// probes never touch the host cursor.
+    fn sync_mouse_capture(&mut self) {
+        let player = self.local_players.mouse_player(&self.pads);
+        let players = self.local_players.count();
+        // With no player on the mouse, the first player's style decides.
+        let style = self.local_players.style(player.unwrap_or(0));
+        let wanted = (style == AimStyle::Centred || players > 1)
+            && !self.mouse_hold_failed
+            && self.active
+            && self.game.camera_snapshot().is_some();
+        // A probe's authored mouse still moves a held pointer.
+        let probe = self.options.hidden || self.options.frames.is_some();
+        let grab = wanted && !probe;
         let Some(state) = self.native.as_ref() else {
             return;
         };
         let window = &state.window;
-        if wanted {
-            let grabbed = window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
-            if let Err(error) = grabbed {
-                eprintln!("cannot hold the mouse cursor; using the original aim style: {error}");
-                self.aim_style = AimStyle::Original;
-                return;
+        if grab != self.mouse_captured {
+            if grab {
+                let grabbed = window
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
+                if let Err(error) = grabbed {
+                    eprintln!(
+                        "cannot hold the mouse cursor; using the original aim style: {error}"
+                    );
+                    self.mouse_hold_failed = true;
+                    self.local_players
+                        .set_style(player.unwrap_or(0), AimStyle::Original);
+                    return;
+                }
+            } else if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
+                eprintln!("cannot release the mouse cursor: {error}");
             }
-        } else if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
-            eprintln!("cannot release the mouse cursor: {error}");
+            window.set_cursor_visible(!grab);
+            self.mouse_captured = grab;
         }
-        window.set_cursor_visible(!wanted);
-        self.mouse_captured = wanted;
+        // The original style needs a pointer. In a split view the held mouse
+        // moves one that cannot leave its player's part of the window.
+        let size = [state.config.width, state.config.height];
+        let pointer = player
+            .filter(|_| wanted && players > 1 && style == AimStyle::Original)
+            .map(|player| HeldPointer {
+                area: split::views(size, players, self.game.split_layout())[player],
+                window: size,
+                speed: self.local_players.sensitivity(player),
+            });
+        self.keyboard_mouse.hold_pointer(pointer);
     }
-    fn next_aim_style(&mut self) {
-        self.aim_style = self.aim_style.next();
+    fn next_aim_style(&mut self, player: usize) {
+        self.mouse_hold_failed = false;
+        let style = self.local_players.style(player).next();
+        self.local_players.set_style(player, style);
+        self.aim_override[player] = None;
+        self.menu.profiles.set_aim_style(player, style);
         self.sync_mouse_capture();
         if let Some(state) = &self.native {
             state.window.set_title(&format!(
-                "GoldenEye 007 - {} aim (F6 changes)",
-                self.aim_style.label()
+                "GoldenEye 007 - player {} aim: {}",
+                player + 1,
+                style.label()
             ));
         }
     }
@@ -644,9 +1067,23 @@ impl App<'_> {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_pump);
         self.last_pump = now;
-        self.active_device
+        self.local_players
             .update(&self.pads, self.keyboard_mouse.take_activity());
-        let Some(press) = self.menu_pad.frame(&self.pads, elapsed) else {
+        self.sync_bindings();
+        let press = self.menu_pad.frame(&self.pads, elapsed);
+        let captured = self.pad_capture.frame(&self.pads);
+        if let Some(device) = self.listening() {
+            if let Some(button) = captured.filter(|_| device == Device::Gamepad) {
+                return self.bind(Some(Pressed::Pad(button)));
+            }
+            let cancel = press == Some(MenuPress::Start)
+                || (device == Device::KeyboardMouse && press == Some(MenuPress::Menu(Input::Back)));
+            if cancel {
+                self.input(Input::Back)?;
+            }
+            return Ok(());
+        }
+        let Some(press) = press else {
             return Ok(());
         };
         match (self.playback.stage(), press) {
@@ -689,7 +1126,17 @@ impl App<'_> {
             return Ok(());
         }
         let now = Instant::now();
+        let ran = self.game.frames_ran();
         self.game.poll()?;
+        if self.game.match_left() {
+            // Back to the setup page, which keeps the last match's settings.
+            self.input(Input::Back)?;
+        }
+        if !self.game.is_active() {
+            self.keyboard_mouse.forget_unread();
+        } else if self.game.frames_ran() > ran {
+            self.keyboard_mouse.sample_read();
+        }
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
@@ -704,19 +1151,31 @@ impl App<'_> {
             );
         }
         self.sync_mouse_capture();
-        // Mouse counts run down the screen; aim runs up.
-        let [x, y] = self.keyboard_mouse.motion();
-        let gain = RADIANS_PER_COUNT * self.mouse_sensitivity;
-        let aim = AimInput {
-            mode: self.aim_mode,
-            style: self.aim_style,
-            motion: [x * gain, -y * gain],
-        };
-        let input = self
-            .active_device
-            .player_input(&self.pads, self.keyboard_mouse.sample());
-        self.game
-            .request_frame(now, input, self.movement_probe, aim)?;
+        let sample = self.keyboard_mouse.sample();
+        let motion = self.keyboard_mouse.motion();
+        let size = self
+            .native
+            .as_ref()
+            .map_or(self.size, |state| [state.config.width, state.config.height]);
+        let areas = split::areas(size, self.local_players.count(), self.game.split_layout());
+        let mut players = self.local_players.inputs(&self.pads, sample, motion, areas);
+        for (player, [_, _, width, height]) in players.iter_mut().zip(split::views(
+            size,
+            self.local_players.count(),
+            self.game.split_layout(),
+        )) {
+            if let Some(player) = player {
+                player.aim.aspect = width as f32 / height as f32;
+            }
+        }
+        if self.game.request_frame(now, players, self.movement_probe)? {
+            self.keyboard_mouse.sample_sent();
+        }
+        if let Some(banks) = self.game.take_sound_banks() {
+            self.playback.enter_level(banks);
+        }
+        let sounds = self.game.take_sounds();
+        self.playback.game_sounds(&sounds, &self.game.listeners());
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted
@@ -739,7 +1198,23 @@ impl App<'_> {
             }
             self.scene_uploads += u32::try_from(state.upload_gameplay_world(world)?)?;
         }
-        let gameplay_camera = self.game.camera_snapshot().or(self.developer_camera);
+        let mut views = self.game.views().to_vec();
+        if views[0].camera.is_none() {
+            views = vec![PlayerView {
+                camera: self.developer_camera,
+                ..Default::default()
+            }];
+        }
+        let names: Vec<String> = (0..views.len())
+            .map(|slot| {
+                self.menu
+                    .profiles
+                    .name(slot)
+                    .map(|name| String::from_utf16_lossy(name.units()))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| format!("Player {}", slot + 1))
+            })
+            .collect();
         if let Some(image) = image {
             state.gpu.update_image(&state.queue, 1, &image)?;
         }
@@ -760,6 +1235,10 @@ impl App<'_> {
         {
             return Ok(());
         }
+        let overlay = match &self.phones {
+            Some(phones) if self.playback.stage() == Stage::MainMenu => phones.layers(self.assets),
+            _ => Vec::new(),
+        };
         let presented = self.active
             && state.draw(
                 self.assets,
@@ -769,12 +1248,24 @@ impl App<'_> {
                 &mut self.title,
                 GameplayPresentation {
                     snapshot: self.game.snapshot(),
-                    camera: gameplay_camera,
+                    overlay,
+                    views,
+                    names: names.clone(),
+                    enemies: self.game.enemies(),
                     hud: self.game.hud_layers(),
-                    aim: self.game.aim_point(),
-                    status: self.game.player_status(),
+                    layout: self.game.split_layout(),
                 },
             )?;
+        if let Some(phones) = &self.phones
+            && self.active
+        {
+            let views = self.game.views();
+            let mut players = self.local_players.phone_views(&self.pads);
+            players
+                .retain(|&(_, player)| views.get(player).is_some_and(|view| view.camera.is_some()));
+            let layout = self.game.split_layout();
+            state.stream_views(phones, &players, views, &names, self.assets, layout)?;
+        }
         if self.playback.stage() == Stage::Title && self.title.complete() {
             self.playback.confirm()?;
         }
@@ -836,7 +1327,17 @@ impl App<'_> {
             WindowEvent::MouseInput { state, button, .. } => {
                 self.keyboard_mouse
                     .mouse_button(button, state == ElementState::Pressed);
-                if state != ElementState::Pressed || button != MouseButton::Left {
+                let on_back = || {
+                    self.last_cursor.is_some_and(|position| {
+                        hit([position.x, position.y], size, &self.menu) == Some(Hit::Back)
+                    })
+                };
+                if state == ElementState::Pressed
+                    && self.listening() == Some(Device::KeyboardMouse)
+                    && !on_back()
+                {
+                    self.bind(Some(Pressed::Key(Binding::Mouse(button))))?;
+                } else if state != ElementState::Pressed || button != MouseButton::Left {
                     redraw = false;
                 } else {
                     if self.playback.stage() == Stage::Title {
@@ -844,8 +1345,9 @@ impl App<'_> {
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
                     } else if self.game.is_active() {
-                        // A held cursor is not pointing at anything.
-                        if !self.mouse_captured
+                        // A click fires once the player sees through their eyes,
+                        // so the Back label works only while loading.
+                        if self.game.camera_snapshot().is_none()
                             && self.last_cursor.is_some_and(|position| {
                                 crate::game::view::hit_back([position.x, position.y], size)
                             })
@@ -853,7 +1355,7 @@ impl App<'_> {
                             self.input(Input::Back)?;
                         }
                     } else if let Some(position) = self.last_cursor {
-                        let target = hit([position.x, position.y], size, &self.menu.state);
+                        let target = hit([position.x, position.y], size, &self.menu);
                         match target {
                             Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) => {
                                 if self.menu.select(index, &mut self.playback)? {
@@ -886,7 +1388,7 @@ impl App<'_> {
                 if self.playback.stage() == Stage::MainMenu
                     && !self.game.is_active()
                     && let Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) =
-                        hit([position.x, position.y], size, &self.menu.state)
+                        hit([position.x, position.y], size, &self.menu)
                 {
                     self.menu.select(index, &mut self.playback)?;
                 }
@@ -903,11 +1405,55 @@ impl App<'_> {
                         title_confirmation = true;
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
-                    } else if self.game.is_active()
-                        && event.physical_key == PhysicalKey::Code(KeyCode::F6)
+                    } else if event.physical_key == PhysicalKey::Code(KeyCode::F8)
+                        && let Some(phones) = &mut self.phones
                     {
                         if !event.repeat {
-                            self.next_aim_style();
+                            phones.toggle();
+                        }
+                    } else if let Some(player) =
+                        aim_style_key(event.physical_key).filter(|&player| {
+                            self.game.is_active() && player < self.local_players.count()
+                        })
+                    {
+                        if !event.repeat {
+                            self.next_aim_style(player);
+                        }
+                    } else if let Some(device) = self.listening() {
+                        if event.repeat {
+                            redraw = false;
+                        } else if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                            self.input(Input::Back)?;
+                        } else if device == Device::KeyboardMouse {
+                            let key = match event.physical_key {
+                                PhysicalKey::Code(code) => Binding::from_key(code),
+                                PhysicalKey::Unidentified(_) => None,
+                            };
+                            self.bind(key.map(Pressed::Key))?;
+                        }
+                    } else if !self.game.is_active()
+                        && let Some(page) = self.menu.profiles.page_mut()
+                        && page.entry().is_some()
+                        && let Some(typed) = typed_text(&event.logical_key)
+                    {
+                        // Letters that move the cursor elsewhere are text here.
+                        let font = &self.assets.font.body;
+                        match typed {
+                            Typed::Erase => {
+                                page.erase();
+                            }
+                            Typed::Text(text) => {
+                                for character in text.chars() {
+                                    let mut units = [0; 2];
+                                    if character
+                                        .encode_utf16(&mut units)
+                                        .iter()
+                                        .all(|&unit| font.glyph(unit).is_some())
+                                    {
+                                        page.type_char(character);
+                                    }
+                                }
+                            }
                         }
                     } else if let Some(input) = key_input(&event.logical_key) {
                         if !event.repeat
@@ -1000,9 +1546,30 @@ impl ApplicationHandler for App<'_> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // An inactive window still pumps, so devices read as neutral and
         // hot-plug stays current.
+        // Phones need a fresh frame even where no gamepad backend fills one: in
+        // last pump's frame their own samples would take up the free channels.
+        self.pads = Default::default();
         #[cfg(windows)]
         if let Some(gamepads) = &mut self.gamepads {
             self.pads = gamepads.pump(self.active).clone();
+        }
+        if let Some(phones) = &mut self.phones {
+            let over = |view: &PlayerView| view.status.versus.is_some_and(|v| v.result.is_some());
+            // One page for every phone. A press after a player's own does nothing.
+            let open = |view: &PlayerView| {
+                let versus = view.status.versus;
+                versus.is_some_and(|v| v.ending == EndingChoice::Open)
+            };
+            let screen = if !self.game.is_active() {
+                Screen::Menu
+            } else if self.game.views().iter().any(open) {
+                Screen::Continue
+            } else if self.game.views().iter().any(over) {
+                Screen::Ended
+            } else {
+                Screen::Mission
+            };
+            phones.pump(&mut self.pads, self.active, screen);
         }
         if let Err(error) = self.gamepad_frame() {
             self.fail(event_loop, error);
@@ -1047,6 +1614,22 @@ impl ApplicationHandler for App<'_> {
                 state.window.request_redraw();
             }
         }
+    }
+}
+
+/// A key press while a name is being entered.
+enum Typed<'a> {
+    Text(&'a str),
+    Erase,
+}
+
+/// `None` leaves the key to the menu: Enter, Esc and the arrows.
+fn typed_text(key: &Key) -> Option<Typed<'_>> {
+    match key {
+        Key::Character(text) => Some(Typed::Text(text)),
+        Key::Named(NamedKey::Space) => Some(Typed::Text(" ")),
+        Key::Named(NamedKey::Backspace) => Some(Typed::Erase),
+        _ => None,
     }
 }
 

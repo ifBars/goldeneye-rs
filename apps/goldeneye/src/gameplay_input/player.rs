@@ -5,13 +5,17 @@
 //! follows the last device used. The chosen record still goes through the
 //! original channel reader.
 use super::{
+    bindings::{ClassicButton, RemoteButton},
     channel::HostChannel,
     devices::{ChannelFrame, ChannelInput, Family, PadSnapshot, WiiAttachment, button},
     keyboard::Activity,
 };
 use ge_core::{
     frontend::Input as MenuInput,
-    input::{Buttons, ControlDevice, DEFAULT_AXIS_REMAP, RemoteFrameContext, RemoteStatus},
+    input::{
+        Buttons, ControlDevice, DEFAULT_AXIS_REMAP, RemoteExtension, RemoteFrameContext,
+        RemoteStatus,
+    },
 };
 use std::time::Duration;
 
@@ -28,6 +32,10 @@ pub enum Source {
     /// The gamepad on this input-manager channel.
     Pad(u8),
 }
+
+/// Z and A in the PAD button word.
+const GAMECUBE_Z_A: u16 = 0x0110;
+const GAMECUBE_A: u16 = 0x0100;
 
 /// One frame of the active device for the local player.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +57,44 @@ impl PlayerInput {
             sample: ChannelInput::Remote(sample),
         }
     }
+
+    /// The original's A, which is the bottom face button of a generic pad and
+    /// the E key.
+    pub fn confirming(&self) -> bool {
+        match &self.sample {
+            ChannelInput::Remote(remote) => match remote.extension {
+                RemoteExtension::Classic(classic) => {
+                    let either = ClassicButton::A.kpad_bit() | ClassicButton::B.kpad_bit();
+                    classic.hold & either != 0
+                }
+                _ => remote.hold & RemoteButton::A.kpad_bit() != 0,
+            },
+            ChannelInput::GameCube(pad) => pad.buttons & GAMECUBE_Z_A == GAMECUBE_A,
+        }
+    }
+
+    pub fn confirm_label(&self) -> &'static str {
+        match self.source {
+            Source::KeyboardMouse => "E",
+            Source::Pad(_) => "A",
+        }
+    }
+
+    /// The scoreboard button is down: the Remote's 2 (the Tab key), a Classic's
+    /// Minus (Back on a generic pad) or the GameCube's Z and A, as in the
+    /// original's default layouts. It is read here rather than with the
+    /// mission's buttons because it also works for a dead player.
+    pub fn scoreboard(&self) -> bool {
+        match &self.sample {
+            ChannelInput::Remote(remote) => match remote.extension {
+                RemoteExtension::Classic(classic) => {
+                    classic.hold & ClassicButton::Minus.kpad_bit() != 0
+                }
+                _ => remote.hold & RemoteButton::Two.kpad_bit() != 0,
+            },
+            ChannelInput::GameCube(pad) => pad.buttons & GAMECUBE_Z_A == GAMECUBE_Z_A,
+        }
+    }
 }
 
 /// Follows the last device used. A gamepad takes over on a fresh button press
@@ -56,17 +102,57 @@ impl PlayerInput {
 /// and mouse take over on a press or a deliberate cursor move.
 pub struct ActiveDevice {
     source: Source,
-    channels: [HostChannel; 8],
-    instances: [Option<u32>; 8],
+    presses: PadPresses,
 }
 
 impl Default for ActiveDevice {
     fn default() -> Self {
         Self {
             source: Source::KeyboardMouse,
+            presses: PadPresses::default(),
+        }
+    }
+}
+
+/// Fresh presses on every gamepad channel. A full stick push counts, and so
+/// does a drag on a touch controller.
+pub struct PadPresses {
+    channels: [HostChannel; 8],
+    instances: [Option<u32>; 8],
+    /// Each touch controller's last drag total.
+    drags: [Option<[f64; 2]>; 8],
+}
+
+impl Default for PadPresses {
+    fn default() -> Self {
+        Self {
             channels: std::array::from_fn(|_| HostChannel::new(DEFAULT_AXIS_REMAP)),
             instances: [None; 8],
+            drags: [None; 8],
         }
+    }
+}
+
+impl PadPresses {
+    /// Call once per gamepad pump. True for each channel used since the
+    /// previous call.
+    pub fn update(&mut self, pads: &ChannelFrame) -> [bool; 8] {
+        let mut pressed = [false; 8];
+        for (index, channel) in self.channels.iter_mut().enumerate() {
+            let sample = pads.samples[index].as_ref();
+            if self.instances[index] != pads.instances[index] {
+                // A replacement must not inherit the old device's held state.
+                *channel = HostChannel::new(DEFAULT_AXIS_REMAP);
+                self.instances[index] = pads.instances[index];
+                self.drags[index] = None;
+            }
+            channel.frame_device(sample.is_some(), sample, FRAME_CONTEXT);
+            let drag = pads.motion[index];
+            let last = std::mem::replace(&mut self.drags[index], drag);
+            pressed[index] =
+                channel.state().pressed[0] != Buttons::NONE || last.is_some() && last != drag;
+        }
+        pressed
     }
 }
 
@@ -74,19 +160,7 @@ impl ActiveDevice {
     /// Call once per gamepad pump, with the keyboard and mouse activity since
     /// the previous call.
     pub fn update(&mut self, pads: &ChannelFrame, keyboard: Activity) {
-        let mut pressed = None;
-        for (index, channel) in self.channels.iter_mut().enumerate() {
-            let sample = pads.samples[index].as_ref();
-            if self.instances[index] != pads.instances[index] {
-                // A replacement must not inherit the old device's held state.
-                *channel = HostChannel::new(DEFAULT_AXIS_REMAP);
-                self.instances[index] = pads.instances[index];
-            }
-            channel.frame_device(sample.is_some(), sample, FRAME_CONTEXT);
-            if channel.state().pressed[0] != Buttons::NONE && pressed.is_none() {
-                pressed = Some(index as u8);
-            }
-        }
+        let pressed = self.presses.update(pads).iter().position(|used| *used);
         if let Source::Pad(channel) = self.source {
             // A Remote has no pointer in SDL, so the mouse aims for it and
             // moving the mouse must not take the player away from it.
@@ -101,7 +175,7 @@ impl ActiveDevice {
             }
         }
         if let Some(channel) = pressed {
-            self.source = Source::Pad(channel);
+            self.source = Source::Pad(channel as u8);
         }
     }
 
@@ -115,24 +189,31 @@ impl ActiveDevice {
         let Source::Pad(channel) = self.source else {
             return PlayerInput::keyboard_mouse(keyboard);
         };
-        let (Some(mut sample), Some(device)) =
-            (pads.samples[channel as usize], pads.control_device(channel))
-        else {
-            return PlayerInput::keyboard_mouse(keyboard);
-        };
+        PlayerInput::pad(pads, channel, Some(keyboard))
+            .unwrap_or_else(|| PlayerInput::keyboard_mouse(keyboard))
+    }
+}
+
+impl PlayerInput {
+    /// The gamepad on `channel`, or `None` if it has left. A Remote has no
+    /// pointer in SDL, so `mouse` stands in for it when supplied.
+    pub fn pad(pads: &ChannelFrame, channel: u8, mouse: Option<RemoteStatus>) -> Option<Self> {
+        let mut sample = pads.samples[channel as usize]?;
+        let device = pads.control_device(channel)?;
         if let ChannelInput::Remote(remote) = &mut sample
             && device == ControlDevice::Remote
             && remote.pointer_valid == 0
+            && let Some(mouse) = mouse
         {
-            remote.pointer = keyboard.pointer;
-            remote.pointer_valid = keyboard.pointer_valid;
+            remote.pointer = mouse.pointer;
+            remote.pointer_valid = mouse.pointer_valid;
         }
-        PlayerInput {
-            source: self.source,
+        Some(Self {
+            source: Source::Pad(channel),
             instance: pads.instances[channel as usize],
             device,
             sample,
-        }
+        })
     }
 }
 

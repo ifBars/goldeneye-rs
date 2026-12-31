@@ -266,6 +266,65 @@ impl Runtime<'_> {
         Ok(())
     }
 }
+/// Where the line first meets the map, as a fraction of `delta`, and the unit
+/// normal there.
+pub(crate) fn map_contact(
+    edb: &Edb,
+    map: u32,
+    input: &LineSnapshot,
+) -> Result<Option<(f32, [f32; 3])>> {
+    let report = query_map(edb, map, input)?;
+    let line = &report["line"];
+    if line["hit"].is_null() {
+        return Ok(None);
+    }
+    let parameter = line["maximum_parameter"]
+        .as_f64()
+        .context("line hit has no parameter")?;
+    let mut normal = [0.; 3];
+    for (axis, value) in normal.iter_mut().enumerate() {
+        *value = line["world_normal"][axis]
+            .as_f64()
+            .context("line hit has no normal")? as f32;
+    }
+    Ok(Some((parameter as f32, normal)))
+}
+/// Where the line first meets the map, as a fraction of `delta`.
+pub(crate) fn map_parameter(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Option<f32>> {
+    Ok(map_contact(edb, map, input)?.map(|(parameter, _)| parameter))
+}
+/// Where the line first meets one placed object, as a fraction of `delta`,
+/// and the unit normal there.
+pub(crate) fn object_contact(
+    edb: &Edb,
+    root: u32,
+    model: &[f32; 16],
+    input: &LineSnapshot,
+) -> Result<Option<(f32, [f32; 3])>> {
+    input.validate()?;
+    let mut runtime = Runtime {
+        edb,
+        input,
+        state: State {
+            maximum_parameter: input.maximum_parameter,
+            world_bounds: line_bounds::endpoint_bounds(input.origin, input.delta, 1.)?,
+            hit: None,
+            world_normal: None,
+            binding: None,
+        },
+        meshes: crate::line_mesh::Meshes::default(),
+        roots: Vec::new(),
+    };
+    let [x, y, z] = input.origin;
+    let [dx, dy, dz] = input.delta;
+    let (origin, delta) = line_frame::working([x, y, z, 1.], [dx, dy, dz, 0.], model)?;
+    runtime.root(root, origin, delta)?;
+    let Some(hit) = &runtime.state.hit else {
+        return Ok(None);
+    };
+    let [x, y, z, _] = line_frame::world_normal(hit.local_plane, model)?;
+    Ok(Some((runtime.state.maximum_parameter, [x, y, z])))
+}
 pub fn query_map(edb: &Edb, map: u32, input: &LineSnapshot) -> Result<Value> {
     input.validate()?;
     let spatial = edb.map_spatial(map)?;

@@ -2,7 +2,7 @@
 //! No native descriptor table is embedded, and no arbitrary-address/byte API
 //! escapes the retained owner. Unknown indices are unsupported, never filtered.
 use crate::supplied_data::Data;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 const DESCRIPTOR_BASE: u32 = 0x8056_c3b8;
 
@@ -71,6 +71,18 @@ impl<'a> View<'a> {
             subtype: self.data.u32(address + 4)?,
             enable_byte_raw: self.data.u8(address + 12)? as i8,
         })
+    }
+
+    /// Low byte of the subtype stored where row `native_type_index` would be,
+    /// for naming a kind in a report. This is a label, not a classification:
+    /// `None` means the words there do not look like a class and subtype.
+    pub fn report_subtype(&self, native_type_index: u32) -> Result<Option<u8>> {
+        let address = native_type_index
+            .checked_mul(16)
+            .and_then(|offset| DESCRIPTOR_BASE.checked_add(offset))
+            .context("trigger class address overflow")?;
+        let (class, subtype) = (self.data.u32(address)?, self.data.u32(address + 4)?);
+        Ok((class >> 8 == 0x001e_0000 && subtype >> 8 == 0x001f_0000).then_some(subtype as u8))
     }
 }
 

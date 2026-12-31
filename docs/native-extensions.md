@@ -2,7 +2,8 @@
 
 This note records features the native Windows build could add once the
 reconstruction is close to parity. Except for the
-optional [aiming styles](aiming.md), these features are not implemented. Planning
+optional [aiming styles](aiming.md) and
+[stand-in combat](combat.md), these features are not implemented. Planning
 does not count as feature progress or resume paused game development.
 
 The reusable networking foundation can be developed in parallel using synthetic
@@ -165,6 +166,9 @@ player's input commands per tick.
 - **Display:** higher resolutions, widescreen, adjustable field of view,
   interpolated rendering above the tick rate, and optional upscaled textures
   generated locally from the user's own image.
+- **Phones as controllers:** built, off by default; see
+  [phone controllers](phone-controllers.md). Each phone can show its player's own
+  view.
 - **Input:** mouse and keyboard aiming, full remapping, sensitivity curves,
   controller gyro aiming, and settings for aim assist (keeping the original as
   the default).

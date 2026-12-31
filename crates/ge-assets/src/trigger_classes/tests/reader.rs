@@ -128,3 +128,20 @@ fn unknown_index_is_unsupported_even_when_no_data_could_be_read() {
     assert!(view.descriptor(0).is_err());
     assert!(view.descriptor(89).is_err());
 }
+
+#[test]
+fn report_subtype_labels_unsupported_rows_and_rejects_other_words() {
+    let mut bytes = vec![0; 3 * 16];
+    put(&mut bytes, 16, 0x1e00_00a1);
+    put(&mut bytes, 20, 0x1f00_00a2);
+    put(&mut bytes, 32, 0x1e00_00a1);
+    put(&mut bytes, 36, 0x2000_00a2);
+    let owner = data(bytes);
+    let view = View::from_data(&owner);
+    assert!(!supports(1));
+    assert_eq!(view.report_subtype(1).unwrap(), Some(0xa2));
+    assert_eq!(view.report_subtype(0).unwrap(), None);
+    assert_eq!(view.report_subtype(2).unwrap(), None);
+    assert!(view.report_subtype(3).is_err());
+    assert!(view.report_subtype(u32::MAX).is_err());
+}

@@ -33,7 +33,27 @@ a lost pointer levels it. The fresh profile stores option 1 (`play --aim-mode
 `80167c30` levels the pitch. Aiming is not bound. The optional host
 [aiming styles](aiming.md) replace the pointer as the source of yaw and pitch.
 
-Not bound: the player actions (`8010a260`), the action change `80132e00` when
+Crouch toggles on each press (Space or left Ctrl, a pad's right face button),
+with the original's 0.25 second wait, walking speed and view drop
+(`movement::crouch`). It is refused in a fall. The body is then 1.0 high and 0.85
+wide instead of 1.65 and 1.0, so a crouched player fits through the Tutorial's
+vent. Standing up is refused while the level is within 1.9 above the feet; the
+host tests one line up from the player's middle, and the original's test is not
+reconstructed. The body that shots hit gets lower too. The
+crouched walking mode and view bob are not bound.
+
+A drop of more than 1.25 units is a fall: the player keeps its horizontal
+velocity and cannot steer until it lands. The original decides this with a ground
+probe at the edge; the host lets the player steer for the first 1.25 units
+instead. Only real descent counts, because a body on a slope can lose the ground
+and gather vertical speed without going down. `LiveMovement::take_fall_damage` returns the [airborne
+update](#airborne-update)'s damage as a fraction of full health, and a fall past
+40 units kills before landing. A split-screen match
+applies the damage; the Tutorial has no player health yet. The landing recovery
+does not run.
+
+Firing uses a [stand-in weapon](combat.md) when one is given. Not bound: the
+original player actions (`8010a260`), the action change `80132e00` when
 `8010d2a0` picks another walking mode, the third-person pose writes
 (`80132340`), the first-person bone bob and height offsets (`80138ef0`,
 `8013ce30`), the slope level target (`80167d80`), ground probes and falls in
@@ -113,7 +133,8 @@ velocity times seconds and accumulates fall distance as the absolute product of
 seconds and vertical speed. On landing, damage of `0.1 × (distance − 2) ×`
 player +0x3ac is computed only when both global gates are set. Sounds, the
 damage virtual, the probe and mode selection stay with the caller. A distance
-above 40 requests `80110170`, whose meaning is unverified.
+above 40 requests `80110170`, which kills. After a landing, recovery runs for
+0.53 seconds and ends early when the move stick is pushed (+0x564 not zero).
 
 ## Command intake
 

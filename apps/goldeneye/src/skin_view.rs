@@ -1,28 +1,21 @@
 //! Local inspection of skinned models: decoded binding reports, a whole-disc
 //! audit and an offscreen render of one skin in its bind or a sampled pose.
+use crate::character::{self, MAXIMUM_BONES, materials, pose, select};
 use anyhow::{Context, Result, ensure};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
-    scene::{Geometry, Scene},
+    scene::Geometry,
     skin::{
-        self, Skin,
         mesh::SkinnedMesh,
         parts::{Influence, Part, WEIGHT_ONE},
     },
 };
-use ge_core::animation::{
-    frame,
-    skeleton::{self, BoneInput, LocalPose, Skeleton},
-    skinning::{self, BoneMatrix},
-};
-use ge_render::MaterialImage;
+use ge_core::animation::skinning::{self, BoneMatrix};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
 };
-
-const MAXIMUM_BONES: usize = 128;
 
 #[derive(clap::Args)]
 pub struct RenderArgs {
@@ -57,17 +50,6 @@ pub struct RenderArgs {
     eye: Option<Vec<f32>>,
     #[arg(long, num_args = 3, allow_hyphen_values = true)]
     target: Option<Vec<f32>>,
-}
-
-fn select(edb: &Edb, reference: u32) -> Result<Skin> {
-    edb.skin(
-        reference,
-        skin::Budget {
-            skins: 4096,
-            bones: MAXIMUM_BONES,
-        },
-    )?
-    .context("skin reference is absent")
 }
 
 /// Counts only: no position, weight or other game data is exported.
@@ -185,98 +167,12 @@ fn include(edb: &Edb, index: usize, audit: &mut Audit) -> Result<()> {
     Ok(())
 }
 
-/// The skin's hierarchy holding its bind pose, or `clip`'s frame when given.
-fn pose(edb: &Edb, skin: &Skin, clip: Option<(&Edb, u32, u32)>) -> Result<Skeleton> {
-    let inputs = skin
-        .bones()
-        .iter()
-        .map(|bone| BoneInput {
-            parent: bone.parent_raw,
-            range_end: bone.range_raw,
-            auxiliary_raw: [bone.word_4_raw, bone.word_6_raw],
-        })
-        .collect::<Vec<_>>();
-    let mut locals = skin
-        .fallback_translations(edb, MAXIMUM_BONES)?
-        .vectors
-        .into_iter()
-        .map(|translation_bits| LocalPose {
-            translation_bits,
-            quaternion_bits: [0.0f32, 0.0, 0.0, 1.0].map(f32::to_bits),
-        })
-        .collect::<Vec<_>>();
-    if let Some((owner, reference, index)) = clip {
-        sample(owner, reference, index, &mut locals)?;
-    }
-    let mut skeleton = Skeleton::initialize(
-        &inputs,
-        skeleton::Budget {
-            bones: MAXIMUM_BONES,
-            parent_visits: 4096,
-        },
-    )?;
-    skeleton.commit_local_pose(&locals, None, MAXIMUM_BONES)?;
-    Ok(skeleton)
-}
-
-fn sample(owner: &Edb, reference: u32, index: u32, locals: &mut [LocalPose]) -> Result<()> {
-    let clip = owner
-        .skeletal_animation(
-            reference,
-            ge_assets::skeletal_animation::Budget {
-                directory_entries: 4096,
-                rotation_channels: MAXIMUM_BONES,
-                translation_channels: MAXIMUM_BONES,
-                auxiliary_channels: 256,
-                payload_bytes: 16 << 20,
-            },
-        )?
-        .context("animation reference is absent")?;
-    let header = clip.header();
-    ensure!(
-        usize::from(header.rotation_channels) == locals.len(),
-        "animation has {} bones, the skin {}",
-        header.rotation_channels,
-        locals.len()
-    );
-    let decoded = frame::decode(
-        clip.compressed_payload(owner)?,
-        frame::Layout {
-            frame_count: header.frame_count,
-            rotation_count: header.rotation_channels,
-            translation_mask: header.translation_mask_raw,
-            auxiliary_count: header.auxiliary_channels,
-        },
-        index,
-        [u32::MAX; 4],
-        frame::Budget {
-            scalar_records: 4096,
-            keys: 65_536,
-            coefficients: 65_536,
-        },
-    )?;
-    for rotation in &decoded.rotations {
-        locals[usize::from(rotation.bone_index)].quaternion_bits = rotation.quaternion_bits;
-    }
-    for translation in &decoded.translations {
-        locals[usize::from(translation.bone_index)].translation_bits = translation.translation_bits;
-    }
-    if decoded.translations.iter().any(|t| t.bone_index == 0) {
-        let bias = clip.root_bias_bits(owner)?;
-        for (lane, bias) in locals[0].translation_bits.iter_mut().zip(bias) {
-            *lane = (f32::from_bits(*lane) + f32::from_bits(bias)).to_bits();
-        }
-    }
-    Ok(())
-}
-
 /// Append a part, moved by the palette, to one inspection geometry.
 fn append(target: &mut Option<Geometry>, mesh: SkinnedMesh, palette: &[BoneMatrix]) -> Result<()> {
     let SkinnedMesh {
         mut geometry,
         influences,
     } = mesh;
-    geometry.bounds = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
     for (vertex, influence) in geometry.vertices.iter_mut().zip(influences) {
         vertex.position = skinning::position(
             palette,
@@ -284,47 +180,26 @@ fn append(target: &mut Option<Geometry>, mesh: SkinnedMesh, palette: &[BoneMatri
             influence.weights(),
             vertex.position,
         )?;
-        for (axis, value) in vertex.position.into_iter().enumerate() {
-            geometry.bounds[0][axis] = geometry.bounds[0][axis].min(value);
-            geometry.bounds[1][axis] = geometry.bounds[1][axis].max(value);
-        }
     }
-    let Some(target) = target else {
-        *target = Some(geometry);
-        return Ok(());
-    };
-    let first_vertex = u32::try_from(target.vertices.len())?;
-    let first_index = u32::try_from(target.indices.len())?;
-    target.vertices.extend(geometry.vertices);
-    target
-        .indices
-        .extend(geometry.indices.into_iter().map(|i| i + first_vertex));
-    target
-        .batches
-        .extend(geometry.batches.into_iter().map(|mut batch| {
-            batch.first_index += first_index;
-            batch
-        }));
-    target.meshes += geometry.meshes;
-    for axis in 0..3 {
-        target.bounds[0][axis] = target.bounds[0][axis].min(geometry.bounds[0][axis]);
-        target.bounds[1][axis] = target.bounds[1][axis].max(geometry.bounds[1][axis]);
-    }
-    Ok(())
+    geometry.bounds = character::bounds(&geometry);
+    character::join(target, geometry)
 }
 
-/// Append a rigid model carried by one bone. Its textures follow the skin's in
-/// the merged table, so `first_texture` is the skin's table length.
+/// Append a rigid model carried by one bone, with its textures after the skin's.
 fn append_attachment(
     target: &mut Option<Geometry>,
     mut model: Geometry,
     carrier: BoneMatrix,
     joint: [f32; 3],
-    first_texture: usize,
 ) -> Result<()> {
+    let bindings = &mut target
+        .as_mut()
+        .context("selected skins have no parts")?
+        .texture_bindings;
     for batch in &mut model.batches {
-        batch.binding_index += first_texture;
+        batch.binding_index += bindings.len();
     }
+    bindings.append(&mut model.texture_bindings);
     // The palette starts from the bind pose, so give it a point there.
     for vertex in &mut model.vertices {
         for (value, joint) in vertex.position.iter_mut().zip(joint) {
@@ -336,53 +211,11 @@ fn append_attachment(
         weights_raw: [WEIGHT_ONE, 0],
     };
     let influences = vec![whole; model.vertices.len()];
-    append(
-        target,
-        SkinnedMesh {
-            geometry: model,
-            influences,
-        },
-        &[carrier],
-    )
-}
-
-/// Textures may live in another EDB; follow them as the texture command does.
-fn materials(
-    assets: &mut GameAssets,
-    edb: &Edb,
-    geometry: &Geometry,
-) -> Result<BTreeMap<usize, MaterialImage>> {
-    let used = geometry
-        .batches
-        .iter()
-        .map(|batch| batch.binding_index)
-        .collect::<BTreeSet<_>>();
-    let mut result = BTreeMap::new();
-    for binding in used {
-        let mut hash = geometry.texture_bindings[binding];
-        let mut external: Option<Edb> = None;
-        for _ in 0..16 {
-            let info = external.as_ref().unwrap_or(edb).texture_info(hash)?;
-            let Some(file) = info.external_file else {
-                break;
-            };
-            hash = *info
-                .frames
-                .first()
-                .context("external texture has no target")?;
-            external = Some(assets.load_edb(&format!("0x{file:08x}"))?);
-        }
-        let tpl = external.as_ref().unwrap_or(edb).texture_tpl(hash, 0)?;
-        result.insert(
-            binding,
-            MaterialImage {
-                image: tpl.decode(0, 0)?,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
-    }
-    Ok(result)
+    let mesh = SkinnedMesh {
+        geometry: model,
+        influences,
+    };
+    append(target, mesh, &[carrier])
 }
 
 pub fn render(args: RenderArgs) -> Result<serde_json::Value> {
@@ -401,7 +234,8 @@ pub fn render(args: RenderArgs) -> Result<serde_json::Value> {
         .attach_resource
         .as_deref()
         .map(|name| assets.load_edb(name))
-        .transpose()?;
+        .transpose()?
+        .zip(args.attach);
     let mut geometry = None;
     let mut carrier = None;
     let mut parts_drawn = 0;
@@ -414,51 +248,37 @@ pub fn render(args: RenderArgs) -> Result<serde_json::Value> {
                 .find_tag(&edb, args.attach_tag, 4096)?
                 .context("skin has no bone with the attachment tag")?;
             let bone = usize::from(tag.bone_index);
-            carrier = Some((palette[bone], joints[bone]));
+            let (matrix, joint) = palette
+                .get(bone)
+                .zip(joints.get(bone))
+                .context("attachment bone is outside the skeleton")?;
+            carrier = Some((*matrix, *joint));
         }
         for part in edb.skin_parts(&skin, Default::default())? {
             append(&mut geometry, edb.skinned_mesh(&part)?, &palette)?;
             parts_drawn += 1;
         }
     }
-    let mut materials = materials(
-        &mut assets,
-        &edb,
-        geometry.as_ref().context("selected skins have no parts")?,
-    )?;
-    if let Some(((owner, reference), (matrix, joint))) =
-        attachment.as_ref().zip(args.attach).zip(carrier)
-    {
+    let skin_geometry = geometry.as_ref().context("selected skins have no parts")?;
+    let first_texture = skin_geometry.texture_bindings.len();
+    let mut images = materials(&mut assets, &edb, skin_geometry)?;
+    if let Some(((owner, reference), (matrix, joint))) = attachment.zip(carrier) {
         let index = owner
             .entity_reference_index(reference)?
             .context("attached entity reference is absent")?;
         let model = owner.entity_geometry_at(index)?;
-        let first_texture = edb.textures.len();
-        for (binding, image) in self::materials(&mut assets, owner, &model)? {
-            materials.insert(first_texture + binding, image);
+        for (binding, image) in materials(&mut assets, &owner, &model)? {
+            images.insert(first_texture + binding, image);
         }
-        if let Some(geometry) = &mut geometry {
-            geometry.texture_bindings.extend(&model.texture_bindings);
-        }
-        append_attachment(&mut geometry, model, matrix, joint, first_texture)?;
+        append_attachment(&mut geometry, model, matrix, joint)?;
     }
     let geometry = geometry.context("selected skins have no parts")?;
     let bounds = geometry.bounds;
-    let scene = Scene {
-        map_hash: 0,
-        zones: Vec::new(),
-        placements_not_loaded: 0,
-        placements_loaded: 0,
-        render_placements: 0,
-        navigation_placements: 0,
-        nav_meshes: Vec::new(),
-        placements: Vec::new(),
-        geometry,
-    };
+    let scene = character::scene(geometry);
     let camera = super::inspection_camera(&scene, args.eye, args.target)?;
     let rendered = pollster::block_on(ge_render::render(
         &scene,
-        &materials,
+        &images,
         camera,
         args.width,
         args.height,

@@ -12,6 +12,8 @@ pub const SCALE: u32 = 0x10;
 pub const RGB: u32 = 0x40;
 pub const ALPHA: u32 = 0x80;
 pub const FRAME_SELECTOR: u32 = 0x200;
+/// Opcode of a record that raises an event.
+const EVENT: u8 = 0x0b;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Header {
@@ -302,6 +304,23 @@ impl<'a> Script<'a> {
                 .checked_add(usize::from(next))
                 .context("frontend command address overflow")?;
         }
+    }
+
+    /// Seconds from the start of the script to the first record of an event
+    /// (`0x16xxxxxx`), at the script's own frame rate.
+    pub fn event_seconds(self, event: u32, maximum_commands: usize) -> Result<Option<f32>> {
+        for command in self.commands(maximum_commands)? {
+            if command.opcode != EVENT || Bytes(&command.bytes_raw).u32(0x0c)? != event {
+                continue;
+            }
+            let rate = self.header()?.frames_per_second;
+            ensure!(
+                command.start >= 0 && rate.is_finite() && rate > 0.,
+                "script event has no usable time"
+            );
+            return Ok(Some(f32::from(command.start) / rate));
+        }
+        Ok(None)
     }
 
     /// Address one bundle via the command's u16 selector and table +0x34.

@@ -210,7 +210,54 @@ fn linked_map_identity_and_actual_residency_are_recorded_without_world_activatio
     assert_eq!(json["player_initialized"], false);
 }
 
+#[test]
+fn maps_only_context_keeps_its_maps_and_refuses_player_queries() {
+    let context = MissionContext::maps_from_resource(resource());
+    assert_eq!(context.map_instances().len(), 1);
+    let json = serde_json::to_value(context.evidence()).unwrap();
+    assert!(json["player_components"].is_null());
+    assert!(context.selected_character().is_err());
+    assert!(context.actor_definition_source().is_err());
+}
+
 impl MissionContext {
+    /// A level whose row names no character, like the multiplayer rows.
+    pub(crate) fn maps_from_resource(mission: Edb) -> Self {
+        let mut row = [0; 45];
+        row[0] = mission.header.hash;
+        let mut registry = LevelRegistry::new(
+            vec![row],
+            Vec::new(),
+            ROW_BUDGET,
+            InitialSelection {
+                current_hash: u32::MAX,
+                previous_hash: u32::MAX,
+                primary_hash: None,
+                secondary_hash: None,
+            },
+        )
+        .unwrap();
+        registry.select(mission.header.hash);
+        let mut root = Some(mission);
+        let residency = Residency::from_loader(
+            registry.current_hash(),
+            super::super::residency::Budget::default(),
+            |_, _| root.take().context("authored maps-only root has a link"),
+        )
+        .unwrap();
+        Self::from_residency(ContextInput {
+            registry,
+            residency,
+            player_components: None,
+            difficulty: Difficulty::Agent,
+            catalog_bytes: 0x480,
+            read_counts: (1, 0),
+            first_row: 0,
+            requested_id: 0,
+        })
+        .unwrap()
+    }
+
     fn from_resources(
         registry: LevelRegistry,
         mission: Edb,
@@ -236,7 +283,7 @@ impl MissionContext {
         Self::from_residency(ContextInput {
             registry,
             residency,
-            player_components,
+            player_components: Some(player_components),
             difficulty,
             catalog_bytes,
             read_counts,

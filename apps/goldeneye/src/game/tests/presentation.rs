@@ -73,3 +73,47 @@ fn an_aim_point_behind_the_view_is_not_drawn() {
     let pointer = AimPoint::Screen([0.25, 0.75]);
     assert_eq!(pointer.on_screen(&camera, 1.0).unwrap(), Some([0.25, 0.75]));
 }
+
+#[test]
+fn a_shot_direction_lands_back_on_the_aim_point() {
+    let camera = CameraSnapshot::developer_probe(&[4.0, 2.0, -3.0, 9.0, 1.0, -7.0, 55.0])
+        .unwrap()
+        .unwrap();
+    for aspect in [16.0 / 9.0, 8.0 / 9.0] {
+        for point in [[0.5, 0.5], [0.2, 0.7], [0.9, 0.1]] {
+            let direction = AimPoint::Screen(point).direction(&camera, aspect).unwrap();
+            let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+            assert!((length - 1.0).abs() < 1e-5);
+            let ahead = std::array::from_fn(|i| camera.view.eye[i] + direction[i] * 30.0);
+            let back = camera.project(ahead, aspect).unwrap().unwrap();
+            assert!(
+                (0..2).all(|i| (back[i] - point[i]).abs() < 1e-3),
+                "{point:?} {back:?}"
+            );
+        }
+        let centre = AimPoint::Screen([0.5; 2])
+            .direction(&camera, aspect)
+            .unwrap();
+        let angles = AimPoint::Angles([0.0; 2])
+            .direction(&camera, aspect)
+            .unwrap();
+        assert!((0..3).all(|i| (centre[i] - angles[i]).abs() < 1e-3));
+    }
+}
+
+#[test]
+fn zoom_scales_the_view_and_leaves_an_unzoomed_one_alone() {
+    let camera = CameraSnapshot::developer_probe(&[0., 0., 0., 0., 0., 1., 49.])
+        .unwrap()
+        .unwrap();
+    assert_eq!(camera.zoomed(1.), camera);
+    let low = camera.lowered(0.5).view;
+    assert_eq!((low.eye[1], low.target[1]), (-0.5, -0.5));
+    let half = |degrees: f32| (degrees.to_radians() * 0.5).tan();
+    let zoom = half(30.) / half(49.);
+    assert!((camera.zoomed(zoom).view.fov_degrees - 30.).abs() < 1e-3);
+    // Zooming half of a split screen keeps the same ratio.
+    let split = camera.for_split(ge_core::versus::SplitLayout::TopBottom);
+    let ratio = half(split.zoomed(zoom).view.fov_degrees) / half(split.view.fov_degrees);
+    assert!((ratio - zoom).abs() < 1e-5);
+}

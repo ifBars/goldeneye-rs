@@ -84,15 +84,24 @@ pub fn receive_tail<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Messa
     })
 }
 
-/// Range82 receive slot `80032220`. Its item-control prefix for messages
-/// 0x10, 0x11, 0xa5, 0xa6 and 0xa9 is not modeled and reports pending; all
-/// other messages go straight to the shared tail.
+/// Range82 receive slot `80032220`: the door's own messages, then the shared
+/// tail. How the panels move is the host's.
 pub fn range82_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
-    match msg.low() {
-        0x10 | 0x11 | 0xa5 | 0xa6 | 0xa9 => Err(pending(
-            Slot::ReceiveMessage,
-            Missing::UndecodedPath(0x8003_2220),
-        )),
-        _ => receive_tail(rt, host, msg),
+    let slot = Slot::ReceiveMessage;
+    if matches!(msg.low(), 0xa5 | 0xa9) {
+        rt.numeric[6] &= !super::range_use::LOCKED;
     }
+    match msg.low() {
+        0x10 | 0xa9 => {
+            effect(host, slot, KindEffect::DoorOpen)?;
+        }
+        0x11 => {
+            effect(host, slot, KindEffect::DoorClose)?;
+        }
+        0xa6 => {
+            effect(host, slot, KindEffect::DoorHold)?;
+        }
+        _ => {}
+    }
+    receive_tail(rt, host, msg)
 }

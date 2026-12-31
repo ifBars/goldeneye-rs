@@ -82,6 +82,22 @@ fn message_sets_variable_seven_and_runs_a_message_thread() {
 }
 
 #[test]
+fn a_characters_state_arrives_in_variable_four_and_its_death_carries_none() {
+    let mut host = Mock::ready();
+    let mut vm = Vm::activate(tutorial_like(), links(), LIMITS, &mut host)
+        .unwrap()
+        .unwrap();
+    vm.message(0x4108_007d, &mut host).unwrap();
+    vm.character_event(events::REACTION, 0x5210_0002, &mut host)
+        .unwrap();
+    vm.character_event(0x103, 9, &mut host).unwrap();
+    assert_eq!(
+        (vm.globals()[4], vm.globals()[7]),
+        (0x5210_0002, 0x4108_007d)
+    );
+}
+
+#[test]
 fn version_and_gate_rules() {
     let mut bad = tutorial_like();
     bad.version = 0x37;

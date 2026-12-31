@@ -7,13 +7,14 @@
 //! the turn ramp runs.
 use anyhow::Result;
 use ge_core::input::{
-    AutoCentre, CommandExtras, ControlDevice, DEFAULT_AXIS_REMAP, Extrapolation, LayoutInputs,
-    LookActor, LookInputs, LookOutcome, LookState, LookTuning, MoveInputs, PlayerCommand,
-    PointerInputs, PointerOutcome, PointerStage, PointerState, PresetIndices, TurnRamp,
-    TurnSettings, command_actions, pointer_turn, read_look_with_pointer, read_move,
+    AutoCentre, Buttons, CommandExtras, ControlDevice, DEFAULT_AXIS_REMAP, Extrapolation,
+    LayoutInputs, LookActor, LookInputs, LookOutcome, LookState, LookTuning, MoveInputs,
+    PlayerCommand, PointerInputs, PointerOutcome, PointerStage, PointerState, PresetIndices,
+    TurnRamp, TurnSettings, command_actions, pointer_turn, read_look_with_pointer, read_move,
     resolve_look_layout, select_preset,
 };
 
+use super::presentation::AimPoint;
 use crate::gameplay_input::{
     channel::HostChannel,
     player::{FRAME_CONTEXT, PlayerInput, Source},
@@ -25,6 +26,8 @@ pub(super) struct Actor {
     pub aiming: bool,
     /// Byte +0xf58.
     pub look_lock: bool,
+    /// Pushing the look stick up looks down.
+    pub invert_y: bool,
     /// The ramp the reset stored; used by the first pointer frame.
     pub turn_ramp: TurnRamp,
 }
@@ -38,6 +41,20 @@ pub(super) struct Frame {
     /// A lost Remote pointer is levelling the view.
     pub auto_centred: bool,
     pub pointer_valid: bool,
+    /// Internal buttons down this frame.
+    pub held: Buttons,
+}
+
+impl Frame {
+    /// Where the player aims, which also places the reticle: the middle of the
+    /// view for sticks and centred aiming, or else the pointer, if there is one.
+    pub fn aim_point(&self, middle: bool) -> Option<AimPoint> {
+        if middle {
+            Some(AimPoint::Angles([0.; 2]))
+        } else {
+            self.pointer_valid.then_some(AimPoint::Screen(self.cursor))
+        }
+    }
 }
 
 /// The player's dual-analog flag: a GameCube channel or a Classic record.
@@ -144,7 +161,7 @@ impl LiveInput {
                 restricted: false,
                 aim_mode: pointer_aim,
                 layout,
-                invert_y: false,
+                invert_y: dual && actor.invert_y,
                 actor: LookActor::Player {
                     aiming: actor.aiming,
                 },
@@ -209,7 +226,30 @@ impl LiveInput {
             look,
             auto_centred,
             pointer_valid: !dual && state.pointer.valid,
+            held: state.held[0],
         })
+    }
+}
+
+/// Finds fresh presses between the frames that ran.
+#[derive(Default)]
+pub(super) struct Presses {
+    /// The device and its buttons down in the last frame. `None` after a pause:
+    /// whatever is down then was pressed for something else.
+    previous: Option<(ControlDevice, Buttons)>,
+}
+
+impl Presses {
+    pub fn pressed(&self, held: Option<(ControlDevice, Buttons)>, button: Buttons) -> bool {
+        let (Some((device, held)), Some((last, before))) = (held, self.previous) else {
+            return false;
+        };
+        // One device's buttons say nothing about another's.
+        held.contains(button) && !(device == last && before.contains(button))
+    }
+
+    pub fn end_frame(&mut self, held: Option<(ControlDevice, Buttons)>) {
+        self.previous = held;
     }
 }
 

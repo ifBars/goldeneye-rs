@@ -23,7 +23,7 @@ pub(super) struct Definitions {
 
 impl Definitions {
     pub fn bind(context: &MissionContext) -> Result<Self> {
-        let edb = context.actor_definition_source();
+        let edb = context.actor_definition_source()?;
         let view = View::read(
             edb,
             source::Budget {
@@ -129,6 +129,10 @@ impl Definitions {
         })
     }
 
+    pub fn key(&self, record: runtime::RecordId) -> Option<u32> {
+        self.registry.record(record).ok().map(|record| record.key())
+    }
+
     pub fn owns_definition(&self, record: runtime::RecordId) -> bool {
         self.registry.record(record).is_ok()
     }
@@ -157,7 +161,7 @@ impl Definitions {
     }
 
     pub fn refresh(&mut self, context: &MissionContext, actor_ready: bool) -> Result<()> {
-        let edb = context.actor_definition_source();
+        let edb = context.actor_definition_source()?;
         let view = View::read(
             edb,
             source::Budget {

@@ -1,7 +1,7 @@
 //! Versioned Windows input bindings, stored beside the frontend settings.
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Read, path::PathBuf};
+use std::{fs, io::Read};
 use winit::{event::MouseButton, keyboard::KeyCode};
 
 const MAX_BYTES: u64 = 16 * 1024;
@@ -93,6 +93,13 @@ impl ClassicButton {
 pub enum Input {
     Key(KeyCode),
     Mouse(MouseButton),
+}
+
+impl Input {
+    /// `None` for a key that has no stored name.
+    pub fn from_key(key: KeyCode) -> Option<Self> {
+        KEYS.contains(&key).then_some(Self::Key(key))
+    }
 }
 
 const KEYS: &[KeyCode] = &[
@@ -287,10 +294,15 @@ impl Default for Bindings {
                     (Mouse(MouseButton::Right), RemoteButton::Z),
                     (Key(KeyCode::KeyE), RemoteButton::A),
                     (Key(KeyCode::Space), RemoteButton::C),
+                    (Key(KeyCode::ControlLeft), RemoteButton::C),
                     (Key(KeyCode::Digit1), RemoteButton::One),
                     (Key(KeyCode::Digit2), RemoteButton::Two),
+                    (Key(KeyCode::Tab), RemoteButton::Two),
                     (Key(KeyCode::KeyQ), RemoteButton::Minus),
-                    (Key(KeyCode::Escape), RemoteButton::Plus),
+                    (Key(KeyCode::KeyR), RemoteButton::Minus),
+                    (Key(KeyCode::KeyG), RemoteButton::Plus),
+                    (Key(KeyCode::KeyF), RemoteButton::Left),
+                    (Key(KeyCode::KeyV), RemoteButton::Up),
                     (Key(KeyCode::KeyH), RemoteButton::Home),
                     (Key(KeyCode::ArrowUp), RemoteButton::Up),
                     (Key(KeyCode::ArrowDown), RemoteButton::Down),
@@ -337,15 +349,6 @@ impl Default for Bindings {
 struct Document {
     schema_version: u32,
     bindings: Bindings,
-}
-
-/// Default location: `%LOCALAPPDATA%\GoldenEyeRewrite\gameplay-input.json`.
-pub fn default_path() -> Result<PathBuf> {
-    Ok(
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is unavailable")?)
-            .join("GoldenEyeRewrite")
-            .join("gameplay-input.json"),
-    )
 }
 
 /// Missing file → defaults. A malformed or oversized file is an error and is

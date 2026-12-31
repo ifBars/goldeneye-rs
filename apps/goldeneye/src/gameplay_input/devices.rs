@@ -263,6 +263,9 @@ pub struct ChannelFrame {
     pub instances: [Option<u32>; 8],
     /// The device state each sample was made from, for the host menus.
     pub snapshots: [Option<PadSnapshot>; 8],
+    /// Total look drag of a touch controller, in radians, x right and y up.
+    /// `None` for a device that looks with a stick or a pointer.
+    pub motion: [Option<[f64; 2]>; 8],
     pub hotplug: Vec<Hotplug>,
 }
 
@@ -310,6 +313,14 @@ impl Mapper {
     pub fn focus(&mut self, focused: bool) {
         if let Self::Classic(pad) = self {
             pad.focus(focused);
+        }
+    }
+
+    /// Only generic pads take bindings.
+    #[cfg(any(windows, test))]
+    pub fn set_bindings(&mut self, bindings: &GamepadBindings) {
+        if let Self::Classic(pad) = self {
+            pad.set_bindings(bindings);
         }
     }
 

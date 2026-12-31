@@ -24,9 +24,31 @@ fn buttons_produce_kpad_edges_once() {
     );
     let second = input.sample();
     assert_eq!((second.hold, second.trigger), (0x0400, 0));
+    input.sample_sent();
+    input.sample_read();
     input.mouse_button(MouseButton::Left, false);
     let third = input.sample();
     assert_eq!((third.hold, third.release), (0, 0x0400));
+}
+
+#[test]
+fn a_short_click_waits_for_a_frame_to_read_it() {
+    let mut input = device();
+    input.sample_sent();
+    // Pressed and released while the mission works on an earlier sample.
+    input.mouse_button(MouseButton::Left, true);
+    input.mouse_button(MouseButton::Left, false);
+    input.sample_read();
+    assert_eq!(input.sample().hold, 0x0400);
+    input.sample_sent();
+    // That request was paced out, so the next one repeats the click.
+    assert_eq!(input.sample().hold, 0x0400);
+    input.sample_sent();
+    input.sample_read();
+    assert_eq!(input.sample().hold, 0);
+    input.mouse_button(MouseButton::Left, true);
+    input.focus(false);
+    assert_eq!(input.sample().hold, 0);
 }
 
 #[test]
@@ -108,4 +130,34 @@ fn captured_mouse_motion_accumulates_and_counts_as_use() {
     input.focus(false);
     input.mouse_moved([40.0, 0.0]);
     assert_eq!(input.motion(), [55.0, -4.0]);
+}
+
+#[test]
+fn a_held_pointer_stays_inside_its_own_view() {
+    // The bottom half of a 1000x800 window.
+    let held = HeldPointer {
+        area: [0, 400, 1000, 400],
+        window: [1000, 800],
+        speed: 2.0,
+    };
+    let mut input = device();
+    input.hold_pointer(Some(held));
+    assert_eq!(input.sample().pointer, [0.0, 0.5], "starts in the middle");
+    input.mouse_moved([50.0, 0.0]);
+    let moved = input.sample();
+    assert!((moved.pointer[0] - 0.2).abs() < 1e-6);
+    // The real cursor and a repeated hold change nothing.
+    input.cursor_moved([10.0, 10.0], [1000, 800]);
+    input.cursor_left();
+    input.hold_pointer(Some(held));
+    assert_eq!(input.sample().pointer, moved.pointer);
+    // Far past the corner it stops at the edge of the view, still valid.
+    input.mouse_moved([-9000.0, -9000.0]);
+    assert_eq!(input.sample().pointer, [-1.0, 0.0]);
+    input.mouse_moved([9000.0, 9000.0]);
+    let corner = input.sample();
+    assert_eq!(corner.pointer_valid, 1);
+    assert!(corner.pointer.iter().all(|at| (0.99..1.0).contains(at)));
+    input.hold_pointer(None);
+    assert_eq!(input.sample().pointer_valid, 0);
 }

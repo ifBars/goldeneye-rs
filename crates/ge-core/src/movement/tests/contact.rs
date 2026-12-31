@@ -920,3 +920,31 @@ fn manager_substeps_and_pass_order() {
         ]
     );
 }
+
+#[test]
+fn an_upright_body_is_the_capsule_the_owner_stores() {
+    for [height, width] in [[1.65f32, 1.], crate::movement::crouch::CROUCHED_BODY] {
+        let mut owner = Owner::from_constructor();
+        owner
+            .set_height_radius(height.to_bits(), width.to_bits())
+            .unwrap();
+        let stored = PhysicsShape::from_physics_owner(&owner, BODY_SHAPE_OFFSET).unwrap();
+        let (
+            PhysicsShape::Capsule {
+                point: a,
+                segment: b,
+                radius: c,
+            },
+            PhysicsShape::Capsule {
+                point: x,
+                segment: y,
+                radius: z,
+            },
+        ) = (stored, PhysicsShape::upright(height, width))
+        else {
+            panic!("{stored:?}");
+        };
+        assert_eq!((a[1], c), (x[1], z));
+        assert!((b[1] - y[1]).abs() < 1e-6);
+    }
+}

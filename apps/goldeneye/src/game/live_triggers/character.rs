@@ -1,0 +1,65 @@
+//! The characters `Actor12` triggers spawn. The triggers decide when one
+//! exists; whoever plays them reports back what happened.
+use std::collections::HashMap;
+
+use ge_core::mission::triggers::{TriggerId, runtime::ItemHandle};
+
+/// What a pass wants done, in order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::game) enum CharacterOrder {
+    Spawn {
+        trigger: TriggerId,
+        /// Row number in the source map.
+        row: u16,
+        position: [f32; 3],
+        /// Radians, as the map stores it.
+        yaw: f32,
+    },
+    /// Its trigger was removed or disabled, or the player went far away.
+    Remove(TriggerId),
+    /// Message 0x9d: go for the player.
+    FacePlayer(TriggerId),
+}
+
+/// What a living character did since the last pass.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::game) enum CharacterReport {
+    Moved([f32; 3]),
+    /// A script event of its trigger, with the state it is about,
+    /// which only 0x10c passes on.
+    Event {
+        event: u32,
+        word: u32,
+    },
+    /// It no longer exists. Report a death's event first: this ends the
+    /// trigger's script.
+    Gone,
+}
+
+pub(super) struct Character {
+    pub item: ItemHandle,
+    pub position: [f32; 3],
+    /// How visible it is, from 1 to 0, once the player has left.
+    pub fade: f32,
+}
+
+#[derive(Default)]
+pub(super) struct Characters {
+    /// Somebody carries the orders out. Without them no spawn succeeds.
+    pub served: bool,
+    pub living: HashMap<TriggerId, Character>,
+    pub orders: Vec<CharacterOrder>,
+    pub reports: Vec<(TriggerId, CharacterReport)>,
+    pub spawned: u64,
+}
+
+impl Characters {
+    /// Forgets a living character and asks for its removal.
+    pub fn remove(&mut self, trigger: TriggerId) -> bool {
+        let lived = self.living.remove(&trigger).is_some();
+        if lived {
+            self.orders.push(CharacterOrder::Remove(trigger));
+        }
+        lived
+    }
+}

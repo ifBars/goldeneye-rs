@@ -18,7 +18,7 @@ use crate::mission::triggers::runtime::{
 use crate::mission::triggers::{TriggerId, TriggerKind};
 
 /// Kinds served by `mission::trigger_handlers`.
-const HANDLED: [TriggerKind; 17] = [
+const HANDLED: [TriggerKind; 18] = [
     TriggerKind::A3,
     TriggerKind::Active91,
     TriggerKind::Actor12,
@@ -30,6 +30,7 @@ const HANDLED: [TriggerKind; 17] = [
     TriggerKind::Radius06,
     TriggerKind::Radius1b,
     TriggerKind::Radius74,
+    TriggerKind::Radius88,
     TriggerKind::Range0c,
     TriggerKind::Range27,
     TriggerKind::Range82,
@@ -308,6 +309,7 @@ impl handlers::Host for Bridge<'_, '_> {
             | E::Actor12MarkActor
             | E::Actor12SetFade { .. }
             | E::Checkpoint { .. }
+            | E::Radius88Draw
             | E::Shape71Register
             | E::Shape71Unregister
             | E::AuxAcStart
@@ -315,6 +317,9 @@ impl handlers::Host for Bridge<'_, '_> {
             | E::RangeSpawn
             | E::PickupUnregister
             | E::RangeRefresh
+            | E::DoorOpen
+            | E::DoorClose
+            | E::DoorHold
             | E::RangeItemActivate
             | E::RangeLinkSend
             | E::Common8aPrimary

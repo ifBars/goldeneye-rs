@@ -8,12 +8,14 @@ pub mod maps;
 pub mod objectives;
 pub mod startpoints;
 pub mod trigger_scripts;
+pub mod trigger_sequences;
+pub mod trigger_usage;
 mod triggers;
 pub mod tutorial_hints;
 pub mod world;
 
 pub use levels::{Budget, LevelCatalog, RowLocations};
-pub use triggers::Locator as TriggerLocator;
+pub use triggers::{Budget as TriggerBudget, Locator as TriggerLocator};
 
 pub const CATALOG_RESOURCE: u32 = 0x0109_0006;
 pub const PRIMARY_SHEET: u32 = 0x1400_0011;

@@ -49,6 +49,8 @@ pub struct Node {
     pub(super) shape_attached: bool,
     /// The owned script VM (+0x84), when the runtime runs it.
     pub(super) script: Option<Box<Vm>>,
+    /// The current VM halted under `HaltPolicy::Continue` and is not run again.
+    pub(super) script_halted: bool,
 }
 
 impl Node {
@@ -58,6 +60,13 @@ impl Node {
     pub fn kind(&self) -> TriggerKind {
         self.kind
     }
+    pub fn map(&self) -> MapContext {
+        self.map
+    }
+    /// Row number in the source map.
+    pub fn ordinal(&self) -> u16 {
+        self.ordinal
+    }
     pub fn header(&self) -> u32 {
         self.header
     }
@@ -66,6 +75,10 @@ impl Node {
     }
     pub fn property_mask(&self) -> u32 {
         self.property_mask
+    }
+    /// The item or script definition the trigger names.
+    pub fn word78(&self) -> u32 {
+        self.word78
     }
     pub fn numeric(&self) -> &[u32; 16] {
         &self.numeric
@@ -84,6 +97,10 @@ impl Node {
     }
     pub fn script(&self) -> Option<&Vm> {
         self.script.as_deref()
+    }
+    /// The owned script stopped at a missing input and will not resume.
+    pub fn script_halted(&self) -> bool {
+        self.script_halted
     }
     pub fn attached(&self) -> Option<ItemHandle> {
         self.attached

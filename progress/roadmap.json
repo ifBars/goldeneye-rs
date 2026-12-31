@@ -73,7 +73,7 @@
       "state": "in_progress",
       "weight": 2,
       "progress": 25,
-      "basis": "Movie and menu audio decode; gameplay sound banks load but are not played."
+      "basis": "Movie and menu audio decode; gameplay sounds decode with their layers; mission music streams do not play."
     },
     {
       "id": "render.scene",
@@ -110,10 +110,10 @@
       "domain": "Rendering",
       "title": "Characters and first-person weapons",
       "acceptance": "Render posed, skinned characters, hands and weapons with matching attachments.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 4,
-      "progress": 0,
-      "basis": ""
+      "progress": 25,
+      "basis": "Split screen poses each player's character and first-person arms with the gun in hand, from the clips the game's own scripts name; no enemies, original clip mixing or lighting. An earlier version with one pistol was seen working in Facility matches."
     },
     {
       "id": "render.ui",
@@ -143,7 +143,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; an authored native reticle marks the aim point, and ammo and health readouts have no values to show. No original HUD art or draw rules."
+      "basis": "The mission draws hint and notice text, but only a developer probe requests any yet; an authored native reticle marks the aim point, ammo shows only for the stand-in weapon and health has no values. No original HUD art or draw rules."
     },
     {
       "id": "render.cinematics",
@@ -213,7 +213,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Tutorial triggers are constructed at load; the connected runtime, handlers and scripts are tested but unwired."
+      "basis": "Tutorial triggers are constructed at load; the runtime, handlers and scripts run in the live mission, but some kinds stall."
     },
     {
       "id": "sim.animation",
@@ -223,7 +223,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "The first-person skeleton is posed and ticked each frame; blending, third person and visible characters are missing."
+      "basis": "The first-person skeleton is posed and ticked each frame. Split-screen characters and arms play decoded clips outside that system, with authored blending; the original's mixing is missing."
     },
     {
       "id": "sim.player",
@@ -373,7 +373,7 @@
       "state": "in_progress",
       "weight": 8,
       "progress": 10,
-      "basis": "Objective and script rules are tested but unwired."
+      "basis": "Objectives and scripts run in the live mission, but none starts in the real Tutorial yet."
     },
     {
       "id": "campaign.gadgets",
@@ -420,10 +420,10 @@
       "domain": "Audio",
       "title": "Mixing and spatial audio",
       "acceptance": "Match gain, falloff, priorities, occlusion, and concurrent voices.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 3,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "In-mission sounds play with host mixing, falloff and shared-speaker rules; none of it is compared with the original."
     },
     {
       "id": "audio.music",
@@ -450,10 +450,10 @@
       "domain": "Multiplayer",
       "title": "Local split screen",
       "acceptance": "Match player counts, viewports, input ownership, and shared simulation.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 5,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "Two players with their own devices and views walk the Tutorial; layout and rules are stand-ins."
     },
     {
       "id": "multi.rules",
@@ -503,7 +503,7 @@
       "state": "in_progress",
       "weight": 3,
       "progress": 10,
-      "basis": "Host settings persist; no profiles or campaign saves."
+      "basis": "Host settings and named player profiles persist; no original save format or campaign saves."
     },
     {
       "id": "platform.performance",
