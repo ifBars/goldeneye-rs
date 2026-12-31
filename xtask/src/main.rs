@@ -1,3 +1,4 @@
+mod fast;
 mod gaps;
 mod menu;
 mod mission;
@@ -37,6 +38,7 @@ fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("check") => check(),
+        Some("check-fast") => fast::run(args.collect()),
         Some("coverage") => coverage(),
         Some("smoke") => smoke(Path::new(
             &args.next().context("usage: cargo xtask smoke <disc>")?,
@@ -106,7 +108,7 @@ fn main() -> Result<()> {
         Some("notices") => notices(),
         None | Some("help") | Some("--help") => {
             println!(
-                "cargo xtask <check|coverage|smoke <disc>|resources <disc>|navigation <disc>|paths <disc>|render <disc>|viewer <disc>|menu <disc>|startup <disc>|mission <disc>|gaps <disc>|parity <cases.json> <reference.json> <candidate.json>|report|package|notices>"
+                "cargo xtask <check|check-fast -p <package>|coverage|smoke <disc>|resources <disc>|navigation <disc>|paths <disc>|render <disc>|viewer <disc>|menu <disc>|startup <disc>|mission <disc>|gaps <disc>|parity <cases.json> <reference.json> <candidate.json>|report|package|notices>"
             );
             Ok(())
         }
