@@ -23,8 +23,10 @@ mission, so Safari's own behaviour and the real delay are unconfirmed.
    link, or type the address and the six digits. The panel closes when a
    phone joins; F8 opens it for the next one.
 
-The phone then behaves like one more Xbox controller. With two players, its
-first button press claims a player. A phone that drops keeps its place for 30
+The phone then behaves like one more Xbox controller. In a two-player match it
+takes a free player at once, without a button press, and a second phone takes
+over from a keyboard nobody has used yet. With one player it shows the view at
+once and takes the controls when it is first touched. A phone that drops keeps its place for 30
 seconds and gets the same player back when it returns.
 
 If the computer has several networks, such as a VPN, the detected address can

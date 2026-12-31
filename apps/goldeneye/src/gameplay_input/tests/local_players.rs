@@ -265,3 +265,41 @@ fn one_player_reports_the_device_in_use() {
     local.update(&pump(&[(1, 1, true)]), Activity::None);
     assert_eq!(local.source(0), PAD1);
 }
+
+#[test]
+fn a_joined_phone_plays_without_a_press() {
+    let mut local = players(1);
+    let phone = dragged(0., false);
+    local.update(&phone, Activity::None);
+    assert_eq!(local.source(0), KEYS, "one player keeps their device");
+    assert_eq!(local.phone_views(&phone), [(0x8000_0000, 0)]);
+    let turned = dragged(0.5, false);
+    local.update(&turned, Activity::None);
+    assert_eq!(local.source(0), Some(Source::Pad(3)), "until it is dragged");
+
+    local.set_count(2);
+    local.update(&phone, Activity::None);
+    assert_eq!(
+        [local.source(0), local.source(1)],
+        [KEYS, Some(Source::Pad(3))]
+    );
+    assert_eq!(local.phone_views(&phone), [(0x8000_0000, 1)]);
+}
+
+#[test]
+fn a_second_phone_replaces_only_an_unused_keyboard() {
+    let mut two = dragged(0., false);
+    plug(&mut two, 2, 0x8000_0001, false, Family::ClassicLayout);
+    two.motion[2] = Some([0.; 2]);
+    for (keyboard, first) in [
+        (Activity::None, Some(Source::Pad(3))),
+        (Activity::Press, KEYS),
+    ] {
+        let mut local = players(2);
+        local.update(&two, keyboard);
+        assert_eq!(
+            [local.source(0), local.source(1)],
+            [first, Some(Source::Pad(2))]
+        );
+    }
+}

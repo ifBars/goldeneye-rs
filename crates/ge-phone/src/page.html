@@ -283,10 +283,10 @@ for (const name of ['gesturestart', 'dblclick', 'contextmenu']) {
 
 /* The player's own view */
 const canvas = $('view'), painter = canvas.getContext('2d', { alpha: false });
-let newest = 0;
+let newest = 0, viewing = false;
 
 function askForView() {
-  const wanted = settings.picture && screenName === 'mission' && !document.hidden;
+  const wanted = viewing = settings.picture && screenName === 'mission' && !document.hidden;
   if (!wanted) { newest++; canvas.hidden = true; $('play').classList.remove('seeing'); }
   if (!joined || socket.readyState !== WebSocket.OPEN) return;
   const view = new DataView(new ArrayBuffer(5)), pixels = Math.min(devicePixelRatio, 3);
@@ -299,8 +299,9 @@ async function showPicture(from, data) {
   const number = ++newest;
   let picture = null;
   try { picture = await createImageBitmap(new Blob([data], { type: 'image/jpeg' })); } catch { /* skip a bad picture */ }
-  // Decoding can finish out of order, or after the view was turned off.
-  if (picture && number === newest) {
+  // Decoding can finish out of order, and a picture can arrive or finish after
+  // the view was turned off.
+  if (picture && viewing && number === newest) {
     if (canvas.width !== picture.width || canvas.height !== picture.height) {
       canvas.width = picture.width; canvas.height = picture.height;
     }

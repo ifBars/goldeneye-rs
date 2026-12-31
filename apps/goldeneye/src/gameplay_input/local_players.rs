@@ -49,6 +49,9 @@ pub struct LocalPlayers {
     presses: PadPresses,
     /// Mouse total already shared out.
     counts: Option<[f64; 2]>,
+    /// The keyboard was used since the devices were handed out, so a phone may
+    /// no longer take its player without a press.
+    keyboard_used: bool,
     /// Each touch controller's drag total already added to its player.
     drags: [Option<(u32, [f64; 2])>; 8],
 }
@@ -78,6 +81,7 @@ impl LocalPlayers {
             active: ActiveDevice::default(),
             presses: PadPresses::default(),
             counts: None,
+            keyboard_used: false,
             drags: [None; 8],
         }
     }
@@ -89,6 +93,7 @@ impl LocalPlayers {
             self.count = count;
             self.players[0].holder = Some(KEYBOARD);
             self.players[1].holder = None;
+            self.keyboard_used = false;
             for player in &mut self.players {
                 player.last_pad = None;
             }
@@ -141,7 +146,14 @@ impl LocalPlayers {
                 player.last_pad = instance;
             }
         }
-        for (channel, _) in pressed.iter().enumerate().filter(|(_, used)| **used) {
+        self.keyboard_used |= keyboard == Activity::Press;
+        for (channel, used) in pressed.into_iter().enumerate() {
+            // Typing the join code already asked to play, so a phone needs no
+            // press and sees its view as soon as a match starts.
+            let joined = pads.motion[channel].is_some();
+            if !used && !joined {
+                continue;
+            }
             let pad = Holder {
                 source: Source::Pad(channel as u8),
                 instance: pads.instances[channel],
@@ -156,7 +168,9 @@ impl LocalPlayers {
                 free(player) && pad.instance.is_some() && player.last_pad == pad.instance
             })
             .or_else(|| find(&free))
-            .or_else(|| find(&|player| player.holder == Some(KEYBOARD)));
+            .or_else(|| {
+                find(&|player| player.holder == Some(KEYBOARD) && (used || !self.keyboard_used))
+            });
             if let Some(slot) = slot {
                 self.players[slot].holder = Some(pad);
             }
@@ -170,6 +184,25 @@ impl LocalPlayers {
         {
             free.holder = Some(KEYBOARD);
         }
+    }
+
+    /// Which player's view each phone shows: its own player's. With one player
+    /// a phone shows that view before it takes over the controls.
+    pub fn phone_views(&self, pads: &ChannelFrame) -> Vec<(u32, usize)> {
+        (0..8u8)
+            .filter(|&channel| pads.motion[channel as usize].is_some())
+            .filter_map(|channel| {
+                let player = match self.count {
+                    1 => 0,
+                    _ => self.players.iter().position(|player| {
+                        player
+                            .holder
+                            .is_some_and(|holder| holder.source == Source::Pad(channel))
+                    })?,
+                };
+                Some((pads.instances[channel as usize]?, player))
+            })
+            .collect()
     }
 
     fn held(&self, holder: Holder) -> bool {

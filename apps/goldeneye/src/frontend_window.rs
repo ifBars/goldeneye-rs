@@ -1072,12 +1072,9 @@ impl App<'_> {
             && self.active
         {
             let views = self.game.views();
-            let players = players
-                .iter()
-                .enumerate()
-                .filter(|&(player, _)| views.get(player).is_some_and(|view| view.camera.is_some()))
-                .filter_map(|(player, local)| Some((local.as_ref()?.input.instance?, player)))
-                .collect::<Vec<_>>();
+            let mut players = self.local_players.phone_views(&self.pads);
+            players
+                .retain(|&(_, player)| views.get(player).is_some_and(|view| view.camera.is_some()));
             state.stream_views(phones, &players, views, self.assets)?;
         }
         if self.playback.stage() == Stage::Title && self.title.complete() {
