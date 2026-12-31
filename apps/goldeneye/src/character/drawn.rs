@@ -5,7 +5,7 @@ use ge_core::camera::CameraView;
 use ge_render::{Clear, GpuScene, ViewTarget};
 
 impl Rig {
-    fn upload(
+    pub(super) fn upload(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,

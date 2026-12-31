@@ -129,6 +129,10 @@ impl Definitions {
         })
     }
 
+    pub fn key(&self, record: runtime::RecordId) -> Option<u32> {
+        self.registry.record(record).ok().map(|record| record.key())
+    }
+
     pub fn owns_definition(&self, record: runtime::RecordId) -> bool {
         self.registry.record(record).is_ok()
     }

@@ -31,6 +31,8 @@ pub struct Grip {
     pub reload: Option<f32>,
     /// No rounds in the magazine.
     pub empty: bool,
+    /// Seconds since the character was hit. Only enemies show it.
+    pub hit: Option<f32>,
 }
 
 /// What the gun last did.

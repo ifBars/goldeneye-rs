@@ -131,3 +131,26 @@ fn a_button_or_door_has_use_before_a_gun() {
     pickups.step(0, &mut own, Some(HERE), press, DT);
     assert_eq!(key(&mut own), 7);
 }
+
+#[test]
+fn a_spent_press_or_a_dead_players_press_does_nothing() {
+    let device = ControlDevice::Remote;
+    let press = Some((device, Buttons::A));
+    let mut pickups = Pickups::default();
+    pickups.died(1, &mut carrying(7), HERE.position);
+    let mut own = carrying(8);
+    pickups.step(0, &mut own, Some(HERE), rest(device), DT);
+    assert!(pickups.pressing(0, press));
+    pickups.spend(0, press);
+    // Holding on is not a new press.
+    for _ in 0..3 {
+        pickups.step(0, &mut own, Some(HERE), press, DT);
+        assert!(!pickups.pressing(0, press));
+        assert!(!pickups.hands(0, &mut own).use_pressed);
+    }
+    assert_eq!(key(&mut own), 8);
+
+    pickups.step(0, &mut own, None, rest(device), DT);
+    pickups.step(0, &mut own, None, press, DT);
+    assert!(!pickups.hands(0, &mut own).use_pressed);
+}

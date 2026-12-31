@@ -5,6 +5,7 @@ mod actors;
 mod bodies;
 pub(crate) mod duel;
 mod duel_collect;
+pub(crate) mod enemies;
 mod evidence;
 mod frame;
 mod host_aim;
@@ -78,6 +79,8 @@ pub struct Controller {
     retired: Vec<JoinHandle<()>>,
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
+    enemy_parts: Vec<enemies::Part>,
+    enemies: Vec<enemies::Seen>,
     sounds: sounds::Pending,
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
@@ -122,6 +125,8 @@ impl Controller {
             retired: Vec::new(),
             snapshot: None,
             render_world: None,
+            enemy_parts: Vec::new(),
+            enemies: Vec::new(),
             sounds: Default::default(),
             views: Default::default(),
             players: 1,
@@ -274,6 +279,7 @@ impl Controller {
         self.render_world = None;
         self.sounds = Default::default();
         self.views = Default::default();
+        self.enemies.clear();
         self.hud.clear();
         self.frame.cancelled();
         self.reap_finished();
@@ -317,6 +323,7 @@ impl Controller {
                 Ok(loading::Event::Loaded {
                     counts,
                     render_world,
+                    enemy_parts,
                 }) => {
                     if let Some(snapshot) = self
                         .snapshot
@@ -332,6 +339,7 @@ impl Controller {
                         snapshot.world_initialization = counts.world;
                         self.sounds.banks = Some(counts.sound_banks);
                         self.render_world = render_world;
+                        self.enemy_parts = enemy_parts;
                         self.loaded += 1;
                     } else {
                         self.fail(FailureCategory::Worker);
@@ -383,6 +391,7 @@ impl Controller {
                             .all(|camera| camera.source == presentation::CameraSource::Live),
                         "worker supplied a non-live gameplay camera"
                     );
+                    self.enemies = receipt.enemies;
                     if receipt.views[0].camera.is_some() {
                         self.views = receipt.views;
                         if let Some(snapshot) = self.snapshot.as_mut() {
@@ -392,6 +401,8 @@ impl Controller {
                     if self.frame.level_exited() {
                         // The next level is not built, so the mission ends here.
                         self.views = Default::default();
+                        self.enemies.clear();
+                        self.enemies.clear();
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.stage = SessionStage::LevelExited;
                             snapshot.camera_ready = false;
@@ -442,6 +453,7 @@ impl Controller {
         self.render_world = None;
         self.sounds = Default::default();
         self.views = Default::default();
+        self.enemies.clear();
         self.hud.clear();
         self.frame.cancelled();
     }
@@ -456,6 +468,7 @@ impl Controller {
         self.render_world = None;
         self.sounds = Default::default();
         self.views = Default::default();
+        self.enemies.clear();
         self.hud.clear();
         self.frame.cancelled();
         self.cancelled += 1;
@@ -537,6 +550,17 @@ impl Controller {
 
     pub(crate) fn take_render_world(&mut self) -> Option<presentation::World> {
         self.render_world.take()
+    }
+
+    /// Every kind of enemy the level can bring, once it has loaded.
+    #[expect(dead_code, reason = "Drawing the enemies will read it.")]
+    pub(crate) fn enemy_parts(&self) -> &[enemies::Part] {
+        &self.enemy_parts
+    }
+
+    /// The enemies after the latest frame, bodies included.
+    pub(crate) fn enemies(&self) -> &[enemies::Seen] {
+        &self.enemies
     }
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {

@@ -4,7 +4,7 @@ use ge_assets::{
     edb::Edb,
     resource::GameAssets,
     weapon_metadata::{
-        self, AccuracyRow, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode, Variant,
+        self, AccuracyRow, CombatRow, Damage, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode, Variant,
     },
     weapon_static::{ARMS_RESOURCE, LoadBudget, ReloadTimes, WeaponTables},
 };
@@ -182,6 +182,21 @@ impl Rack {
                 HANDLING
             })
     }
+}
+
+/// The identity of a gun, bare, from its row key.
+pub fn identity(assets: &mut GameAssets, row_keys: &[u32]) -> Result<Vec<Option<GunId>>> {
+    let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
+    row_keys
+        .iter()
+        .map(|&key| {
+            let row = weapon_metadata::find_combat_row(&guns, key, ROW_LIMIT)?;
+            Ok(row.map(|row| GunId {
+                inventory_key: row.inventory_key,
+                attachments: 0,
+            }))
+        })
+        .collect()
 }
 
 /// Which row of the guns sheet to read.
@@ -447,7 +462,7 @@ fn launcher(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
     })
 }
 
-/// The row's multiplayer numbers.
+/// The row's multiplayer numbers, and its damage to a mission's enemies.
 fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
     let mode = *modes(row)?.first().context("weapon has no firing mode")?;
     numbers(row, mode, handling)
@@ -455,14 +470,15 @@ fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
 
 fn numbers(row: &CombatRow, mode: FireMode, handling: Handling) -> Result<WeaponSpec> {
     ensure!(row.rounds_per_second > 0., "weapon has no rate of fire");
-    let damage = row.multiplayer;
+    let falloff = |damage: Damage| Falloff {
+        near: damage.near / FULL_HEALTH,
+        near_distance: damage.near_distance,
+        far_distance: damage.far_distance,
+        far: damage.far / FULL_HEALTH,
+    };
     Ok(WeaponSpec {
-        damage: Falloff {
-            near: damage.near / FULL_HEALTH,
-            near_distance: damage.near_distance,
-            far_distance: damage.far_distance,
-            far: damage.far / FULL_HEALTH,
-        },
+        damage: falloff(row.multiplayer),
+        mission_damage: falloff(row.single_player),
         magazine: row.magazine.into(),
         reserve: u32::from(row.magazine) * u32::from(row.reserve_magazines),
         pellets: pellets(row)?,

@@ -86,6 +86,7 @@ const HELD: Grip = Grip {
     switch: None,
     reload: None,
     empty: false,
+    hit: None,
 };
 
 /// Fire and reload clips lift the root by another 1 and 2.
@@ -108,6 +109,8 @@ fn model() -> Model {
     Model {
         guns: vec![(GUN, body(0., 20.)), (OTHER, body(5., 25.))],
         die: clip(&[[0., 30.], [0., 31.]]),
+        calm: None,
+        flinch: None,
         air: [
             clip(&[[0., 40.]]),
             clip(&[[0., 50.]]),
@@ -779,7 +782,8 @@ fn a_guns_parts_move_with_what_it_does() {
     // A damaged script is found before it is drawn.
     let mut circle = part(1, None, &[]);
     circle.parent = Some(1);
-    for damaged in [circle, part(1, None, &[(0., f32::NAN)])] {
+    let between = part(1, None, &[(0., 0.), (0.2, f32::NAN), (0.4, 0.), (1., 0.)]);
+    for damaged in [circle, part(1, None, &[(0., f32::NAN)]), between] {
         assert!(alone(vec![damaged]).look.unwrap().check().is_err());
     }
     let mut shots = guns::Shots::default();
@@ -849,4 +853,64 @@ fn a_shot_shows_at_once_in_the_middle_of_a_crouch() {
         step(&mut moving, Stance::Crouched, fired, 0.01),
         step(&mut settled, Stance::Crouched, fired, 0.01),
     );
+}
+
+#[test]
+fn an_enemy_at_ease_walks_whole_and_flinches_when_hit() {
+    let mut model = model();
+    model.calm = Some([clip(&[[0., 70.]]), clip(&[[7., 80.], [7., 80.]])]);
+    model.flinch = Some(clip(&[[0., 90.], [0., 90.]]));
+    let height = |animator: &mut Animator, x, stance, grip| {
+        for _ in 0..20 {
+            animator.step(&model, at(x, 0.), stance, grip, 0.1).unwrap();
+        }
+        let corner = &animator.step(&model, at(x, 0.), stance, grip, 0.).unwrap()[0];
+        corner.position[1] - 5.
+    };
+    let mut still = Animator::default();
+    assert_eq!(height(&mut still, 0., Stance::Calm, HELD).round(), 70.);
+    let mut walking = Animator::default();
+    for step in 0..40 {
+        let place = at(step as f32 * 0.15, 0.);
+        walking
+            .step(&model, place, Stance::Calm, HELD, 0.1)
+            .unwrap();
+    }
+    let place = at(39. * 0.15, 0.);
+    let corner = &walking.step(&model, place, Stance::Calm, HELD, 0.).unwrap()[0];
+    // The clip's own 7 units aside are the game's to make.
+    near(corner.position, [place.position[0], 85., 1.]);
+    let hit = Grip {
+        hit: Some(0.1),
+        ..HELD
+    };
+    let mut animator = Animator::default();
+    assert_eq!(
+        height(&mut animator, 0., Stance::Standing, hit).round(),
+        90.
+    );
+    let long_ago = Grip {
+        hit: Some(9.),
+        ..HELD
+    };
+    assert_eq!(
+        height(&mut animator, 0., Stance::Standing, long_ago).round(),
+        0.
+    );
+}
+
+#[test]
+fn a_definition_names_its_model_skins_and_textures() {
+    let mut words = [u32::MAX; 17];
+    words[6..13].copy_from_slice(&[0x010a_0028, 1, 2, u32::MAX, 0x0600_0001, 0, u32::MAX]);
+    let found = enemy::source(&words).unwrap();
+    assert_eq!(found.resource, 0x010a_0028);
+    let worn: Vec<_> = found
+        .skins
+        .iter()
+        .map(|dressed| (dressed.skin, dressed.texture))
+        .collect();
+    assert_eq!(worn, [(1, Some(0x0600_0001)), (2, None)]);
+    words[7..10].fill(u32::MAX);
+    assert!(enemy::source(&words).is_err());
 }

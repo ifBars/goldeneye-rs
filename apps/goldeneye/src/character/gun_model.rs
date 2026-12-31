@@ -103,6 +103,8 @@ impl GunLook {
                 script.frames
             );
             for (_, part) in keyed(script, self.attachments) {
+                let usable = finite(&part.position) && finite(&part.turn) && finite(&part.scale);
+                ensure!(usable, "a gun part has a key that is not a number");
                 for frame in u32::try_from(part.start).unwrap_or(0)..=script.frames {
                     let place = matrix(script, part, frame as f32, 0)?;
                     ensure!(
@@ -288,6 +290,11 @@ fn matrix(script: &GunScript, part: &GunPart, frame: f32, depth: usize) -> Resul
         Some(parent) => multiply(&matrix(script, parent, frame, depth + 1)?, &own),
         None => Ok(own),
     }
+}
+
+fn finite<const N: usize>(keys: &[ge_assets::frontend_script::Key<N>]) -> bool {
+    keys.iter()
+        .all(|key| key.time.is_finite() && key.value.iter().all(|value| value.is_finite()))
 }
 
 fn keys<const N: usize>(keys: &[ge_assets::frontend_script::Key<N>]) -> Vec<Key<N>> {
