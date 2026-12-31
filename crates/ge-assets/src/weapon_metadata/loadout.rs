@@ -4,6 +4,8 @@ use anyhow::{Context, Result, bail, ensure};
 
 pub const LOADOUT_RESOURCE: u32 = 0x0109_003c;
 pub const LOADOUT_SHEET: u32 = 0x1400_0038;
+/// Perks in one loadout.
+pub const MAX_PERKS: usize = 3;
 const ROW_BYTES: usize = 0x28;
 
 /// One granted gun, with a full magazine and reserve.
@@ -21,6 +23,8 @@ pub struct Loadout {
     pub main: LoadoutGun,
     /// `+0x0c` and `+0x20`.
     pub sidearm: Option<LoadoutGun>,
+    /// Keys of the perks it names, found by their prefix.
+    pub perks: [Option<u32>; MAX_PERKS],
 }
 
 pub fn find_loadout(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Loadout>> {
@@ -49,9 +53,17 @@ pub fn find_loadout(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<L
         return Ok(Some(Loadout {
             main: gun(row[2], row[7])?.context("loadout has no main gun")?,
             sidearm: gun(row[3], row[8])?,
+            perks: perks(&row)?,
         }));
     }
     Ok(None)
+}
+
+fn perks(row: &[u32]) -> Result<[Option<u32>; MAX_PERKS]> {
+    let mut named = row.iter().copied().filter(|word| word >> 16 == 0x7d06);
+    let perks = std::array::from_fn(|_| named.next());
+    ensure!(named.next().is_none(), "loadout names too many perks");
+    Ok(perks)
 }
 
 fn gun(row_key: u32, attachment: u32) -> Result<Option<LoadoutGun>> {

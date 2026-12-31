@@ -118,8 +118,8 @@ The Tutorial player starts with item `02000830`, which has no ammunition, so
 nothing changes in New Game by default. `play --stand-in-weapon` starts it with
 the P99, `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun, and
 `=loadout` with the main gun and sidearm of a new profile's multiplayer loadout
-(row `7d09001f` of sheet `14000038` in `0109003c`). Perks and equipment in that
-row are not read. Attachments are kept on the gun but change nothing yet.
+(row `7d09001f` of sheet `14000038` in `0109003c`). Its perks are read (see below); its
+equipment is not.
 
 ## Numbers from the disc
 
@@ -154,6 +154,29 @@ The fire-mode button (V, or D-pad up) goes through a row's modes. The Grenade
 Launcher attachment adds a last one, which fires and reloads by the numbers of
 the launcher's own row, from its own rounds. Its grenades fall as they fly and
 burst like the rocket.
+
+## Perks
+
+`Perks` holds the loadout perks that change one number, with the original's
+factors:
+
+| Perk | Change |
+| --- | --- |
+| Hi Cap Magazine | Magazine x 1.25, rounded |
+| Speed Loader | Reload 1.25 times faster |
+| Snap Shot | Both accuracies x 1.1, aimed too |
+| Heavy Hitter | Bullet damage dealt x 1.15 |
+| Reactive Armor | Bullet and explosion damage taken x 0.85 |
+| Bio Booster | All damage taken x 0.9 |
+| Light Foot | Every walking speed x 1.1 |
+
+They belong to the player, so a gun picked up gets them and a dropped one loses
+them. A death ends them until the next spawn's loadout. All damage of a frame
+passes `settle` in `game/loading.rs`, with what caused it, before the match
+takes it. Whether a rocket's direct hit counts as a bullet is not known; here it
+is an explosion. The row's words that hold perks are found by the prefix of the
+perk keys. Mines, flash and smoke grenades, Mine Sweeper and Polarized Contact
+Lenses do nothing yet.
 
 ## Not done
 

@@ -4,6 +4,11 @@ const EMPTY: u32 = u32::MAX;
 
 /// Authored rows: key, main, sidearm, main attachment, sidearm attachment.
 fn sheet(rows: &[[u32; 5]]) -> Edb {
+    sheet_with_perks(rows, &[])
+}
+
+/// `perks` go into the words after the sidearm of every row.
+fn sheet_with_perks(rows: &[[u32; 5]], perks: &[u32]) -> Edb {
     let mut b = vec![0u8; 0x400];
     let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_be_bytes());
     for (at, v) in [
@@ -32,6 +37,9 @@ fn sheet(rows: &[[u32; 5]]) -> Edb {
         ] {
             put(row + at, *v);
         }
+        for (at, v) in perks.iter().enumerate() {
+            put(row + 0x10 + 4 * at, *v);
+        }
     }
     Edb::parse(b).unwrap()
 }
@@ -52,6 +60,7 @@ fn a_loadout_names_both_guns_and_their_attachments() {
         Some(Loadout {
             main: gun(0x4b00_0002, 0x10),
             sidearm: Some(gun(0x4b00_0003, 0)),
+            perks: [None; 3],
         })
     );
     assert_eq!(found(1).unwrap().sidearm, None);
@@ -69,4 +78,17 @@ fn rows_that_do_not_fit_the_layout_are_errors() {
     }
     let edb = sheet(&[[1, 0x4b00_0001, EMPTY, EMPTY, EMPTY]; 3]);
     assert!(find_loadout(&edb, 1, 2).is_err(), "over the row limit");
+}
+
+#[test]
+fn perks_are_the_words_with_a_perk_key() {
+    let row = [[1, 0x4b00_0001, EMPTY, EMPTY, EMPTY]];
+    let perks = |words: &[u32]| find_loadout(&sheet_with_perks(&row, words), 1, 4);
+    assert_eq!(
+        perks(&[0x7d06_0002, 5, 0x7d06_000e])
+            .unwrap()
+            .unwrap()
+            .perks,
+        [Some(0x7d06_0002), Some(0x7d06_000e), None]
+    );
 }

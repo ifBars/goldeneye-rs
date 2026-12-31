@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use super::{Flight, Pellets, Steadiness};
+use super::{Flight, Pellets, Perks, Steadiness};
 
 /// Damage by distance, as fractions of full health: flat up to the near
 /// distance, linear to the far one and flat beyond.
@@ -202,6 +202,8 @@ impl Reload {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Weapon {
+    /// The gun's own numbers, before its owner's perks.
+    base: WeaponSpec,
     spec: WeaponSpec,
     ammo: Ammo,
     cooldown: f32,
@@ -263,6 +265,7 @@ impl Weapon {
             "weapon burst holds no rounds"
         );
         Ok(Self {
+            base: spec,
             spec,
             ammo: Ammo {
                 magazine: spec.magazine,
@@ -295,6 +298,25 @@ impl Weapon {
         let taken = rounds.min(self.spec.reserve.saturating_sub(self.ammo.reserve));
         self.ammo.reserve += taken;
         taken
+    }
+
+    /// Gives the weapon to a player with `perks`. Rounds a smaller magazine
+    /// cannot hold go to the reserve.
+    pub(super) fn fit(&mut self, perks: Perks) {
+        self.spec = WeaponSpec {
+            mode: self.spec.mode,
+            ..perks.fitted(self.base)
+        };
+        let over = self.ammo.magazine.saturating_sub(self.spec.magazine);
+        self.ammo.magazine -= over;
+        self.add_reserve(over);
+    }
+
+    /// Fills the magazine if it held as much as the weapon's own numbers allow.
+    pub(super) fn top_up(&mut self) {
+        if self.ammo.magazine >= self.base.magazine {
+            self.ammo.magazine = self.spec.magazine;
+        }
     }
 
     /// Puts the weapon away. An unfinished reload or burst is lost, but rounds

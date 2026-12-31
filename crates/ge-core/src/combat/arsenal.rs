@@ -1,5 +1,5 @@
 //! The guns one player carries, one of them in hand.
-use super::{Ammo, Controls, FireMode, StepEvents, Weapon, WeaponSpec};
+use super::{Ammo, Controls, FireMode, Perks, StepEvents, Weapon, WeaponSpec};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
@@ -78,6 +78,14 @@ impl Gun {
         true
     }
 
+    fn weapons(&mut self) -> impl Iterator<Item = &mut Weapon> {
+        std::iter::once(&mut self.weapon).chain(&mut self.launcher)
+    }
+
+    fn fit(&mut self, perks: Perks) {
+        self.weapons().for_each(|weapon| weapon.fit(perks));
+    }
+
     /// The launcher is what fires now.
     pub fn launching(&self) -> bool {
         self.launching
@@ -149,6 +157,7 @@ pub struct Arsenal {
     guns: Vec<Gun>,
     held: usize,
     switch: Switch,
+    perks: Perks,
 }
 
 impl Arsenal {
@@ -165,6 +174,20 @@ impl Arsenal {
             guns,
             ..Self::default()
         })
+    }
+
+    /// Adds the loadout's perks. Full magazines are full after it too.
+    pub fn with_perks(mut self, perks: Perks) -> Self {
+        self.perks = perks;
+        for weapon in self.guns.iter_mut().flat_map(Gun::weapons) {
+            weapon.fit(perks);
+            weapon.top_up();
+        }
+        self
+    }
+
+    pub fn perks(&self) -> Perks {
+        self.perks
     }
 
     pub fn guns(&self) -> &[Gun] {
@@ -280,6 +303,7 @@ impl Arsenal {
     pub fn pick_up(&mut self, mut gun: Gun) -> Pickup {
         let same = self.guns.iter().position(|own| own.id == gun.id);
         if same.is_none() && self.guns.len() < MAX_GUNS {
+            gun.fit(self.perks);
             self.guns.push(gun);
             return Pickup::Added;
         }
@@ -312,11 +336,13 @@ impl Arsenal {
 
     /// Takes `gun` in hand in place of the current one, which is returned with
     /// its ammunition to be dropped.
-    pub fn swap(&mut self, gun: Gun) -> Option<Gun> {
+    pub fn swap(&mut self, mut gun: Gun) -> Option<Gun> {
+        gun.fit(self.perks);
         let dropped = match self.guns.get_mut(self.held) {
             Some(held) => {
                 let mut dropped = std::mem::replace(held, gun);
                 dropped.active_mut().stow();
+                dropped.fit(Perks::default());
                 Some(dropped)
             }
             None => {
@@ -328,12 +354,13 @@ impl Arsenal {
         dropped
     }
 
-    /// Empties the arsenal for a death and returns the gun in hand, the only one
+    /// Empties the arsenal, perks included, for a death and returns the gun in hand, the only one
     /// that is dropped.
     pub fn die(&mut self) -> Option<Gun> {
         let Self { mut guns, held, .. } = std::mem::take(self);
         let mut dropped = (held < guns.len()).then(|| guns.swap_remove(held))?;
         dropped.active_mut().stow();
+        dropped.fit(Perks::default());
         Some(dropped)
     }
 }

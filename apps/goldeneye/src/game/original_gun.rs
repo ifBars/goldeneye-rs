@@ -7,8 +7,8 @@ use ge_assets::{
     weapon_static::{ARMS_RESOURCE, LoadBudget, ReloadTimes, WeaponTables},
 };
 use ge_core::combat::{
-    Arsenal, Falloff, FireMode, Flight, Gun, GunId, Handling, Pellets, STAND_IN_PISTOL, Shells,
-    Steadiness, WeaponSpec,
+    Arsenal, Falloff, FireMode, Flight, Gun, GunId, Handling, Pellets, Perks, STAND_IN_PISTOL,
+    Shells, Steadiness, WeaponSpec,
 };
 
 use crate::mission::resource;
@@ -82,6 +82,7 @@ impl StartingGuns {
                 attachment_flags: 0,
             },
             sidearm: None,
+            perks: [None; weapon_metadata::MAX_PERKS],
         };
         let loadout = match self {
             Self::P99 => single(0x4b00_0009),
@@ -238,7 +239,22 @@ fn arsenal(
                 .with_modes(modes(&row)?, launcher)
         })
         .collect::<Result<_>>()?;
-    Arsenal::new(guns)
+    Ok(Arsenal::new(guns)?.with_perks(perks(&loadout)))
+}
+
+/// The perks that change a number. The others are gadgets and grenades, which
+/// do not exist yet.
+fn perks(loadout: &Loadout) -> Perks {
+    let has = |key| loadout.perks.contains(&Some(key));
+    Perks {
+        hi_cap_magazine: has(0x7d06_0002),
+        heavy_hitter: has(0x7d06_0006),
+        reactive_armor: has(0x7d06_0007),
+        speed_loader: has(0x7d06_0008),
+        light_foot: has(0x7d06_0009),
+        snap_shot: has(0x7d06_000b),
+        bio_booster: has(0x7d06_000e),
+    }
 }
 
 /// A sight on a gun that narrows the aimed view.

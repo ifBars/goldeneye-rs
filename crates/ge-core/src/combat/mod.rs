@@ -8,6 +8,7 @@ mod arsenal;
 mod grenade;
 mod melee;
 mod pellets;
+mod perks;
 mod pickup;
 mod rocket;
 mod shot;
@@ -21,6 +22,7 @@ pub use grenade::{
 };
 pub use melee::{MELEE_DAMAGE, Melee, in_melee_reach};
 pub use pellets::{Pellets, Spray};
+pub use perks::{Cause, Perks};
 pub use pickup::{DROPPED_REACH, Dropped, Ground, Reach, Taken, random_fill, take_placed};
 pub use rocket::{Flight, Rocket, RocketStep};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
@@ -45,6 +47,9 @@ mod melee_tests;
 #[cfg(test)]
 #[path = "tests/pellets.rs"]
 mod pellets_tests;
+#[cfg(test)]
+#[path = "tests/perks.rs"]
+mod perks_tests;
 #[cfg(test)]
 #[path = "tests/rocket.rs"]
 mod rocket_tests;

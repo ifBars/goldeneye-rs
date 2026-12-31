@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, MELEE_DAMAGE, ShotEnd, in_melee_reach};
+use ge_core::combat::{Body, Cause, MELEE_DAMAGE, ShotEnd, in_melee_reach};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -234,6 +234,7 @@ impl LoadedMission {
                         attacker: Some(slot),
                         victim,
                         amount: MELEE_DAMAGE,
+                        cause: Cause::Melee,
                     });
                     break;
                 }
@@ -245,6 +246,7 @@ impl LoadedMission {
                     attacker: Some(hit.shooter),
                     victim: hit.target,
                     amount: hit.damage,
+                    cause: Cause::Bullet { head: hit.head },
                 });
             }
         }
@@ -263,8 +265,20 @@ impl LoadedMission {
                     attacker: None,
                     victim,
                     amount: amount?,
+                    cause: Cause::Fall,
                 })
             })
+    }
+
+    /// The one place that changes damage after it is dealt: all of a frame's
+    /// damage passes here before the match takes it.
+    fn settle(&self, hits: &mut [Damage]) {
+        let perks = |slot: usize| self.weapons.get(slot).map(|weapon| weapon.perks());
+        for hit in hits {
+            let dealt = hit.attacker.and_then(perks).unwrap_or_default();
+            let taken = perks(hit.victim).unwrap_or_default();
+            hit.amount *= dealt.dealt(hit.cause) * taken.taken(hit.cause);
+        }
     }
 
     /// Moves a player and clears its motion and pitch.
@@ -559,6 +573,7 @@ impl Retained for LoadedMission {
         }
         let mut hits = self.weapon_pass(&request, input.step.seconds_step)?;
         hits.extend(self.fall_damage());
+        self.settle(&mut hits);
         self.versus_pass(hits, &request, input.step.seconds_step)?;
         self.vault_pass()
     }

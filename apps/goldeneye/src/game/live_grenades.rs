@@ -1,7 +1,9 @@
 //! Grenades in the live mission: thrown ones, their blasts and the damage.
 use anyhow::Result;
 use ge_core::{
-    combat::{Body, Contact, FRAG_FULL, Frag, ROCKET_FULL, Rocket, RocketStep, blast_damage},
+    combat::{
+        Body, Cause, Contact, FRAG_FULL, Frag, ROCKET_FULL, Rocket, RocketStep, blast_damage,
+    },
     versus::Damage,
 };
 
@@ -141,6 +143,7 @@ impl LiveGrenades {
                         attacker: Some(owner),
                         victim: *victim,
                         amount,
+                        cause: Cause::Explosion,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -168,6 +171,7 @@ impl LiveGrenades {
                     attacker: Some(hit.shooter),
                     victim: hit.target,
                     amount: hit.damage,
+                    cause: Cause::Explosion,
                 }));
                 damage.extend(blast(rocket.owner, rocket.position, ROCKET_FULL));
             }

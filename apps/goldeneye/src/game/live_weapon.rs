@@ -5,8 +5,9 @@
 use anyhow::Result;
 use ge_core::{
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Rocket,
-        Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec, resolve_shot,
+        Accuracy, Ammo, Arsenal, Body, Controls, Frag, Grenades, Gun, Handling, Melee, Perks,
+        Rocket, Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec,
+        resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
@@ -157,8 +158,9 @@ impl LiveWeapon {
     fn steadiness(&self) -> Option<Steadiness> {
         let spec = self.guns.held()?.spec();
         let numbers = spec.hip.blend(&spec.aimed, self.sights.amount());
+        let numbers = self.guns.perks().steadied(numbers);
         Some(if self.crouched {
-            numbers.crouched(spec.crouched_accuracy)
+            numbers.scaled(spec.crouched_accuracy)
         } else {
             numbers
         })
@@ -190,12 +192,17 @@ impl LiveWeapon {
         Raised {
             aiming: self.sights.aiming(),
             zoom: self.sights.zoom(),
+            pace: self.perks().pace(),
         }
     }
 
     /// The hands are switching guns, throwing or hitting.
     pub fn busy(&self) -> bool {
         self.guns.switching() || self.grenades.busy() || self.melee.swinging()
+    }
+
+    pub fn perks(&self) -> Perks {
+        self.guns.perks()
     }
 
     pub fn armed(&self) -> bool {

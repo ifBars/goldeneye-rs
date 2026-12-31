@@ -8,7 +8,7 @@ mod default;
 mod loadout;
 pub use combat::{AccuracyRow, CombatRow, Damage, Mode, find_combat, find_combat_row};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
-pub use loadout::{LOADOUT_RESOURCE, Loadout, LoadoutGun, find_loadout};
+pub use loadout::{LOADOUT_RESOURCE, Loadout, LoadoutGun, MAX_PERKS, find_loadout};
 
 pub const RESOURCE: u32 = 0x0109_000f;
 pub const SHEET: u32 = 0x1400_001c;

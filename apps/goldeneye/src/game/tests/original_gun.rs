@@ -113,6 +113,7 @@ fn a_silencer_takes_the_guns_other_row() {
             attachment_flags: SILENCER,
         },
         sidearm: None,
+        perks: [None; 3],
     };
     let find = |key: u32| {
         Ok((key == SILENCED[0].1).then(|| CombatRow {
@@ -154,6 +155,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
     let loadout = Loadout {
         main: gun(20, 0x10),
         sidearm: Some(gun(10, 0)),
+        perks: [None; 3],
     };
     let find = |key: u32| {
         Ok((key != 0).then(|| CombatRow {
@@ -178,6 +180,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
     let missing = Loadout {
         main: gun(0, 0),
         sidearm: None,
+        perks: [None; 3],
     };
     assert!(arsenal(missing, find, handling).is_err());
 }
@@ -190,6 +193,7 @@ fn a_launcher_is_the_rifles_last_mode_with_its_own_row() {
             attachment_flags,
         },
         sidearm: None,
+        perks: [None; 3],
     };
     let find = |key: u32| {
         Ok(Some(if key == LAUNCHERS[3].1 {
@@ -215,4 +219,27 @@ fn a_launcher_is_the_rifles_last_mode_with_its_own_row() {
     let mut plain = arsenal(loadout(0), find, |_, _| HANDLING).unwrap();
     assert!(plain.next_mode() && plain.next_mode());
     assert!(!plain.held().unwrap().launching());
+}
+
+#[test]
+fn a_loadouts_perks_reach_the_player() {
+    let loadout = Loadout {
+        main: LoadoutGun {
+            row_key: 1,
+            attachment_flags: 0,
+        },
+        sidearm: None,
+        // The last one is a mine.
+        perks: [Some(0x7d06_0002), Some(0x7d06_0009), Some(0x7d06_0005)],
+    };
+    let guns = arsenal(loadout, |_| Ok(Some(row())), |_, _| HANDLING).unwrap();
+    assert_eq!(
+        guns.perks(),
+        Perks {
+            hi_cap_magazine: true,
+            light_foot: true,
+            ..Perks::default()
+        }
+    );
+    assert_eq!(guns.held().unwrap().ammo().magazine, 10, "8 x 1.25");
 }

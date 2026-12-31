@@ -32,6 +32,7 @@ fn shot(attacker: usize, victim: usize, amount: f32) -> Damage {
         attacker: Some(attacker),
         victim,
         amount,
+        cause: Cause::Melee,
     }
 }
 
@@ -141,6 +142,7 @@ fn own_and_world_kills_cost_a_point() {
         attacker: None,
         victim: 1,
         amount: 1.,
+        cause: Cause::Fall,
     };
     let events = game.apply_hits(&[shot(0, 0, 1.), world]).unwrap();
     assert!(

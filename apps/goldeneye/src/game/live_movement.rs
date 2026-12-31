@@ -565,7 +565,8 @@ impl LiveMovement {
         let rates = turn_rate(settings, facts.look_lock, aim_mode).map(|rate| rate * zoom);
         let mut ctx = locomotion::Context {
             dt,
-            speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming),
+            speed_factor: facts.speed_factor(self.crouch.crouched(), aim.sights.aiming)
+                * aim.sights.pace,
             yaw_velocity: 0.,
             turn_rate: rates[0],
             unclamped_move: false,
