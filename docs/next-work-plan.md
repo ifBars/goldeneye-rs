@@ -48,7 +48,7 @@ The original main menu has a Select Profile entry, and the player constructor
 reads the profile name. Profiles are therefore part of the reconstruction, not
 only a host feature. They also unblock the critical path.
 
-**Status:** profiles with a name and an aiming style are saved on Windows, chosen
+**Status:** profiles with a name, aiming style and controls are saved on Windows, chosen
 in Select Profile and asked for on the first launch. See
 [player profiles](profiles.md), which lists what still needs analysis.
 
@@ -119,7 +119,7 @@ Native evidence keeps using the hidden, muted New Game probes and exact gates.
 **Status:** the backend, mapping and synthetic tests are in place, and gamepads
 navigate the menus and walk and look in the Tutorial; see
 [gamepad backend](gamepad-backend.md). Player actions are not bound for any
-device, bindings are not per profile, and no family has been tested on real
+device, and no family has been tested on real
 hardware.
 
 ### Backend choice

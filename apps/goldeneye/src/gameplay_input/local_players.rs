@@ -104,6 +104,21 @@ impl LocalPlayers {
         self.players[player].aim.style = style;
     }
 
+    /// `mouse` scales mouse motion and `stick` a stick's turn rate; 1 is the
+    /// ordinary speed.
+    pub fn set_look_speed(&mut self, player: usize, mouse: f64, stick: f32) {
+        self.players[player].sensitivity = mouse;
+        self.players[player].aim.stick_speed = stick;
+    }
+
+    /// The device a player uses; `None` without one.
+    pub fn source(&self, player: usize) -> Option<Source> {
+        if self.count == 1 {
+            return (player == 0).then(|| self.active.source());
+        }
+        self.players[player].holder.map(|holder| holder.source)
+    }
+
     /// Call once per gamepad pump, with the keyboard and mouse activity since
     /// the previous call.
     pub fn update(&mut self, pads: &ChannelFrame, keyboard: Activity) {

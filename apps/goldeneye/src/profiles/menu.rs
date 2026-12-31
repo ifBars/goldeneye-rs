@@ -4,8 +4,12 @@
 //! wording are the port's own. The pages are pure: they ask for storage work
 //! through [`Command`], and the owner answers by closing them, by opening
 //! another page or with [`Menu::set_notice`].
-use super::store::Profile;
-use crate::gameplay_input::aim::AimStyle;
+use super::store::{Profile, Settings};
+use crate::gameplay_input::{
+    aim::AimStyle,
+    bindings::Bindings,
+    controls::{Control, Device, Pressed},
+};
 use ge_core::{
     frontend::{Effect, Input},
     profile::Name,
@@ -29,6 +33,11 @@ const STYLES: [(AimStyle, &str, &str); 2] = [
     ),
 ];
 
+/// Look speeds the pages offer, in percent.
+const MOUSE_PERCENT: [i32; 2] = [10, 500];
+const STICK_PERCENT: [i32; 2] = [30, 400];
+const PERCENT_STEP: i32 = 10;
+
 /// Rows that fit on a page.
 pub const VISIBLE_ROWS: usize = 7;
 
@@ -39,7 +48,7 @@ fn style_label(style: AimStyle) -> &'static str {
         .map_or(style.label(), |(_, label, _)| label)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// `player` plays as the new profile straight away.
     Create {
@@ -53,12 +62,12 @@ pub enum Command {
         profile: Option<usize>,
         aim: Option<AimStyle>,
     },
-    SetAim(usize, AimStyle),
+    SaveSettings(usize, Settings),
     Rename(usize, Name),
     Delete(usize),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     Effect(Effect),
     Command(Command),
@@ -66,7 +75,8 @@ pub enum Outcome {
     Leave,
 }
 
-/// Whose aiming style the page asks for.
+/// Whose aiming style the page asks for. On Select Profile a profile's style is
+/// part of the settings being edited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum AimFor {
     New(Name),
@@ -87,6 +97,11 @@ enum Page {
     },
     Aim(AimFor),
     Delete(usize),
+    /// Edits the draft settings of a profile, like the pages below it.
+    Controls(usize),
+    Bindings(usize, Device),
+    /// Waiting for the key or button to bind.
+    Listen(usize, Device, Control),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,9 +109,30 @@ pub struct Row {
     pub label: String,
     /// A small mark: who uses this, or which choice is saved.
     pub mark: Option<String>,
+    /// Left and Right change the mark.
+    pub slider: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Rows of the Controls page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Setting {
+    AimStyle,
+    MouseSpeed,
+    StickSpeed,
+    Bindings(Device),
+    Reset,
+}
+
+const SETTINGS: [Setting; 6] = [
+    Setting::AimStyle,
+    Setting::MouseSpeed,
+    Setting::StickSpeed,
+    Setting::Bindings(Device::KeyboardMouse),
+    Setting::Bindings(Device::Gamepad),
+    Setting::Reset,
+];
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Menu {
     profiles: Vec<Profile>,
     /// Profile index for each local player; `None` is a guest.
@@ -104,6 +140,10 @@ pub struct Menu {
     /// The player being asked, or `None` on Select Profile.
     asking: Option<usize>,
     page: Page,
+    /// Controls being edited, saved when their page closes.
+    draft: Settings,
+    /// What a profile without its own bindings uses.
+    shared: Bindings,
     cursor: usize,
     /// First row on screen.
     first: usize,
@@ -133,10 +173,22 @@ impl Menu {
             players,
             asking,
             page,
+            draft: Settings::default(),
+            shared: Bindings::default(),
             cursor: 0,
             first: 0,
             notice: None,
         }
+    }
+
+    pub fn with_shared(mut self, shared: Bindings) -> Self {
+        self.shared = shared;
+        self
+    }
+
+    /// Takes saved changes that did not add, remove or move a profile.
+    pub fn refresh(&mut self, profiles: Vec<Profile>) {
+        self.profiles = profiles;
     }
 
     /// Shown in place of the description until the next input.
@@ -175,6 +227,11 @@ impl Menu {
             Page::Name { .. } => "Rename Profile",
             Page::Aim(_) => "Aiming Style",
             Page::Delete(_) => "Delete Profile",
+            Page::Controls(_) => "Controls",
+            Page::Bindings(_, Device::KeyboardMouse) => "Keyboard and Mouse",
+            Page::Bindings(_, Device::Gamepad) => "Controller Buttons",
+            Page::Listen(_, Device::KeyboardMouse, _) => "Press a Key",
+            Page::Listen(_, Device::Gamepad, _) => "Press a Button",
         };
         match self.asking {
             Some(player) => format!("Player {}: {page}", player + 1),
@@ -198,7 +255,9 @@ impl Menu {
         let row = |label: &str| Row {
             label: label.into(),
             mark: None,
+            slider: false,
         };
+        let marked = |label: &str, mark: Option<String>| Row { mark, ..row(label) };
         match &self.page {
             Page::Who => self
                 .free()
@@ -207,13 +266,12 @@ impl Menu {
                 .chain([row("New Profile"), row("Play as Guest")])
                 .collect(),
             Page::List => (0..self.profiles.len())
-                .map(|index| Row {
-                    label: self.name(index),
-                    mark: self
-                        .players
-                        .iter()
-                        .position(|&player| player == Some(index))
-                        .map(|player| format!("Player {}", player + 1)),
+                .map(|index| {
+                    let player = self.players.iter().position(|&held| held == Some(index));
+                    marked(
+                        &self.name(index),
+                        player.map(|player| format!("Player {}", player + 1)),
+                    )
                 })
                 .chain([row("New Profile")])
                 .collect(),
@@ -225,17 +283,48 @@ impl Menu {
                         format!("Play as Player {}", player + 1)
                     })
                 };
-                let aim = Row {
-                    label: "Aiming Style".into(),
-                    mark: self.profiles[index]
-                        .aim
-                        .map(|style| style_label(style).into()),
-                };
-                vec![play(0), play(1), aim, row("Rename"), row("Delete")]
+                vec![
+                    play(0),
+                    play(1),
+                    row("Controls"),
+                    row("Rename"),
+                    row("Delete"),
+                ]
             }
             Page::Name { .. } => Vec::new(),
             Page::Aim(_) => STYLES.iter().map(|(_, label, _)| row(label)).collect(),
             Page::Delete(_) => vec![row("Keep"), row("Delete")],
+            Page::Controls(_) => SETTINGS
+                .iter()
+                .map(|setting| match setting {
+                    Setting::AimStyle => marked(
+                        "Aiming Style",
+                        self.draft.aim_style.map(|style| style_label(style).into()),
+                    ),
+                    Setting::MouseSpeed | Setting::StickSpeed => Row {
+                        slider: true,
+                        ..marked(
+                            if *setting == Setting::MouseSpeed {
+                                "Mouse Speed"
+                            } else {
+                                "Controller Speed"
+                            },
+                            self.percent(*setting).map(|percent| percent.to_string()),
+                        )
+                    },
+                    Setting::Bindings(Device::KeyboardMouse) => row("Keyboard and Mouse"),
+                    Setting::Bindings(Device::Gamepad) => row("Controller Buttons"),
+                    Setting::Reset => row("Reset Controls"),
+                })
+                .collect(),
+            Page::Bindings(_, device) => device
+                .controls()
+                .iter()
+                .map(|control| marked(control.label(), Some(self.bound(*control, *device))))
+                .collect(),
+            Page::Listen(_, device, control) => {
+                vec![marked(control.label(), Some(self.bound(*control, *device)))]
+            }
         }
     }
 
@@ -257,6 +346,28 @@ impl Menu {
             }
             Page::Aim(_) => STYLES[self.cursor].2,
             Page::Delete(index) => return format!("Delete {} for good?", self.name(*index)),
+            Page::Controls(_) => match SETTINGS[self.cursor] {
+                Setting::AimStyle => "How the mouse aims.",
+                Setting::MouseSpeed => {
+                    "How fast the mouse aims with the Centred style. 100 is normal. Left and Right change it."
+                }
+                Setting::StickSpeed => {
+                    "How fast the right stick turns. 100 is normal. Left and Right change it."
+                }
+                Setting::Bindings(_) => "Choose what each control uses.",
+                Setting::Reset => {
+                    "Put the speeds, keys and buttons back to normal. Keeps the aiming style."
+                }
+            },
+            Page::Bindings(..) => {
+                "Select a control to change it. If another control uses the same one, they swap."
+            }
+            Page::Listen(_, Device::KeyboardMouse, _) => {
+                "Press a key or mouse button for this control. Esc cancels."
+            }
+            Page::Listen(_, Device::Gamepad, _) => {
+                "Press a controller button for this control. Start or Esc cancels."
+            }
         };
         text.into()
     }
@@ -319,8 +430,92 @@ impl Menu {
                 })
             }
             Input::Confirm => self.confirm(),
+            Input::Left | Input::Right => self.adjust(input == Input::Right),
             _ => Outcome::Effect(Effect::None),
         }
+    }
+
+    fn percent(&self, setting: Setting) -> Option<i32> {
+        let speed = match setting {
+            Setting::MouseSpeed => self.draft.mouse_speed.unwrap_or(1.),
+            Setting::StickSpeed => self.draft.stick_speed.map_or(1., f64::from),
+            _ => return None,
+        };
+        Some((speed * 100.).round() as i32)
+    }
+
+    /// Moves a speed to the next step. Normal speed is stored as no choice.
+    fn adjust(&mut self, up: bool) -> Outcome {
+        let none = Outcome::Effect(Effect::None);
+        if !matches!(self.page, Page::Controls(_)) {
+            return none;
+        }
+        let setting = SETTINGS[self.cursor];
+        let Some(percent) = self.percent(setting) else {
+            return none;
+        };
+        let [lowest, highest] = if setting == Setting::MouseSpeed {
+            MOUSE_PERCENT
+        } else {
+            STICK_PERCENT
+        };
+        let next = if up {
+            (percent / PERCENT_STEP + 1) * PERCENT_STEP
+        } else {
+            (percent - 1) / PERCENT_STEP * PERCENT_STEP
+        };
+        if (up && next > highest) || (!up && next < lowest) {
+            return none;
+        }
+        let speed = (next != 100).then(|| f64::from(next) / 100.);
+        if setting == Setting::MouseSpeed {
+            self.draft.mouse_speed = speed;
+        } else {
+            self.draft.stick_speed = speed.map(|speed| speed as f32);
+        }
+        Outcome::Effect(Effect::Adjust)
+    }
+
+    fn bound(&self, control: Control, device: Device) -> String {
+        control.bound(self.draft.bindings.as_ref().unwrap_or(&self.shared), device)
+    }
+
+    /// The device whose next press should go to [`Menu::bind`]. Until then the
+    /// page takes no menu input but Back.
+    pub fn listening(&self) -> Option<Device> {
+        match self.page {
+            Page::Listen(_, device, _) => Some(device),
+            _ => None,
+        }
+    }
+
+    /// Binds the pressed key or button to the control that is waiting.
+    pub fn bind(&mut self, pressed: Pressed) -> bool {
+        let Page::Listen(index, device, control) = self.page else {
+            return false;
+        };
+        if matches!(pressed, Pressed::Key(_)) != (device == Device::KeyboardMouse) {
+            return false;
+        }
+        let mut bindings = self
+            .draft
+            .bindings
+            .take()
+            .unwrap_or_else(|| self.shared.clone());
+        control.bind(&mut bindings, pressed);
+        self.draft.bindings = (bindings != self.shared).then_some(bindings);
+        self.open_control(index, device, control);
+        true
+    }
+
+    fn open_control(&mut self, index: usize, device: Device, control: Control) {
+        let row = device.controls().iter().position(|&row| row == control);
+        self.open(Page::Bindings(index, device), row.unwrap_or(0));
+    }
+
+    fn open_setting(&mut self, index: usize, setting: Setting) {
+        let row = SETTINGS.iter().position(|&row| row == setting);
+        self.open(Page::Controls(index), row.unwrap_or(0));
     }
 
     fn open(&mut self, page: Page, cursor: usize) {
@@ -361,9 +556,17 @@ impl Menu {
                     let row = self.free().iter().position(|&free| free == index);
                     self.open(Page::Who, row.unwrap_or(0));
                 }
-                None => self.open(Page::Profile(index), 2),
+                None => self.open_setting(index, Setting::AimStyle),
             },
             Page::Delete(index) => self.open(Page::Profile(index), 4),
+            Page::Controls(index) => {
+                self.open(Page::Profile(index), 2);
+                if self.draft != self.profiles[index].settings {
+                    return Outcome::Command(Command::SaveSettings(index, self.draft.clone()));
+                }
+            }
+            Page::Bindings(index, device) => self.open_setting(index, Setting::Bindings(device)),
+            Page::Listen(index, device, control) => self.open_control(index, device, control),
         }
         Outcome::Effect(Effect::Back)
     }
@@ -378,7 +581,7 @@ impl Menu {
             Page::Who => {
                 let free = self.free();
                 match free.get(cursor) {
-                    Some(&index) if self.profiles[index].aim.is_none() => {
+                    Some(&index) if self.profiles[index].settings.aim_style.is_none() => {
                         self.open(Page::Aim(AimFor::Profile(index)), 0);
                     }
                     Some(&index) => return self.assign(Some(index), None),
@@ -398,10 +601,8 @@ impl Menu {
                     });
                 }
                 2 => {
-                    let saved = STYLES
-                        .iter()
-                        .position(|(style, ..)| Some(*style) == self.profiles[index].aim);
-                    self.open(Page::Aim(AimFor::Profile(index)), saved.unwrap_or(0));
+                    self.draft = self.profiles[index].settings.clone();
+                    self.open(Page::Controls(index), 0);
                 }
                 3 => {
                     let page = Page::Name {
@@ -420,12 +621,38 @@ impl Menu {
                     }
                     (AimFor::Guest, _) => self.assign(None, Some(aim)),
                     (AimFor::Profile(index), Some(_)) => self.assign(Some(index), Some(aim)),
-                    (AimFor::Profile(index), None) => Outcome::Command(Command::SetAim(index, aim)),
+                    (AimFor::Profile(index), None) => {
+                        self.draft.aim_style = Some(aim);
+                        self.open_setting(index, Setting::AimStyle);
+                        Outcome::Effect(Effect::Accept)
+                    }
                 };
             }
             Page::Delete(_) if cursor == 0 => return self.back(),
             Page::Delete(index) => return Outcome::Command(Command::Delete(index)),
-            Page::Name { .. } => return Outcome::Effect(Effect::None),
+            Page::Controls(index) => match SETTINGS[cursor] {
+                Setting::AimStyle => {
+                    let saved = STYLES
+                        .iter()
+                        .position(|(style, ..)| Some(*style) == self.draft.aim_style);
+                    self.open(Page::Aim(AimFor::Profile(index)), saved.unwrap_or(0));
+                }
+                Setting::Bindings(device) => self.open(Page::Bindings(index, device), 0),
+                Setting::Reset => {
+                    self.draft = Settings {
+                        aim_style: self.draft.aim_style,
+                        ..Settings::default()
+                    };
+                    self.notice = Some("Speeds, keys and buttons are back to normal.".into());
+                }
+                Setting::MouseSpeed | Setting::StickSpeed => {
+                    return Outcome::Effect(Effect::None);
+                }
+            },
+            Page::Bindings(index, device) => {
+                self.open(Page::Listen(index, device, device.controls()[cursor]), 0);
+            }
+            Page::Name { .. } | Page::Listen(..) => return Outcome::Effect(Effect::None),
         }
         Outcome::Effect(Effect::Accept)
     }

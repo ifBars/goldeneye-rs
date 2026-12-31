@@ -437,7 +437,11 @@ impl LiveMovement {
         let intake = movement_intake(command.raw_move, command.movement)?;
 
         // 8010c880: velocity, then the turn and pitch rates.
-        let rates = turn_rate(settings, facts.look_lock, aim_mode);
+        let mut rates = turn_rate(settings, facts.look_lock, aim_mode);
+        // Host setting; the pointer's rates stay the original's.
+        if dual {
+            rates = rates.map(|rate| rate * aim.stick_speed);
+        }
         let mut ctx = locomotion::Context {
             dt,
             speed_factor: facts.speed_factor(),

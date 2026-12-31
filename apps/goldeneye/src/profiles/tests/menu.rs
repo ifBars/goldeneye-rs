@@ -1,7 +1,16 @@
 use super::*;
+use crate::gameplay_input::bindings::{Input as Binding, PadButton};
+use winit::keyboard::KeyCode;
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
+}
+
+fn styled(aim: AimStyle) -> Settings {
+    Settings {
+        aim_style: Some(aim),
+        ..Settings::default()
+    }
 }
 
 fn profiles(names: &[&str]) -> Vec<Profile> {
@@ -10,7 +19,7 @@ fn profiles(names: &[&str]) -> Vec<Profile> {
         .map(|text| Profile {
             id: (*text).into(),
             name: name(text),
-            aim: Some(AimStyle::Centred),
+            settings: styled(AimStyle::Centred),
         })
         .collect()
 }
@@ -74,7 +83,7 @@ fn a_guest_still_chooses_an_aiming_style() {
 #[test]
 fn the_second_player_is_not_offered_the_first_players_profile() {
     let mut saved = profiles(&["Ana", "Ben", "Cat"]);
-    saved[2].aim = None;
+    saved[2].settings.aim_style = None;
     let mut menu = Menu::ask(saved, [Some(0), None], 1);
     assert_eq!(
         labels(&menu),
@@ -130,12 +139,106 @@ fn select_profile_marks_players_and_changes_who_plays() {
 #[test]
 fn a_saved_aiming_style_can_be_changed_later() {
     let mut menu = Menu::list(profiles(&["Ana"]), [None; 2], Some(0));
-    assert_eq!(menu.rows()[2].mark.as_deref(), Some("Centred"));
-    press(&mut menu, &[Input::Down, Input::Down, Input::Confirm]);
+    open_controls(&mut menu);
+    assert_eq!(menu.rows()[0].mark.as_deref(), Some("Centred"));
+    menu.input(Input::Confirm);
     assert_eq!(menu.cursor(), 1, "starts on the saved style");
+    press(&mut menu, &[Input::Up, Input::Confirm]);
+    assert_eq!(menu.rows()[0].mark.as_deref(), Some("Wii Pointer"));
     assert_eq!(
-        press(&mut menu, &[Input::Up, Input::Confirm]),
-        Outcome::Command(Command::SetAim(0, AimStyle::Original))
+        menu.input(Input::Back),
+        Outcome::Command(Command::SaveSettings(0, styled(AimStyle::Original)))
+    );
+    assert_eq!(menu.cursor(), 2, "back on the Controls row");
+}
+
+/// From a profile's page.
+fn open_controls(menu: &mut Menu) {
+    press(menu, &[Input::Down, Input::Down, Input::Confirm]);
+    assert_eq!(menu.title(), "Controls");
+}
+
+#[test]
+fn speeds_move_in_steps_and_stop_at_the_ends() {
+    let mut saved = profiles(&["Ana"]);
+    saved[0].settings.mouse_speed = Some(1.25);
+    let mut menu = Menu::list(saved, [None; 2], Some(0));
+    open_controls(&mut menu);
+    assert_eq!(menu.input(Input::Right), Outcome::Effect(Effect::None));
+    let mark = |menu: &Menu| menu.rows()[menu.cursor()].mark.clone().unwrap();
+    press(&mut menu, &[Input::Down, Input::Left]);
+    assert_eq!(mark(&menu), "120", "an odd saved value joins the steps");
+    press(&mut menu, &[Input::Left; 2]);
+    assert_eq!(mark(&menu), "100");
+    press(&mut menu, &[Input::Down, Input::Right, Input::Right]);
+    assert_eq!(mark(&menu), "120");
+    assert_eq!(
+        menu.input(Input::Back),
+        Outcome::Command(Command::SaveSettings(
+            0,
+            Settings {
+                stick_speed: Some(1.2),
+                ..styled(AimStyle::Centred)
+            }
+        )),
+        "normal speed is stored as no choice"
+    );
+    menu.input(Input::Confirm);
+    menu.input(Input::Down);
+    press(&mut menu, &[Input::Left; 50]);
+    assert_eq!(mark(&menu), "10");
+    assert_eq!(menu.input(Input::Left), Outcome::Effect(Effect::None));
+    press(&mut menu, &[Input::Right; 60]);
+    assert_eq!(mark(&menu), "500");
+}
+
+#[test]
+fn a_control_waits_for_a_key_and_keeps_it_until_saved() {
+    let mut menu = Menu::list(profiles(&["Ana"]), [None; 2], Some(0));
+    open_controls(&mut menu);
+    press(
+        &mut menu,
+        &[Input::Down, Input::Down, Input::Down, Input::Confirm],
+    );
+    assert_eq!(menu.title(), "Keyboard and Mouse");
+    assert_eq!(menu.rows().len(), 10);
+    let key = |code| Pressed::Key(Binding::from_key(code).unwrap());
+    assert!(!menu.bind(key(KeyCode::KeyF)), "not waiting yet");
+    press(&mut menu, &[Input::Up, Input::Confirm]);
+    assert_eq!(menu.listening(), Some(Device::KeyboardMouse));
+    // Menu input other than Back does nothing while waiting.
+    assert_eq!(menu.input(Input::Confirm), Outcome::Effect(Effect::None));
+    assert!(!menu.bind(Pressed::Pad(PadButton::A)), "wrong device");
+    assert!(menu.bind(key(KeyCode::KeyL)));
+    assert_eq!(menu.listening(), None);
+    assert_eq!(menu.rows()[menu.cursor()].label, "Move Right");
+    assert_eq!(menu.rows()[menu.cursor()].mark.as_deref(), Some("L"));
+    // Backing out of the wait changes nothing.
+    press(&mut menu, &[Input::Confirm, Input::Back]);
+    assert_eq!(menu.rows()[9].mark.as_deref(), Some("L"));
+    menu.input(Input::Back);
+    assert_eq!(menu.cursor(), 3);
+    let Outcome::Command(Command::SaveSettings(0, settings)) = menu.input(Input::Back) else {
+        panic!("not saved")
+    };
+    let bindings = settings.bindings.unwrap();
+    assert_eq!(Control::Right.bound(&bindings, Device::KeyboardMouse), "L");
+}
+
+#[test]
+fn reset_controls_keeps_the_aiming_style_and_unchanged_controls_are_not_saved() {
+    let mut saved = profiles(&["Ana"]);
+    saved[0].settings.mouse_speed = Some(2.);
+    saved[0].settings.bindings = Some(Bindings::default());
+    let mut menu = Menu::list(saved, [None; 2], Some(0));
+    open_controls(&mut menu);
+    assert_eq!(menu.input(Input::Back), Outcome::Effect(Effect::Back));
+    menu.input(Input::Confirm);
+    press(&mut menu, &[Input::Up, Input::Confirm]);
+    assert!(menu.description().contains("back to normal"));
+    assert_eq!(
+        menu.input(Input::Back),
+        Outcome::Command(Command::SaveSettings(0, styled(AimStyle::Centred)))
     );
 }
 

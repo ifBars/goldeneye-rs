@@ -1,8 +1,13 @@
 use super::*;
+use crate::gameplay_input::{
+    bindings::Input as Binding,
+    controls::{Control, Device, Pressed},
+};
 use std::{
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
+use winit::keyboard::KeyCode;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -48,6 +53,10 @@ fn create(profiles: &mut Profiles, name: &str) -> Option<Closed> {
         profiles.page_mut().unwrap().type_char(character);
     }
     press(profiles, &[Input::Confirm, Input::Down, Input::Confirm])
+}
+
+fn key(code: KeyCode) -> Pressed {
+    Pressed::Key(Binding::from_key(code).unwrap())
 }
 
 fn names(profiles: &Profiles) -> [Option<String>; 2] {
@@ -132,6 +141,89 @@ fn a_style_changed_in_play_is_saved_for_profiles_and_guests() {
     let again = folder.open(true, false);
     assert_eq!(again.aim_style(0), Some(AimStyle::Original));
     assert_eq!(again.aim_style(1), Some(AimStyle::Centred));
+}
+
+#[test]
+fn controls_are_saved_per_player_over_the_shared_ones() {
+    let folder = Folder::new();
+    let mut shared = Bindings::default();
+    let crouch = |bindings: &Bindings| Control::Crouch.bound(bindings, Device::KeyboardMouse);
+    Control::Crouch.bind(&mut shared, key(KeyCode::KeyC));
+    bindings::save(&folder.path().join("gameplay-input.json"), &shared).unwrap();
+    let mut profiles = folder.open(true, false);
+    press(&mut profiles, &[Input::Confirm]);
+    create(&mut profiles, "Ana");
+    assert_eq!(crouch(profiles.bindings(0)), "C");
+    profiles.open_list();
+    // Ana, Controls: one step faster mouse, then a new crouch key.
+    let down = Input::Down;
+    press(
+        &mut profiles,
+        &[
+            Input::Confirm,
+            down,
+            down,
+            Input::Confirm,
+            down,
+            Input::Right,
+        ],
+    );
+    press(&mut profiles, &[down, down, Input::Confirm]);
+    press(&mut profiles, &[down, down, down, down, Input::Confirm]);
+    assert!(profiles.page_mut().unwrap().bind(key(KeyCode::ControlLeft)));
+    assert_eq!(profiles.look_speed(0), (1., 1.), "not before it is saved");
+    press(&mut profiles, &[Input::Back, Input::Back]);
+    assert_eq!(profiles.page().unwrap().cursor(), 2);
+    // The page holds the saved values, so nothing is left to save.
+    press(&mut profiles, &[Input::Confirm]);
+    assert_eq!(profiles.input(Input::Back).0, Effect::Back);
+    for profiles in [&profiles, &folder.open(true, false)] {
+        assert_eq!(profiles.look_speed(0), (1.1, 1.));
+        assert_eq!(crouch(profiles.bindings(0)), "Left Ctrl");
+        assert_eq!(profiles.look_speed(1), (1., 1.));
+        assert_eq!(crouch(profiles.bindings(1)), "C", "a guest");
+    }
+}
+
+#[test]
+fn damaged_shared_controls_are_left_alone_and_the_defaults_used() {
+    let folder = Folder::new();
+    std::fs::create_dir_all(folder.path()).unwrap();
+    let path = folder.path().join("gameplay-input.json");
+    std::fs::write(&path, b"broken").unwrap();
+    let profiles = folder.open(true, false);
+    assert_eq!(*profiles.bindings(0), Bindings::default());
+    assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+}
+
+#[test]
+fn controls_that_cannot_be_saved_say_so_and_do_not_trap_the_player() {
+    let folder = Folder::new();
+    let mut profiles = folder.open(true, false);
+    press(&mut profiles, &[Input::Confirm]);
+    create(&mut profiles, "Ana");
+    std::fs::remove_dir_all(folder.path()).unwrap();
+    std::fs::write(folder.path(), b"").unwrap();
+    profiles.open_list();
+    let down = Input::Down;
+    press(
+        &mut profiles,
+        &[
+            Input::Confirm,
+            down,
+            down,
+            Input::Confirm,
+            down,
+            Input::Right,
+        ],
+    );
+    press(&mut profiles, &[Input::Back]);
+    let page = profiles.page().unwrap();
+    assert!(page.description().starts_with("Could not save"));
+    assert_eq!(profiles.look_speed(0), (1., 1.));
+    let leave = press(&mut profiles, &[Input::Back, Input::Back]);
+    assert_eq!(leave, Some(Closed::Backed));
+    std::fs::remove_file(folder.path()).unwrap();
 }
 
 #[test]

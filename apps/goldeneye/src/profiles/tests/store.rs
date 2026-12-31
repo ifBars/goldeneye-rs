@@ -19,9 +19,18 @@ fn profiles_and_players_roundtrip_in_name_order() {
     let folder = Folder::new();
     let store = Store::open(folder.path().into()).store;
     let zoe = store
-        .create(0, name("zoë"), Some(AimStyle::Centred))
+        .create(
+            0,
+            name("zoë"),
+            Settings {
+                aim_style: Some(AimStyle::Centred),
+                mouse_speed: Some(0.1),
+                stick_speed: Some(1.3),
+                bindings: Some(Bindings::default()),
+            },
+        )
         .unwrap();
-    let ana = store.create(1, name("Ana"), None).unwrap();
+    let ana = store.create(1, name("Ana"), Settings::default()).unwrap();
     assert_ne!(zoe.id, ana.id);
     let mut slots = Slots::default();
     slots[1] = Slot {
@@ -35,16 +44,36 @@ fn profiles_and_players_roundtrip_in_name_order() {
     assert_eq!(loaded.slots, slots);
     store.delete(&ana.id).unwrap();
     assert_eq!(Store::open(folder.path().into()).profiles, [zoe]);
-    assert!(store.create(MAX_PROFILES, name("Ben"), None).is_err());
+    assert!(
+        store
+            .create(MAX_PROFILES, name("Ben"), Settings::default())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_profile_saved_before_controls_existed_still_loads() {
+    let folder = Folder::new();
+    let directory = folder.path().join("profiles");
+    fs::create_dir_all(&directory).unwrap();
+    let old = br#"{"schema_version":1,"name":"Ana","aim_style":"centred"}"#;
+    fs::write(directory.join("a.json"), old).unwrap();
+    let loaded = Store::open(folder.path().into());
+    assert!(loaded.problems.is_empty());
+    let expected = Settings {
+        aim_style: Some(AimStyle::Centred),
+        ..Settings::default()
+    };
+    assert_eq!(loaded.profiles[0].settings, expected);
 }
 
 #[test]
 fn damaged_profiles_are_reported_and_left_unchanged() {
     let folder = Folder::new();
     let store = Store::open(folder.path().into()).store;
-    let good = store.create(0, name("Ana"), None).unwrap();
+    let good = store.create(0, name("Ana"), Settings::default()).unwrap();
     let directory = folder.path().join("profiles");
-    let damaged: [(&str, Vec<u8>); 5] = [
+    let damaged: [(&str, Vec<u8>); 7] = [
         ("broken.json", b"broken".to_vec()),
         ("large.json", vec![b' '; MAX_BYTES as usize + 1]),
         (
@@ -58,6 +87,14 @@ fn damaged_profiles_are_reported_and_left_unchanged() {
         (
             "empty.json",
             br#"{"schema_version":1,"name":"","aim_style":null}"#.to_vec(),
+        ),
+        (
+            "mouse.json",
+            br#"{"schema_version":1,"name":"Ben","aim_style":null,"mouse_speed":0}"#.to_vec(),
+        ),
+        (
+            "stick.json",
+            br#"{"schema_version":1,"name":"Ben","aim_style":null,"stick_speed":9}"#.to_vec(),
         ),
     ];
     for (file, bytes) in &damaged {
