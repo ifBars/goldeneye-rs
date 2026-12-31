@@ -1,5 +1,4 @@
 use super::hit_back;
-use ge_render::frontend::Layer;
 
 #[test]
 fn back_target_matches_menu_footer_and_letterboxed_coordinates() {
