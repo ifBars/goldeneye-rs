@@ -6,7 +6,7 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, Steadiness,
+        Accuracy, Ammo, Arsenal, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights, Steadiness,
         StepEvents, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
@@ -45,6 +45,8 @@ pub(crate) struct Evidence {
     pub level_query_failures: u64,
     pub reloads: u64,
     pub ammo: Option<Ammo>,
+    /// The gun in hand's arm animation times.
+    pub handling: Option<Handling>,
     /// Frames spent aiming down the sights.
     pub aimed_frames: u64,
 }
@@ -100,7 +102,12 @@ impl LiveWeapon {
     pub fn equip(&mut self, guns: Arsenal) {
         self.guns = guns;
         self.accuracy = Accuracy::default();
+        self.note_gun();
+    }
+
+    fn note_gun(&mut self) {
         self.evidence.ammo = self.ammo();
+        self.evidence.handling = self.guns.held().map(|gun| gun.spec().handling);
     }
 
     /// What the player carries, for pickups and drops.
@@ -208,7 +215,7 @@ impl LiveWeapon {
             ..
         } = self.events;
         self.evidence.reloads += u64::from(reload_started);
-        self.evidence.ammo = self.ammo();
+        self.note_gun();
         let (Some((view, aim)), true, Some(gun)) = (aimed, fired, self.guns.held()) else {
             return Ok(None);
         };

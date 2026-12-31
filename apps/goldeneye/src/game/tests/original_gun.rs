@@ -40,7 +40,7 @@ fn row() -> CombatRow {
 
 #[test]
 fn a_row_becomes_a_weapon_with_its_multiplayer_numbers() {
-    let spec = spec(&row()).unwrap();
+    let spec = spec(&row(), HANDLING).unwrap();
     assert_eq!((spec.magazine, spec.reserve), (8, 24));
     assert_eq!((spec.shot_interval, spec.range), (0.25, 100.));
     assert_eq!(spec.mode, FireMode::Burst(3));
@@ -72,7 +72,7 @@ fn rows_without_a_usable_trigger_are_refused() {
             ..row()
         },
     ] {
-        assert!(spec(&bad).is_err());
+        assert!(spec(&bad, HANDLING).is_err());
     }
 }
 
@@ -92,7 +92,13 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
             ..row()
         }))
     };
-    let guns = arsenal(loadout, find).unwrap();
+    let handling = |id: GunId| Handling {
+        raise: if id.inventory_key == 21 { 0.7 } else { 0.4 },
+        ..HANDLING
+    };
+    let guns = arsenal(loadout, find, handling).unwrap();
+    let raises = guns.guns().iter().map(|gun| gun.spec().handling.raise);
+    assert_eq!(raises.collect::<Vec<_>>(), [0.7, 0.4]);
     let id = |inventory_key, attachments| GunId {
         inventory_key,
         attachments,
@@ -104,5 +110,5 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
         main: gun(0, 0),
         sidearm: None,
     };
-    assert!(arsenal(missing, find).is_err());
+    assert!(arsenal(missing, find, handling).is_err());
 }

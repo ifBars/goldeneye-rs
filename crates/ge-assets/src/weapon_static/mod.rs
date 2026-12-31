@@ -4,11 +4,13 @@
 //! the selected DATA section survives loading; no public executable-byte or
 //! arbitrary-address reader is provided. These tables establish no inventory,
 //! animation allocation, sampled pose or camera readiness.
+mod arms;
 mod data;
 mod loader;
 mod preload;
 mod remap;
 mod tables;
+pub use arms::{ARMS_RESOURCE, ArmTimes};
 pub use remap::MappingKind;
 
 pub use tables::{MapLookup, MapRef, Remap, RemapStep, WeaponOrder, WeaponRecord, WeaponTables};

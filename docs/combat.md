@@ -20,7 +20,10 @@ the heights that divide the body are authored.
   ammunition, and one in hand. Walking over a carried gun takes its rounds, a
   new gun is taken while there is room, and with three it is swapped for the one
   in hand. A switch lowers one gun and then raises the other; pressing again
-  while the first goes down only changes which one follows. These rules follow
+  while the first goes down only changes which one follows. Reloads and
+  switches take as long as each gun's own arm animations: the times are the
+  events in their scripts (`weapon_static::arm_times`). If those cannot be read,
+  the game says so and uses authored times. These rules follow
   the original; the switch button (the 1 key, a pad's top face button) is
   authored. Nothing
   places or drops guns in the world yet.
