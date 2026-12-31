@@ -239,6 +239,11 @@ impl Weapon {
         self.burst = 0;
     }
 
+    /// Seconds since a running reload began.
+    pub fn reload_seconds(&self) -> Option<f32> {
+        self.reload.map(|reload| reload.elapsed)
+    }
+
     pub fn reloading(&self) -> bool {
         self.reload.is_some()
     }

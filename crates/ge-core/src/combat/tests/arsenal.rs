@@ -180,3 +180,30 @@ fn another_press_while_lowering_only_changes_the_next_gun() {
     }
     assert_eq!((holding(&guns), guns.ready()), (3, true));
 }
+
+#[test]
+fn a_switch_and_a_reload_report_how_far_they_are() {
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0)]).unwrap();
+    assert_eq!((guns.lowered(), guns.reload()), (0., None));
+    assert!(guns.step(PULL, 0.).fired);
+    let reload = Controls {
+        reload_pressed: true,
+        ..Controls::default()
+    };
+    guns.step(reload, 0.5);
+    let whole = STAND_IN_PISTOL.handling.reload;
+    let [done, of] = guns.reload().unwrap();
+    assert!((0. ..=0.5).contains(&done) && of == whole);
+    guns.step(Controls::default(), 0.25);
+    assert_eq!(guns.reload().unwrap()[0], done + 0.25);
+    // A switch ends the reload, then takes one gun down and the other up.
+    guns.switch_next();
+    assert_eq!(guns.reload(), None);
+    let half = STAND_IN_PISTOL.handling.lower / 2.;
+    guns.step(Controls::default(), half);
+    assert!((guns.lowered() - 0.5).abs() < 1e-5);
+    guns.step(Controls::default(), half);
+    assert_eq!((holding(&guns), guns.lowered()), (2, 1.));
+    guns.step(Controls::default(), STAND_IN_PISTOL.handling.raise);
+    assert_eq!(guns.lowered(), 0.);
+}

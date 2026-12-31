@@ -2,7 +2,9 @@
 //! skin mapping or skeleton commit. Integer frames follow `8029bb00`; direct
 //! fractional frames follow `8029ca30`, including its one-pass endpoint search,
 //! unfused translation lerp and quaternion interpolation. The first supported
-//! format is 1..128 frames with no auxiliary channels. Host f32/FMA ordering
+//! format is 1..128 frames. Auxiliary channels are not part of this payload: on
+//! the supported image its records end with the last bone's rotation, whatever
+//! the auxiliary count, so they stay undecoded here. Host f32/FMA ordering
 //! follows the source polynomial path; this does not establish native
 //! floating-point parity.
 pub mod cache;
@@ -186,10 +188,6 @@ fn validate_layout(layout: Layout, budget: Budget) -> Result<usize> {
     ensure!(
         layout.rotation_count > 0 && layout.rotation_count <= 128,
         "unsupported skeletal rotation count"
-    );
-    ensure!(
-        layout.auxiliary_count == 0,
-        "unsupported skeletal auxiliary channels"
     );
     for bone in u16::from(layout.rotation_count)..128 {
         ensure!(
