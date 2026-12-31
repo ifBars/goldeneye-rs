@@ -108,6 +108,15 @@ impl SdlInput {
         Ok(input)
     }
 
+    /// Gives the pad on `channel` its player's bindings.
+    pub fn set_bindings(&mut self, channel: u8, bindings: &GamepadBindings) {
+        for device in self.devices.values_mut() {
+            if device.channel == channel {
+                device.mapper.set_bindings(bindings);
+            }
+        }
+    }
+
     /// Pumps SDL and reads every assigned device. While the window is not
     /// `focused`, connected devices stay assigned but are read as a neutral
     /// snapshot, so held controls produce one release edge and background
