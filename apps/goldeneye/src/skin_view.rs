@@ -5,7 +5,11 @@ use ge_assets::{
     edb::Edb,
     resource::GameAssets,
     scene::{Geometry, Scene},
-    skin::{self, Skin, mesh::SkinnedMesh, parts::Part},
+    skin::{
+        self, Skin,
+        mesh::SkinnedMesh,
+        parts::{Influence, Part, WEIGHT_ONE},
+    },
 };
 use ge_core::animation::{
     frame,
@@ -36,6 +40,15 @@ pub struct RenderArgs {
     animation: Option<u32>,
     #[arg(long, default_value_t = 0)]
     frame: u32,
+    /// Resource holding a rigid model to hang on a tagged bone, such as a weapon.
+    #[arg(long, requires = "attach")]
+    attach_resource: Option<String>,
+    /// Entity hash or index-form reference of the attached model.
+    #[arg(long, value_parser = super::parse_hash, requires = "attach_resource")]
+    attach: Option<u32>,
+    /// Skin tag of the bone it follows.
+    #[arg(long, value_parser = super::parse_hash, default_value = "70")]
+    attach_tag: u32,
     #[arg(long, default_value_t = 1280)]
     width: u32,
     #[arg(long, default_value_t = 720)]
@@ -300,6 +313,39 @@ fn append(target: &mut Option<Geometry>, mesh: SkinnedMesh, palette: &[BoneMatri
     Ok(())
 }
 
+/// Append a rigid model carried by one bone. Its textures follow the skin's in
+/// the merged table, so `first_texture` is the skin's table length.
+fn append_attachment(
+    target: &mut Option<Geometry>,
+    mut model: Geometry,
+    carrier: BoneMatrix,
+    joint: [f32; 3],
+    first_texture: usize,
+) -> Result<()> {
+    for batch in &mut model.batches {
+        batch.binding_index += first_texture;
+    }
+    // The palette starts from the bind pose, so give it a point there.
+    for vertex in &mut model.vertices {
+        for (value, joint) in vertex.position.iter_mut().zip(joint) {
+            *value += joint;
+        }
+    }
+    let whole = Influence {
+        bones: [0; 2],
+        weights_raw: [WEIGHT_ONE, 0],
+    };
+    let influences = vec![whole; model.vertices.len()];
+    append(
+        target,
+        SkinnedMesh {
+            geometry: model,
+            influences,
+        },
+        &[carrier],
+    )
+}
+
 /// Textures may live in another EDB; follow them as the texture command does.
 fn materials(
     assets: &mut GameAssets,
@@ -351,21 +397,52 @@ pub fn render(args: RenderArgs) -> Result<serde_json::Value> {
         .as_ref()
         .zip(args.animation)
         .map(|(owner, reference)| (owner, reference, args.frame));
+    let attachment = args
+        .attach_resource
+        .as_deref()
+        .map(|name| assets.load_edb(name))
+        .transpose()?;
     let mut geometry = None;
+    let mut carrier = None;
     let mut parts_drawn = 0;
     for &reference in &args.skins {
         let skin = select(&edb, reference)?;
-        let palette = skinning::palette(
-            &pose(&edb, &skin, clip)?,
-            &skin.bind_joints(&edb, MAXIMUM_BONES)?,
-        )?;
+        let joints = skin.bind_joints(&edb, MAXIMUM_BONES)?;
+        let palette = skinning::palette(&pose(&edb, &skin, clip)?, &joints)?;
+        if attachment.is_some() && carrier.is_none() {
+            let tag = skin
+                .find_tag(&edb, args.attach_tag, 4096)?
+                .context("skin has no bone with the attachment tag")?;
+            let bone = usize::from(tag.bone_index);
+            carrier = Some((palette[bone], joints[bone]));
+        }
         for part in edb.skin_parts(&skin, Default::default())? {
             append(&mut geometry, edb.skinned_mesh(&part)?, &palette)?;
             parts_drawn += 1;
         }
     }
+    let mut materials = materials(
+        &mut assets,
+        &edb,
+        geometry.as_ref().context("selected skins have no parts")?,
+    )?;
+    if let Some(((owner, reference), (matrix, joint))) =
+        attachment.as_ref().zip(args.attach).zip(carrier)
+    {
+        let index = owner
+            .entity_reference_index(reference)?
+            .context("attached entity reference is absent")?;
+        let model = owner.entity_geometry_at(index)?;
+        let first_texture = edb.textures.len();
+        for (binding, image) in self::materials(&mut assets, owner, &model)? {
+            materials.insert(first_texture + binding, image);
+        }
+        if let Some(geometry) = &mut geometry {
+            geometry.texture_bindings.extend(&model.texture_bindings);
+        }
+        append_attachment(&mut geometry, model, matrix, joint, first_texture)?;
+    }
     let geometry = geometry.context("selected skins have no parts")?;
-    let materials = materials(&mut assets, &edb, &geometry)?;
     let bounds = geometry.bounds;
     let scene = Scene {
         map_hash: 0,
