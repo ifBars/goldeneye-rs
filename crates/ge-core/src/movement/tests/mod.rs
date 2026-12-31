@@ -3,6 +3,7 @@
 mod body;
 mod commit;
 mod contact;
+mod crouch;
 mod fall;
 mod locomotion;
 

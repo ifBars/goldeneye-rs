@@ -24,9 +24,31 @@ fn buttons_produce_kpad_edges_once() {
     );
     let second = input.sample();
     assert_eq!((second.hold, second.trigger), (0x0400, 0));
+    input.sample_sent();
+    input.sample_read();
     input.mouse_button(MouseButton::Left, false);
     let third = input.sample();
     assert_eq!((third.hold, third.release), (0, 0x0400));
+}
+
+#[test]
+fn a_short_click_waits_for_a_frame_to_read_it() {
+    let mut input = device();
+    input.sample_sent();
+    // Pressed and released while the mission works on an earlier sample.
+    input.mouse_button(MouseButton::Left, true);
+    input.mouse_button(MouseButton::Left, false);
+    input.sample_read();
+    assert_eq!(input.sample().hold, 0x0400);
+    input.sample_sent();
+    // That request was paced out, so the next one repeats the click.
+    assert_eq!(input.sample().hold, 0x0400);
+    input.sample_sent();
+    input.sample_read();
+    assert_eq!(input.sample().hold, 0);
+    input.mouse_button(MouseButton::Left, true);
+    input.focus(false);
+    assert_eq!(input.sample().hold, 0);
 }
 
 #[test]

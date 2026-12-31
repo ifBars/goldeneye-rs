@@ -44,8 +44,8 @@ rules. Movement, zones and scenes only read the `MissionContext` they are given.
 
 ## Shooting
 
-Each spawn hands out a full gun: the Sigmus 9, or the one `--stand-in-weapon`
-names. After both players have moved, `LoadedMission::weapon_pass` steps both
+Each spawn hands out full guns: the default multiplayer loadout's main gun and
+sidearm, or the ones `--stand-in-weapon` names. After both players have moved, `LoadedMission::weapon_pass` steps both
 weapons, tests every shot against the match map and the same two bodies, and
 passes the frame's damage to the match at once. A dead player neither shoots nor
 gets hit. Its gun falls and either player can

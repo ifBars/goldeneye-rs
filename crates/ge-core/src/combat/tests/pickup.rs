@@ -38,7 +38,10 @@ fn keys(arsenal: &Arsenal) -> Vec<u32> {
 }
 
 fn settle(arsenal: &mut Arsenal) {
-    arsenal.step(Controls::default(), 10.);
+    // The old gun goes away, then the new one comes up.
+    for _ in 0..2 {
+        arsenal.step(Controls::default(), 10.);
+    }
     assert!(!arsenal.switching());
 }
 
@@ -171,6 +174,7 @@ fn a_death_drops_only_the_gun_in_hand() {
     let mut ground = Ground::default();
     let mut arsenal = carrying([1, 2]);
     arsenal.switch_next();
+    settle(&mut arsenal);
     ground.drop_on_death(&mut arsenal, HERE);
     assert!(arsenal.guns().is_empty());
     assert_eq!(ground.dropped().len(), 1);
