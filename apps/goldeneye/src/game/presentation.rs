@@ -79,16 +79,7 @@ fn scene_materials(
             .texture_bindings
             .get(binding)
             .context("static-world texture binding is absent")?;
-        let tpl = edb.texture_tpl(texture_hash, 0)?;
-        let image = tpl.decode(0, 0)?;
-        materials.insert(
-            binding,
-            MaterialImage {
-                image,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
+        materials.insert(binding, MaterialImage::read(edb, texture_hash)?);
     }
     Ok(materials)
 }

@@ -19,7 +19,9 @@ fn target_projects_to_center_and_depth_is_zero_to_one() {
     assert_eq!(&project([0., 0., 0.])[..2], &[0., 0.]);
     assert!(project([0., 0., 4.])[2].abs() < 1e-5);
     assert!((project([0., 0., -5.])[2] - 1.).abs() < 1e-5);
-    assert!(project([1., 0., 0.])[0] > 0.);
+    // Looking along -Z in a left-handed world puts +X on the left.
+    assert!(project([1., 0., 0.])[0] < 0.);
+    assert!(project([0., 1., 0.])[1] > 0.);
 }
 
 #[test]
@@ -46,7 +48,7 @@ fn inspection_orbit_pan_zoom_preserve_their_geometric_invariants() {
     let mut orbit = OrbitCamera::new(c).unwrap();
     orbit.orbit([std::f32::consts::FRAC_PI_2, 0.]).unwrap();
     let rotated = orbit.camera();
-    assert!((rotated.eye[0] - 5.).abs() < 1e-5 && rotated.eye[2].abs() < 1e-5);
+    assert!((rotated.eye[0] + 5.).abs() < 1e-5 && rotated.eye[2].abs() < 1e-5);
     assert_eq!(rotated.target, c.target);
     orbit.pan([120., 60.], 600.).unwrap();
     let panned = orbit.camera();
