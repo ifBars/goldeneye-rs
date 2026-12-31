@@ -66,6 +66,15 @@ fn a_button_held_from_before_does_not_fire() {
 }
 
 #[test]
+fn a_press_on_another_device_counts() {
+    let mut weapon = armed();
+    // The pad's bottom face button is the same bit as a mouse click.
+    let pad = Some((ControlDevice::Classic, Buttons::B));
+    assert!(weapon.step(0, pad, centred(), DT).unwrap().is_none());
+    assert!(weapon.step(0, FIRE, centred(), DT).unwrap().is_some());
+}
+
+#[test]
 fn nothing_fires_unarmed_or_with_the_pointer_off_the_screen() {
     let mut unarmed = LiveWeapon::default();
     unarmed.step(0, REST, centred(), DT).unwrap();
@@ -125,7 +134,7 @@ fn impacts_are_counted_marked_and_fade() {
             evidence.misses,
             evidence.level_query_failures
         ),
-        (1, 1, 1, 1, 1)
+        (1, 1, 1, 0, 1)
     );
     assert_eq!(weapon.impacts().points().count(), 2);
     weapon.step(0, REST, centred(), 1.).unwrap();

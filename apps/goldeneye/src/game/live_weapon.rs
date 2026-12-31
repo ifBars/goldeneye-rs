@@ -66,9 +66,9 @@ pub(super) struct View {
 #[derive(Default)]
 pub(super) struct LiveWeapon {
     guns: Arsenal,
-    /// Buttons down in the last frame that ran. `None` after a pause: whatever
-    /// is down then was pressed for something else.
-    previous: Option<Buttons>,
+    /// The device and its buttons down in the last frame that ran. `None` after
+    /// a pause: whatever is down then was pressed for something else.
+    previous: Option<(ControlDevice, Buttons)>,
     impacts: Impacts,
     events: StepEvents,
     evidence: Evidence,
@@ -120,11 +120,21 @@ impl LiveWeapon {
     ) -> Result<Option<Shot>> {
         self.impacts.age(dt);
         self.events = StepEvents::default();
-        let controls = controls(held, self.previous);
-        if switch_pressed(held, self.previous) {
+        // One device's buttons say nothing about another's.
+        let before = held
+            .zip(self.previous)
+            .map(|((device, _), (last, buttons))| {
+                if device == last {
+                    buttons
+                } else {
+                    Buttons::NONE
+                }
+            });
+        let controls = controls(held, before);
+        if switch_pressed(held, before) {
             self.guns.switch_next();
         }
-        self.previous = held.map(|(_, buttons)| buttons);
+        self.previous = held;
         // Without an aim point the trigger does nothing, but a reload runs on.
         let aimed = view.and_then(|view| Some((view, view.aim?)));
         let controls = if aimed.is_some() {
@@ -176,6 +186,7 @@ impl LiveWeapon {
         level: Result<Option<f32>>,
         bodies: &[(usize, Body)],
     ) -> ShotEnd {
+        let known = level.is_ok();
         let level = level.unwrap_or_else(|error| {
             if self.evidence.level_query_failures == 0 {
                 eprintln!("A shot could not be tested against the level: {error:#}");
@@ -193,7 +204,8 @@ impl LiveWeapon {
                 self.evidence.world_hits += 1;
                 self.impacts.add(point);
             }
-            ShotEnd::Miss => self.evidence.misses += 1,
+            // Without the level, nothing says the shot met nothing.
+            ShotEnd::Miss => self.evidence.misses += u64::from(known),
         }
         end
     }

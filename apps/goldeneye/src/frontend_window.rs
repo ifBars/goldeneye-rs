@@ -851,8 +851,9 @@ impl App<'_> {
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
                     } else if self.game.is_active() {
-                        // A held cursor is not pointing at anything.
-                        if !self.mouse_captured
+                        // A click fires once the player sees through their eyes,
+                        // so the Back label works only while loading.
+                        if self.game.camera_snapshot().is_none()
                             && self.last_cursor.is_some_and(|position| {
                                 crate::game::view::hit_back([position.x, position.y], size)
                             })
