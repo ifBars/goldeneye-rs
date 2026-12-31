@@ -1,6 +1,7 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::character::{DrawnArms, DrawnPlayers, Hands, Placement, Stance};
+use crate::character::{DrawnArms, DrawnEnemies, DrawnPlayers, Hands, Placement, Stance};
 use crate::game::{
+    enemies::Seen,
     split::{self, PlayerPose, PlayerView},
     status::Scene,
 };
@@ -269,6 +270,9 @@ struct GameplayGpu {
     figures: Figures,
     characters: Option<DrawnPlayers>,
     arms: Option<DrawnArms>,
+    enemies: DrawnEnemies,
+    /// Boxes for the living enemies without a model.
+    missing: Vec<Figure>,
     last_encode: Instant,
 }
 
@@ -281,6 +285,7 @@ struct GameplayPresentation<'a> {
     views: Vec<PlayerView>,
     /// One name per player on screen.
     names: Vec<String>,
+    enemies: &'a [Seen],
     /// The first player's hint text.
     hud: &'a [Layer],
     layout: SplitLayout,
@@ -289,6 +294,7 @@ struct GameplayPresentation<'a> {
 /// Stand-in colors for the first and second player's figures.
 const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
 
+const ENEMY_COLOR: [f32; 3] = [0.7, 0.1, 0.1];
 const BOARD_COLOR: [f32; 3] = [0.9, 0.9, 0.85];
 const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
 
@@ -297,6 +303,7 @@ impl GameplayGpu {
     /// `size` pixels.
     fn encode(
         &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         [color, depth]: [&wgpu::TextureView; 2],
@@ -324,6 +331,23 @@ impl GameplayGpu {
                 characters.update(queue, player, pose, view.grip, seconds)?;
             }
         }
+        self.enemies
+            .update(device, queue, gameplay.enemies, seconds)?;
+        let living = gameplay
+            .enemies
+            .iter()
+            .filter(|enemy| enemy.dead_seconds.is_none());
+        self.missing = living
+            .filter(|enemy| !self.enemies.draws(enemy.id))
+            .map(|enemy| Figure {
+                shape: Shape::Player,
+                feet: enemy.position,
+                yaw: enemy.yaw,
+                height: 1.,
+                size: [1.; 2],
+                color: ENEMY_COLOR,
+            })
+            .collect();
         let mut clear = Clear::ColorAndDepth;
         for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
             // The second player can appear a frame after the first.
@@ -361,7 +385,9 @@ impl GameplayGpu {
             scene.encode_view(encoder, color, depth, clear, target);
             clear = Clear::Nothing;
         }
-        let mut others = Vec::new();
+        self.enemies
+            .encode(queue, encoder, [color, depth], matrix, target)?;
+        let mut others = self.missing.clone();
         for (other, view) in views.iter().enumerate().filter(|&(i, _)| i != index) {
             if let Some(characters) = &self.characters {
                 characters.encode(queue, encoder, [color, depth], other, matrix, target)?;
@@ -564,6 +590,8 @@ impl Native {
             figures: Figures::new(&self.device, self.config.format),
             characters,
             arms,
+            enemies: DrawnEnemies::new(world.enemies, self.config.format),
+            missing: Vec::new(),
             last_encode: Instant::now(),
         });
         self.gameplay_scene_uploads += u32::try_from(count)?;
@@ -665,7 +693,14 @@ impl Native {
             self.gameplay
                 .as_mut()
                 .expect("checked gameplay payload")
-                .encode(&self.queue, &mut encoder, [&color, &depth], size, &gameplay)?;
+                .encode(
+                    &self.device,
+                    &self.queue,
+                    &mut encoder,
+                    [&color, &depth],
+                    size,
+                    &gameplay,
+                )?;
             for (rect, fit, layers) in &view_layers {
                 if !layers.is_empty() {
                     self.gpu.encode_view_layers(
@@ -1216,6 +1251,7 @@ impl App<'_> {
                     overlay,
                     views,
                     names: names.clone(),
+                    enemies: self.game.enemies(),
                     hud: self.game.hud_layers(),
                     layout: self.game.split_layout(),
                 },

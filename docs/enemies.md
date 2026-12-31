@@ -9,6 +9,9 @@ walk, fight and die, and report back to the scripts that wait for them.
   lines, detours, shots, noise, silent takedowns and the reports.
 - `Controller::enemies()` lists the living and fallen for drawing, and
   `Controller::enemy_parts()` everyone the level can spawn.
+- `apps/goldeneye/src/character/enemy.rs` draws them, each as the character its
+  definition names, with the gun it carries. One that cannot load is a red box
+  figure, and the log says so.
 
 ## From static reading of the original
 
@@ -32,6 +35,14 @@ walk, fight and die, and report back to the scripts that wait for them.
   feeling along walls, and how long a body stays.
 - A player who dies returns to the start of the level after 4.5 seconds. The
   original ends the mission.
+
+## Drawing
+
+The clips for standing guard, walking a path, aiming, shooting and flinching are
+the ones the original's list of enemy actions names. Stand-ins: legs in combat,
+crouching, reloading and dying use a player's clips, one flinch serves every hit,
+and noticing a player has no clip of its own. The original's death clips stop
+mid-fall, probably where loose-body physics takes over.
 
 ## Not done
 

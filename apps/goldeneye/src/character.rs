@@ -2,6 +2,7 @@
 //! posing it on the CPU for `GpuScene::update_vertices`.
 mod arms;
 mod drawn;
+mod enemy;
 mod gun_model;
 mod guns;
 mod player;
@@ -9,6 +10,7 @@ mod player;
 use anyhow::{Context, Result, ensure};
 pub use arms::{Arms, ArmsMotion};
 pub use drawn::{DrawnArms, DrawnPlayers, Hands};
+pub use enemy::{DrawnEnemies, load_enemies};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,

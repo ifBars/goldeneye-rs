@@ -541,7 +541,6 @@ impl Controller {
     }
 
     /// The enemies after the latest frame, bodies included.
-    #[expect(dead_code, reason = "Drawing the enemies will read it.")]
     pub(crate) fn enemies(&self) -> &[enemies::Seen] {
         &self.enemies
     }
