@@ -23,8 +23,8 @@ use ge_core::versus::Damage;
 
 use super::split::{MAX_PLAYERS, PlayerPose, PlayerView};
 use super::{
-    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, player::update::Progress,
-    presentation, profile::FreshCampaignProfile, world::OwnedWorld,
+    FailureCategory, SessionStage, Snapshot, WorldEvidence, frame, live_hud::LiveHud,
+    player::update::Progress, presentation, profile::FreshCampaignProfile, world::OwnedWorld,
     world_hooks::loader::LateStatus,
 };
 use crate::mission::MissionContext;
@@ -73,6 +73,10 @@ pub(super) trait Retained {
     fn player_progress(&self) -> Option<Progress> {
         None
     }
+    /// The HUD the latest in-mission frame produced, once.
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        None
+    }
     /// A dispatched frame completed its in-mission update.
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         Ok(None)
@@ -93,6 +97,43 @@ struct LoadedMission {
     frame_input: Option<frame::Request>,
     weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS],
     duel: super::duel::Duel,
+    /// `None` when its assets did not load or it failed; the mission goes on.
+    hud: Option<LiveHud>,
+    hud_event: Option<super::live_hud::probe::Event>,
+    hud_frame: Option<frame::HudFrame>,
+}
+
+impl LoadedMission {
+    /// Advance the text HUD after the player's update. A HUD fault is
+    /// reported once and drops the HUD, not the mission.
+    fn hud_pass(&mut self, device: ge_core::input::ControlDevice, seconds: f32) {
+        let player = self.world.hud_player();
+        let Some(hud) = self.hud.as_mut() else {
+            return;
+        };
+        hud.bind_player(player, device);
+        let event = self.hud_event.take();
+        let result = event
+            .map_or(Ok(()), |event| event.apply(hud))
+            .and_then(|()| {
+                hud.advance(super::live_hud::Inputs {
+                    player,
+                    device,
+                    // The trigger pass owns the pause and its continue input.
+                    continue_requested: false,
+                    seconds,
+                })
+            });
+        let (layers, evidence) = match result {
+            Ok((_, layers)) => (layers, hud.evidence().clone()),
+            Err(error) => {
+                eprintln!("mission HUD stopped: {error:#}");
+                self.hud = None;
+                Default::default()
+            }
+        };
+        self.hud_frame = Some(frame::HudFrame { layers, evidence });
+    }
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -278,13 +319,13 @@ impl Retained for LoadedMission {
         let second = self.second.as_ref().map(|second| second.view());
         let mut views = [first, second.unwrap_or_default()];
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
-            view.ammo = weapon.ammo();
+            view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {
-                view.health = versus.health(slot);
-                view.versus = versus.status(slot);
+                view.status.health = versus.health(slot);
+                view.status.versus = versus.status(slot);
                 if !versus.alive(slot) {
                     // Nobody sees a dead player's figure or its aim marker.
                     view.pose = None;
@@ -295,6 +336,8 @@ impl Retained for LoadedMission {
         views
     }
     fn begin_frame(&mut self, request: frame::Request) {
+        // A paced-out request keeps its event for the next frame that runs.
+        self.hud_event = request.hud_event.or(self.hud_event.take());
         self.frame_input = Some(request);
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
@@ -322,6 +365,12 @@ impl Retained for LoadedMission {
         if let Some(second) = &mut self.second {
             second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
         }
+        if self.versus.is_none() {
+            let device = players[0].map_or(ge_core::input::ControlDevice::Remote, |local| {
+                local.input.device
+            });
+            self.hud_pass(device, input.step.seconds_step);
+        }
         let hits = self.weapon_pass(&request, input.step.seconds_step)?;
         self.versus_pass(hits, &request, input.step.seconds_step)
     }
@@ -331,6 +380,9 @@ impl Retained for LoadedMission {
     fn weapon_evidence(&self) -> [Option<super::live_weapon::Evidence>; MAX_PLAYERS] {
         let two = self.second.is_some();
         std::array::from_fn(|slot| (slot == 0 || two).then(|| self.weapons[slot].evidence()))
+    }
+    fn take_hud(&mut self) -> Option<frame::HudFrame> {
+        self.hud_frame.take()
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -459,6 +511,9 @@ pub(super) fn spawn(
         let second = (local.players > 1)
             .then(|| super::second::Second::build(stage))
             .transpose()?;
+        let hud = LiveHud::load(&mut assets)
+            .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
+            .ok();
         Ok(LoadedMission {
             _assets: assets,
             context,
@@ -470,6 +525,9 @@ pub(super) fn spawn(
             frame_input: None,
             weapons: Default::default(),
             duel: Default::default(),
+            hud,
+            hud_event: None,
+            hud_frame: None,
         })
     })
 }
@@ -654,6 +712,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.movement = retained.movement_evidence();
     receipt.versus = retained.versus_evidence();
     receipt.player = retained.player_progress();
+    receipt.hud = retained.take_hud();
     Ok(())
 }
 

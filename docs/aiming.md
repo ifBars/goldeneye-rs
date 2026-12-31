@@ -31,8 +31,9 @@ tried and removed: the maintainer did not like how it felt.
   faster.
 - `frame::Receipt::aim` carries the aim point beside the camera. `AimPoint` is a
   screen fraction (the original pointer) or yaw and pitch from the camera.
-  `AimPoint::on_screen` projects it for the window. A plain dot marks it in
-  `centred` until the original reticle is drawn.
+  `AimPoint::on_screen` projects it for the window. A native
+  [reticle](tutorial-hud.md#reticle-ammunition-and-health) marks it in every
+  style; it is not the original art.
 
 ## Two players
 

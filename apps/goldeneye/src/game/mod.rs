@@ -6,6 +6,7 @@ mod duel;
 mod evidence;
 mod frame;
 mod host_aim;
+pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
 pub(crate) mod live_weapon;
@@ -17,6 +18,7 @@ pub(crate) mod profile;
 mod resource_states;
 mod second;
 pub(crate) mod split;
+pub(crate) mod status;
 pub(crate) mod versus;
 pub mod view;
 mod world;
@@ -60,6 +62,8 @@ pub struct Controller {
     players: usize,
     /// The multiplayer level a split screen loads.
     versus_level: u32,
+    hud: Vec<ge_render::frontend::Layer>,
+    hud_probe: live_hud::probe::Script,
     /// The gun players start with; a single player goes without by default.
     weapon: Option<ge_core::combat::WeaponSpec>,
     /// The gun split-screen players carry when no other is chosen.
@@ -88,6 +92,8 @@ impl Controller {
             views: Default::default(),
             players: 1,
             versus_level: versus::DEFAULT_LEVEL,
+            hud: Vec::new(),
+            hud_probe: Default::default(),
             weapon: None,
             versus_weapon: None,
             duel_probe: false,
@@ -99,6 +105,12 @@ impl Controller {
             failed: 0,
             retired_worker_failures: 0,
         }
+    }
+
+    /// Authored HUD events for bounded developer probes.
+    pub(crate) fn with_hud_probe(mut self, probe: live_hud::probe::Script) -> Self {
+        self.hud_probe = probe;
+        self
     }
 
     pub fn set_versus_level(&mut self, level: u32) {
@@ -169,6 +181,7 @@ impl Controller {
         );
         self.render_world = None;
         self.views = Default::default();
+        self.hud.clear();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -257,12 +270,16 @@ impl Controller {
                         self.fail(FailureCategory::Worker);
                     }
                 }
-                Ok(loading::Event::Frame(receipt)) => {
+                Ok(loading::Event::Frame(mut receipt)) => {
                     if !self.frame.in_flight {
                         self.fail(FailureCategory::Worker);
                         continue;
                     }
                     self.frame.completed(&receipt);
+                    // Paced-out requests keep the previous frame's layers.
+                    if let Some(hud) = receipt.hud.take() {
+                        self.hud = hud.layers;
+                    }
                     ensure!(
                         receipt
                             .views
@@ -321,6 +338,7 @@ impl Controller {
         }
         self.render_world = None;
         self.views = Default::default();
+        self.hud.clear();
         self.frame.cancelled();
     }
 
@@ -333,6 +351,7 @@ impl Controller {
         self.world_hooks.invalidate();
         self.render_world = None;
         self.views = Default::default();
+        self.hud.clear();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -371,6 +390,7 @@ impl Controller {
         let Some(worker) = self.current.as_ref() else {
             return Ok(false);
         };
+        let hud_event = self.hud_probe.due(self.frame.ran);
         match worker.frames.try_send(frame::Request {
             requested_at,
             players,
@@ -379,8 +399,12 @@ impl Controller {
                 .weapon
                 .or(self.versus_weapon.filter(|_| self.players > 1)),
             duel_probe: self.duel_probe,
+            hud_event,
         }) {
             Ok(()) => {
+                if hud_event.is_some() {
+                    self.hud_probe.sent();
+                }
                 self.frame.requested();
                 Ok(true)
             }
@@ -397,6 +421,11 @@ impl Controller {
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.views[0].camera
+    }
+
+    /// The live mission HUD on the 640x480 reference canvas.
+    pub(crate) fn hud_layers(&self) -> &[ge_render::frontend::Layer] {
+        &self.hud
     }
 
     /// One view per local player.

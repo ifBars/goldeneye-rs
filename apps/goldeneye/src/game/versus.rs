@@ -25,6 +25,8 @@ pub(crate) struct Evidence {
     pub spawn_points: usize,
     pub spawns: u32,
     pub deaths: u32,
+    /// The least health each player was hurt to without dying.
+    pub lowest_health: [Option<f32>; MAX_PLAYERS],
     pub matches_ended: u32,
     pub scores: [i32; MAX_PLAYERS],
 }
@@ -110,6 +112,14 @@ impl Versus {
             }
         }
         let mut events = self.game.apply_hits(&hits)?;
+        for hit in &hits {
+            let health = self.game.health(hit.victim).filter(|left| *left > 0.);
+            let lowest = &mut self.evidence.lowest_health[hit.victim];
+            *lowest = match (*lowest, health) {
+                (Some(old), Some(new)) => Some(old.min(new)),
+                (old, new) => old.or(new),
+            };
+        }
         let poses = poses.map(|pose| Pose {
             position: pose.position,
             yaw: pose.yaw,

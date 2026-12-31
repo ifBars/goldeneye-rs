@@ -24,13 +24,9 @@ pub(crate) struct PlayerView {
     pub aim: Option<AimPoint>,
     /// Where others see the player; `None` while dead.
     pub pose: Option<PlayerPose>,
-    /// Rounds of the gun in hand.
-    pub ammo: Option<ge_core::combat::Ammo>,
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
-    /// Fraction of full health, in a match.
-    pub health: Option<f32>,
-    pub versus: Option<ge_core::versus::VersusStatus>,
+    pub status: super::status::PlayerStatus,
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two

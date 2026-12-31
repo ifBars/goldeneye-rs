@@ -80,6 +80,11 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Developer-only HUD events, counted in completed mission frames:
+    /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
+    /// token). They bypass the mission's own triggers.
+    #[arg(long, value_name = "EVENT", requires_all = ["frames", "mute"])]
+    pub dev_hud: Vec<String>,
     /// Aim option value the pointer turn uses. The host default, 0, pitches
     /// with the pointer. The fresh profile stores 1 (`8022c160`, profile
     /// +0x15c), which levels the pitch unless aiming.
@@ -200,6 +205,12 @@ impl Assets {
             credits_texture,
             fonts.decode_texture(credits_texture, 0, 0)?,
         );
+        // The in-mission HUD draws with these atlases on the same device. Its
+        // absence must not stop the menus; the mission reports the HUD fault.
+        match crate::hud::font_images(&fonts) {
+            Ok(hud) => images.extend(hud),
+            Err(error) => eprintln!("mission HUD fonts unavailable: {error:#}"),
+        }
         images.insert(
             0,
             RgbaImage {
@@ -226,6 +237,12 @@ impl Assets {
             credits_font,
             credits_texture,
         })
+    }
+    pub(crate) fn text_width(&self, text: &str, height: f32) -> f32 {
+        text.encode_utf16()
+            .filter_map(|code| self.font.body.glyph(code))
+            .map(|g| f32::from(g.width) * height / f32::from(g.height.max(1)))
+            .sum()
     }
     pub(crate) fn text(
         &self,
@@ -375,6 +392,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     );
     let movement_probe = (!options.dev_movement_stick.is_empty())
         .then(|| [options.dev_movement_stick[0], options.dev_movement_stick[1]]);
+    let hud_probe = crate::game::live_hud::probe::Script::parse(&options.dev_hud)?;
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let session = crate::menu::session::Session::open(options.settings_file, options.menu_inputs)?;
@@ -412,7 +430,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
-    let mut game = crate::game::Controller::new(path, profile);
+    let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_weapon);
     game.set_duel_probe(options.dev_versus_duel);

@@ -33,6 +33,15 @@ pub(super) struct Request {
     pub weapon: Option<ge_core::combat::WeaponSpec>,
     /// Developer probe: the first player shoots the second.
     pub duel_probe: bool,
+    /// A bounded developer probe's HUD event.
+    pub hud_event: Option<super::live_hud::probe::Event>,
+}
+
+/// The HUD one in-mission frame produced.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct HudFrame {
+    pub layers: Vec<ge_render::frontend::Layer>,
+    pub evidence: super::live_hud::Evidence,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +58,8 @@ pub(super) struct Receipt {
     pub versus: Option<super::versus::Evidence>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
+    /// Present when this request ran an in-mission frame with a loaded HUD.
+    pub hud: Option<HudFrame>,
 }
 
 pub(super) struct WorkerLoop<C> {
@@ -118,6 +129,7 @@ impl<C> WorkerLoop<C> {
             loader: None,
             movement: None,
             player: None,
+            hud: None,
         }
     }
 }
@@ -150,6 +162,8 @@ pub struct Evidence {
     pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
+    /// The text HUD, once a frame advanced it.
+    pub hud: Option<super::live_hud::Evidence>,
     pub scope: &'static str,
 }
 
@@ -183,6 +197,9 @@ impl Evidence {
         }
         for (slot, weapon) in receipt.weapons.iter().enumerate() {
             self.weapons[slot] = weapon.or(self.weapons[slot]);
+        }
+        if let Some(hud) = &receipt.hud {
+            self.hud = Some(hud.evidence.clone());
         }
         if receipt.player.is_some() {
             self.player = receipt.player;
