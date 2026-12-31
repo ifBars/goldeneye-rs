@@ -119,6 +119,21 @@ impl Rack {
     }
 }
 
+/// The identity of a gun, bare, from its row key.
+pub fn identity(assets: &mut GameAssets, row_keys: &[u32]) -> Result<Vec<Option<GunId>>> {
+    let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
+    row_keys
+        .iter()
+        .map(|&key| {
+            let row = weapon_metadata::find_combat_row(&guns, key, ROW_LIMIT)?;
+            Ok(row.map(|row| GunId {
+                inventory_key: row.inventory_key,
+                attachments: 0,
+            }))
+        })
+        .collect()
+}
+
 /// The arm animations, which time reloads and switches.
 struct Arms {
     animations: Edb,

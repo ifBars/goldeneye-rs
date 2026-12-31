@@ -6,8 +6,8 @@ use anyhow::Result;
 use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
-        Accuracy, Ammo, Arsenal, Board, Body, Controls, Gun, Handling, Shot, ShotEnd, Sights,
-        Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Falloff, Gun, Handling, Shot, ShotEnd,
+        Sights, Steadiness, StepEvents, nearest_board, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -161,6 +161,11 @@ impl LiveWeapon {
 
     pub fn armed(&self) -> bool {
         self.guns.held().is_some()
+    }
+
+    /// What the gun in hand does to a mission's enemies.
+    pub fn mission_damage(&self) -> Option<Falloff> {
+        Some(self.guns.held()?.spec().mission_damage)
     }
 
     pub fn ammo(&self) -> Option<Ammo> {
