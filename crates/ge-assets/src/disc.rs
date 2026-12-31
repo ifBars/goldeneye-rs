@@ -76,16 +76,13 @@ impl GameDisc {
             };
             if node.is_dir() {
                 let end = node.length() as usize;
-                ensure!(
-                    end > index && end <= fst.nodes.len(),
-                    "invalid directory range for {path}"
-                );
-                ensure!(
-                    directories
-                        .last()
-                        .is_none_or(|(parent_end, _)| end <= *parent_end),
-                    "directory escapes parent: {path}"
-                );
+                validate_directory(
+                    index,
+                    end,
+                    fst.nodes.len(),
+                    directories.last().map(|d| d.0),
+                    &path,
+                )?;
                 directories.push((end, path));
             } else if node.is_file() {
                 files.push(DiscFile {
@@ -163,6 +160,24 @@ impl GameDisc {
         stream.read_exact(&mut data)?;
         Ok(data)
     }
+}
+
+fn validate_directory(
+    index: usize,
+    end: usize,
+    total: usize,
+    parent: Option<usize>,
+    path: &str,
+) -> Result<()> {
+    ensure!(
+        end > index && end <= total,
+        "invalid directory range for {path}"
+    );
+    ensure!(
+        parent.is_none_or(|limit| end <= limit),
+        "directory escapes parent: {path}"
+    );
+    Ok(())
 }
 
 fn validate_component(name: &str) -> Result<()> {
