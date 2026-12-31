@@ -49,6 +49,8 @@ pub struct Node {
     pub(super) shape_attached: bool,
     /// The owned script VM (+0x84), when the runtime runs it.
     pub(super) script: Option<Box<Vm>>,
+    /// The current VM halted under `HaltPolicy::Continue` and is not run again.
+    pub(super) script_halted: bool,
 }
 
 impl Node {
@@ -84,6 +86,10 @@ impl Node {
     }
     pub fn script(&self) -> Option<&Vm> {
         self.script.as_deref()
+    }
+    /// The owned script stopped at a missing input and will not resume.
+    pub fn script_halted(&self) -> bool {
+        self.script_halted
     }
     pub fn attached(&self) -> Option<ItemHandle> {
         self.attached

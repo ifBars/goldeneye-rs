@@ -2,8 +2,8 @@
 //! virtual slots) and the shared dispatch context.
 
 use super::{
-    AnimatorStart, Applied, AttachedOp, AttachedOutcome, Event, Graph, Halt, Host, Link, Message,
-    Pending, PendingRequest, Response, Work, flags,
+    AnimatorStart, Applied, AttachedOp, AttachedOutcome, Event, Graph, Halt, HaltPolicy, Host,
+    Link, Message, Pending, PendingRequest, Response, Work, flags,
 };
 use crate::mission::trigger_handlers::{LevelChange, Request};
 use crate::mission::trigger_scripts::{CreateError, Limits, Program, Vm, program::events};
@@ -85,6 +85,9 @@ pub struct Cx<'a> {
     pub(super) requests: &'a mut Vec<PendingRequest>,
     pub(super) level_change: &'a mut Option<LevelChange>,
     pub(super) script_limits: Limits,
+    pub(super) halt_policy: HaltPolicy,
+    pub(super) stalls: &'a mut Vec<Halt>,
+    pub(super) stalls_dropped: &'a mut usize,
     pub(super) depth: usize,
 }
 
@@ -102,6 +105,31 @@ impl<'a> Cx<'a> {
             self.events.push(event);
         } else {
             *self.events_dropped += 1;
+        }
+    }
+
+    /// Ends a halt here under [`HaltPolicy::Continue`], keeping it as a stall.
+    pub(super) fn confine(&mut self, result: Result<(), Halt>) -> Result<(), Halt> {
+        match result {
+            Err(halt) if self.halt_policy == HaltPolicy::Continue => {
+                if self.stalls.len() < super::pass::STALL_LIMIT {
+                    self.stalls.push(halt);
+                } else {
+                    *self.stalls_dropped += 1;
+                }
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
+    /// [`Self::confine`] for a step inside a delivery chain. The delivery bound
+    /// unwinds the whole chain: confining it at each level would retry the
+    /// remaining links of every trigger in a message cycle.
+    pub(super) fn confine_step(&mut self, result: Result<(), Halt>) -> Result<(), Halt> {
+        match result {
+            Err(halt) if halt.reason == Pending::DeliveryDepth => Err(halt),
+            other => self.confine(other),
         }
     }
 
@@ -186,6 +214,11 @@ impl<'a> Cx<'a> {
     /// Delivers one message to a link target, applying its result. Dead and
     /// null targets are skipped.
     pub fn deliver(&mut self, from: TriggerId, link: Link, message: Message) -> Result<(), Halt> {
+        let delivered = self.deliver_own(from, link, message);
+        self.confine_step(delivered)
+    }
+
+    fn deliver_own(&mut self, from: TriggerId, link: Link, message: Message) -> Result<(), Halt> {
         let target = match link {
             Link::Null => return Ok(()),
             Link::Blocked { ordinal } => {
@@ -278,7 +311,9 @@ impl<'a> Cx<'a> {
                 Ok(())
             }
             Ok(vm) => {
-                self.graph.node_mut(id).script = Some(Box::new(vm));
+                let node = self.graph.node_mut(id);
+                node.script = Some(Box::new(vm));
+                node.script_halted = false;
                 self.run_script(id, |vm, host| vm.post(events::CREATE, host).map(drop))
             }
         }
@@ -317,6 +352,7 @@ impl<'a> Cx<'a> {
                 let node = self.graph.node_mut(id);
                 node.animator = Some(instance);
                 node.script = Some(Box::new(vm));
+                node.script_halted = false;
                 self.run_script(id, |vm, host| vm.post(events::CREATE, host).map(drop))?;
                 // The creation run can deactivate its own trigger.
                 if self.graph.node(id).animator != Some(instance) {

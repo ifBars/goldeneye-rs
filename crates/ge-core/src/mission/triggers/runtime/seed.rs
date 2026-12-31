@@ -175,6 +175,7 @@ impl NodeSeed {
             kind_seed: self.kind_seed,
             shape_attached: self.shape_attached,
             script: None,
+            script_halted: false,
         }
     }
 }
