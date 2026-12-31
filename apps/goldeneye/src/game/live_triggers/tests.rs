@@ -328,6 +328,10 @@ fn a_generics_sequence_drives_its_own_script() {
     }
     let evidence = level.evidence();
     assert_eq!(evidence.objectives_by_state, BTreeMap::from([(1, 1)]));
+    let [change] = &evidence.objective_changes[..] else {
+        panic!("{:?}", evidence.objective_changes);
+    };
+    assert!(change.pass > 200 && change.state == 1);
     assert_eq!(evidence.sequences_playing, 0);
     let node = level.runtime.graph().get(id(GOAL)).unwrap();
     assert_eq!(node.attached(), None);

@@ -262,6 +262,8 @@ impl LiveTriggers {
                 resources,
             },
         );
+        let records = self.state.objectives.iter().flat_map(|o| o.records());
+        self.state.tally.objectives(self.passes, records);
         for report in &reports {
             self.state
                 .tally
@@ -295,6 +297,7 @@ impl LiveTriggers {
                 .as_ref()
                 .map_or(0, |objectives| objectives.records().len()),
             objectives_by_state: objectives,
+            objective_changes: self.state.tally.objective_changes.clone(),
             hud_requests: self.hud_requests,
             sequences_playing: self.state.playing.len(),
             sequence_busy: self.state.sequence_busy,

@@ -138,13 +138,16 @@ The opening objectives hang on a sequence. The StartPoint's script enables a
 Generic without a radius, which activates at once and creates the sequence its
 `+0x78` names. That sequence messages the Generic back, and the Generic's script
 sets the first objective and, some seconds later, the second. The host plays such
-sequences since the last hidden run of the real Tutorial, in which no objective
-started, so this chain is tested with authored data only. The second objective
+sequences. In hidden runs of the real Tutorial at `cd5f891` the Generic activated
+on the first pass and received both messages, at passes 1 and 366. More
+objectives changed state than those two (two in state 1, four in state 2), which
+is not explained yet. The second objective
 waits for the P99 of a `Range27`, which the host cannot give yet.
 
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
-`unread_sequences` each sequence with its reason, and `timeline` the pass at
+`unread_sequences` each sequence with its reason, `objective_changes` every
+objective's state changes, and `timeline` the pass at
 which each trigger first activated, received a message, finished or stalled.
 
 On a [split screen](split-screen.md) the triggers see the first player only.
