@@ -46,8 +46,8 @@ The original main menu has a Select Profile entry, and the player constructor
 reads the profile name. Profiles are therefore part of the reconstruction, not
 only a host feature. They also unblock the critical path.
 
-**Status:** the known record fields and the rules of a host profile page are in
-`ge-core::profile`; nothing stores or selects a profile yet. See
+**Status:** profiles with a name and an aiming style are saved on Windows, chosen
+in Select Profile and asked for on the first launch. See
 [player profiles](profiles.md), which lists what still needs analysis.
 
 ### 1a. Reconstruct the original profile model

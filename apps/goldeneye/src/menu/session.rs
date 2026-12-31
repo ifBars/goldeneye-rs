@@ -1,8 +1,11 @@
 //! Menu input application, bounded developer probes and debounced preferences.
 use super::preferences::Preferences;
-use crate::frontend_playback::Playback;
+use crate::{
+    frontend_playback::Playback,
+    profiles::{Closed, Profiles},
+};
 use anyhow::Result;
-use ge_core::frontend::{Effect, Input, Screen, Settings, State};
+use ge_core::frontend::{Command, Effect, Input, Screen, Settings, State};
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -51,6 +54,10 @@ pub struct Evidence {
 }
 pub struct Session {
     pub state: State,
+    pub profiles: Profiles,
+    /// A split screen waiting for the second player's answers.
+    waiting: Option<Command>,
+    ready: Option<Command>,
     preferences: Preferences,
     changed_at: Option<Instant>,
     writes: u64,
@@ -59,10 +66,17 @@ pub struct Session {
     screen_started: Instant,
 }
 impl Session {
-    pub fn open(path: Option<PathBuf>, inputs: Vec<ProbeInput>) -> Result<Self> {
+    pub fn open(
+        path: Option<PathBuf>,
+        inputs: Vec<ProbeInput>,
+        profiles: Profiles,
+    ) -> Result<Self> {
         let (preferences, settings) = Preferences::open(path)?;
         Ok(Self {
             state: State::with_settings(false, settings),
+            profiles,
+            waiting: None,
+            ready: None,
             preferences,
             changed_at: None,
             writes: 0,
@@ -74,13 +88,22 @@ impl Session {
     pub fn elapsed(&self) -> f64 {
         self.screen_started.elapsed().as_secs_f64()
     }
+    /// Drains one accepted request. The first split screen asks who the second
+    /// player is before it starts.
+    pub fn take_command(&mut self) -> Option<Command> {
+        if let Some(command) = self.ready.take() {
+            return Some(command);
+        }
+        let command = self.state.take_command()?;
+        if matches!(command, Command::SplitScreen(_)) && self.profiles.ask(1) {
+            self.waiting = Some(command);
+            return None;
+        }
+        Some(command)
+    }
     pub fn input(&mut self, input: Input, playback: &mut Playback) -> Result<Effect> {
         let before = *self.state.settings();
-        let screen = self.state.screen();
-        let effect = self.state.input(input);
-        if self.state.screen() != screen {
-            self.screen_started = Instant::now();
-        }
+        let effect = self.step(input);
         if before != *self.state.settings() {
             self.changed_at = Some(Instant::now());
             playback.set_settings(*self.state.settings())?;
@@ -88,15 +111,53 @@ impl Session {
         playback.menu_effect(effect)?;
         Ok(effect)
     }
+    fn step(&mut self, input: Input) -> Effect {
+        if self.profiles.page().is_some() {
+            return self.profile_input(input);
+        }
+        let screen = self.state.screen();
+        let effect = self.state.input(input);
+        if self.state.screen() != screen {
+            self.screen_started = Instant::now();
+            if self.state.screen() == Screen::SelectProfile {
+                self.profiles.open_list();
+            }
+        }
+        effect
+    }
+    fn profile_input(&mut self, input: Input) -> Effect {
+        let (effect, closed) = self.profiles.input(input);
+        match closed {
+            None => {}
+            Some(Closed::Answered) => self.ready = self.waiting.take(),
+            Some(Closed::Backed) => {
+                let cancelled = self.waiting.take().is_some();
+                if cancelled || self.state.screen() == Screen::SelectProfile {
+                    self.state.input(Input::Back);
+                }
+            }
+        }
+        effect
+    }
     pub fn select(&mut self, index: usize, playback: &mut Playback) -> Result<bool> {
-        let previous = self.state.selected_index();
-        if !self.state.select_index(index) {
+        let previous = self.selected_index();
+        let selected = match self.profiles.page_mut() {
+            Some(page) => page.select_index(index),
+            None => self.state.select_index(index),
+        };
+        if !selected {
             return Ok(false);
         }
-        if previous != self.state.selected_index() {
+        if previous != self.selected_index() {
             playback.menu_effect(Effect::Navigate)?;
         }
         Ok(true)
+    }
+    fn selected_index(&self) -> usize {
+        match self.profiles.page() {
+            Some(page) => page.cursor(),
+            None => self.state.selected_index(),
+        }
     }
     pub fn tick(&mut self, frames: u32) -> Result<Option<ProbeInput>> {
         if self
@@ -132,7 +193,11 @@ impl Session {
             writes: self.writes,
             dirty: self.changed_at.is_some(),
             probe: self.probe,
-            scope: "Source-backed menu rows and slider values with host input and versioned Windows preferences. Developer inputs use the same handler; no OS input automation or original runtime comparison. Wii saves/profiles and unavailable leaves remain unimplemented.",
+            scope: "Source-backed menu rows and slider values with host input and versioned Windows preferences. Developer inputs use the same handler; no OS input automation or original runtime comparison. Host profile pages stand in for the original ones; Wii saves and unavailable leaves remain unimplemented.",
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/session.rs"]
+mod tests;

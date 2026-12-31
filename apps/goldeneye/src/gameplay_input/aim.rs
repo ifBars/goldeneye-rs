@@ -4,13 +4,13 @@
 //! the Wii Remote pointer. `Centred` and `Free` are native extensions and
 //! read relative mouse motion instead (see `docs/aiming.md`).
 use ge_core::input::FreeAim;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Mouse travel per count at sensitivity 1: 0.04 degrees, so a full turn takes
 /// about 29 cm at 800 counts per inch.
 pub const RADIANS_PER_COUNT: f64 = 0.04 * std::f64::consts::PI / 180.;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum AimStyle {
     /// The cursor's distance from the screen centre turns the view.
@@ -26,8 +26,7 @@ impl AimStyle {
     pub const fn next(self) -> Self {
         match self {
             Self::Original => Self::Centred,
-            Self::Centred => Self::Free,
-            Self::Free => Self::Original,
+            Self::Centred | Self::Free => Self::Original,
         }
     }
 
