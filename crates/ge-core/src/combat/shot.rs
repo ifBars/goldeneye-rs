@@ -128,6 +128,49 @@ pub fn resolve_shot(shot: &Shot, world: Option<f32>, bodies: &[(usize, Body)]) -
     }
 }
 
+/// An upright target board, as a box along the world axes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Board {
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+}
+
+/// The first board a shot meets before `limit` and its distance. Like a player,
+/// a board loses a tie against the level.
+pub fn nearest_board(
+    shot: &Shot,
+    limit: Option<f32>,
+    boards: impl IntoIterator<Item = Board>,
+) -> Option<(usize, f32)> {
+    let limit = limit.map_or(shot.range, |distance| distance.min(shot.range));
+    boards
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, board)| Some((index, board_entry(shot, &board)?)))
+        .filter(|(_, distance)| *distance < limit)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Distance at which a shot enters a box; zero from inside.
+fn board_entry(shot: &Shot, board: &Board) -> Option<f32> {
+    let (mut from, mut to) = (0f32, f32::INFINITY);
+    for axis in 0..3 {
+        let (origin, step) = (shot.origin[axis], shot.direction[axis]);
+        let (low, high) = (board.low[axis], board.high[axis]);
+        if step == 0. {
+            if !(low..=high).contains(&origin) {
+                return None;
+            }
+            continue;
+        }
+        let near = (low - origin) / step;
+        let far = (high - origin) / step;
+        from = from.max(near.min(far));
+        to = to.min(near.max(far));
+    }
+    (from <= to).then_some(from)
+}
+
 /// Distance at which a unit ray enters an upright capsule; zero from inside.
 fn capsule_entry(origin: [f32; 3], direction: [f32; 3], body: &Body) -> Option<f32> {
     let radius = body.radius;

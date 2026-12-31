@@ -76,6 +76,10 @@ impl Node {
     pub fn property_mask(&self) -> u32 {
         self.property_mask
     }
+    /// The item or script definition the trigger names.
+    pub fn word78(&self) -> u32 {
+        self.word78
+    }
     pub fn numeric(&self) -> &[u32; 16] {
         &self.numeric
     }

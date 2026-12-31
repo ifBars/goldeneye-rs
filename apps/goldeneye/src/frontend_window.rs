@@ -23,7 +23,7 @@ use ge_core::frontend_sequence::Stage;
 use ge_render::frontend::{Fit, Frontend, Layer, Quad};
 use ge_render::{
     GpuScene, ViewTarget,
-    figure::{Figure, Figures},
+    figure::{Figure, Figures, Shape},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -272,6 +272,9 @@ struct GameplayPresentation<'a> {
 /// Stand-in colors for the first and second player's figures.
 const PLAYER_COLORS: [[f32; 3]; 2] = [[0.25, 0.5, 1.], [1., 0.45, 0.1]];
 
+const BOARD_COLOR: [f32; 3] = [0.9, 0.9, 0.85];
+const GUN_COLOR: [f32; 3] = [0.95, 0.85, 0.3];
+
 impl GameplayGpu {
     /// Draws each player's view into its own part of the targets, which are
     /// `size` pixels.
@@ -304,13 +307,35 @@ impl GameplayGpu {
                 .filter_map(|(other, view)| {
                     let pose = view.pose?;
                     Some(Figure {
+                        shape: Shape::Player,
                         feet: pose.position,
                         yaw: pose.yaw,
                         height: ge_core::combat::Body::player(pose.position, view.crouch).height
                             / ge_core::combat::STAND_IN_BODY.height,
+                        size: [1.; 2],
                         color: PLAYER_COLORS[other],
                     })
                 })
+                .chain(view.guns.iter().flatten().map(|&feet| Figure {
+                    shape: Shape::Gun,
+                    feet,
+                    yaw: 0.6,
+                    color: GUN_COLOR,
+                    height: 1.,
+                    size: [1.; 2],
+                }))
+                .chain(view.boards.iter().flatten().map(|board| {
+                    let size: [f32; 3] = std::array::from_fn(|i| board.high[i] - board.low[i]);
+                    let middle = |axis: usize| (board.low[axis] + board.high[axis]) / 2.;
+                    Figure {
+                        shape: Shape::Board,
+                        feet: [middle(0), board.low[1], middle(2)],
+                        yaw: 0.,
+                        height: size[1],
+                        size: [size[0], size[2]],
+                        color: BOARD_COLOR,
+                    }
+                }))
                 .collect::<Vec<_>>();
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);

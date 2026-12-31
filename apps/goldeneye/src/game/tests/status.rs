@@ -108,3 +108,22 @@ fn readouts_stay_inside_every_view() {
         }
     }
 }
+
+#[test]
+fn a_pickup_is_named_once_with_its_shadow() {
+    use crate::game::pickups::Note;
+    for (note, text) in [
+        (Note::Swap("E"), "E  Swap weapon"),
+        (Note::Ammunition, "Ammo picked up"),
+        (Note::Swapped, "Weapon swapped"),
+    ] {
+        let (_, lines) = draw(
+            PlayerStatus {
+                pickup: Some(note),
+                ..Default::default()
+            },
+            [640, 480],
+        );
+        assert_eq!(lines, [text, text]);
+    }
+}

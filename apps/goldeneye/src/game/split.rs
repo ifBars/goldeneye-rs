@@ -29,6 +29,10 @@ pub(crate) struct PlayerView {
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
+    /// Guns on the ground, the same for every player.
+    pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
+    /// Target boards that wait for a shot.
+    pub boards: [Option<ge_core::combat::Board>; ge_render::figure::MAX_BOARDS],
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two

@@ -79,6 +79,11 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Sends the first player of `--dev-versus-duel` to every gun the second
+    /// one drops. Both carry one gun, and the second one's changes each time,
+    /// so drops give ammunition and ask for swaps in turn.
+    #[arg(long, requires = "dev_versus_duel")]
+    pub dev_duel_collect: bool,
     /// Developer-only HUD events, counted in completed mission frames:
     /// FRAME:hint:ROW (sorted hint table row) or FRAME:notice:TOKEN (hex text
     /// token). They bypass the mission's own triggers.
@@ -440,6 +445,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     game.arm(weapon);
     game.arm_versus(versus_guns);
     game.set_duel_probe(options.dev_versus_duel);
+    game.set_duel_collect(options.dev_duel_collect);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
     }
