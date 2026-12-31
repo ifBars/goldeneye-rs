@@ -5,6 +5,7 @@ mod actors;
 mod evidence;
 mod frame;
 mod host_aim;
+mod live_fall;
 mod live_input;
 mod live_movement;
 pub(crate) mod live_weapon;

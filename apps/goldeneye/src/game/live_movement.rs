@@ -254,6 +254,7 @@ pub(super) struct LiveMovement {
     look: Option<Look>,
     body: Option<PathBody>,
     motion: PlayerMotion,
+    fall: super::live_fall::LiveFall,
     collision: StaticCollisionWorld,
     evidence: Evidence,
     pending: BTreeSet<&'static str>,
@@ -288,6 +289,7 @@ impl LiveMovement {
                 local_velocity_copy: ZERO,
                 accumulated_displacement: ZERO,
             },
+            fall: Default::default(),
             evidence: Evidence {
                 static_maps: collision.maps.len(),
                 pending: UNBOUND.to_vec(),
@@ -311,6 +313,12 @@ impl LiveMovement {
     /// The device and buttons of the latest frame that read input.
     pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
         self.held
+    }
+
+    /// Damage from falls since the last call, as a fraction of full health.
+    #[expect(dead_code, reason = "The match rules will read it.")]
+    pub fn take_fall_damage(&mut self) -> Option<f32> {
+        self.fall.take_damage()
     }
 
     pub fn step(
@@ -566,6 +574,11 @@ impl LiveMovement {
         // 8012a1d0 with +0x57c clear.
         self.motion.dt = dt;
         self.motion.local_velocity = velocity.local_velocity;
+        if let Some(displacement) = self.fall.displacement(dt) {
+            // 80121500 replaces the steered velocity while airborne.
+            self.motion.local_velocity = ZERO;
+            self.motion.world_displacement = displacement;
+        }
         self.motion.angular_velocity = [0., yaw_velocity, 0., 0.];
         self.motion.mode_hash = facts.primary_mode;
         let item = owners.item;
@@ -640,6 +653,10 @@ impl LiveMovement {
             pose.position[1] - before4[1],
             pose.position[2] - before4[2],
         ];
+        if dt > 0. {
+            let velocity = std::array::from_fn(|i| (pose.position[i] - before4[i]) / dt);
+            self.fall.observe(body, velocity, dt);
+        }
         if body.contact & CONTACT_GROUND != 0 {
             self.evidence.grounded_frames += 1;
             if self.evidence.last_step[1].abs() <= 1e-4 {
