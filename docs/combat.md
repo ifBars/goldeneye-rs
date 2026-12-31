@@ -18,6 +18,28 @@ the heights that divide the body are authored.
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
 
+## Pickups
+
+`Loadout` is what one player carries, and `Ground` holds the dropped guns every
+player shares. The rules come from a static reading of the original's pickup
+routines and are not connected to the mission yet.
+
+- A dropped gun is in reach below 1.5 units of distance and of height; the
+  nearest wins. If the player owns that gun, its rounds go to their reserve up to
+  the limit, and it disappears if the attachments match too. Otherwise Use swaps
+  it for the gun in hand, which drops with its exact contents.
+- A gun placed in a level is granted without a button while fewer than three
+  guns are carried. With three, Use swaps. An owned gun gives its rounds once and
+  is used up only if its attachments match.
+- With a gadget in hand, the next real gun is the one given up. Gadgets and
+  grenades do not count towards the three.
+- `random_fill` gives the ammunition of placed guns that ask for a random fill.
+
+Chosen here, not read: Use needs a fresh press; an owned dropped gun that has
+nothing to give stays; a dropped gun is granted to an unarmed player on Use; a
+placed copy with other attachments is granted whole while a slot is free;
+launcher rounds are never pooled; and at most 32 guns lie on the ground.
+
 ## In the mission
 
 `apps/goldeneye/src/game/live_weapon.rs` keeps one `LiveWeapon` per player and
@@ -46,5 +68,5 @@ the pistol.
 ## Not done
 
 - The original weapon rows, spread, recoil, damage zones and sounds.
-- Weapon switching, pickups and grenades.
+- Weapon switching and grenades. Pickups have rules but no live connection.
 - A weapon model, muzzle flash and the ammunition display.
