@@ -34,11 +34,13 @@ fn message_commands_keep_their_frame_message_and_selector() {
     assert_eq!(sequence.frames_per_second, 30.0);
     assert_eq!(sequence.unread_commands, 0);
     assert_eq!(
-        sequence.messages,
-        [SequenceMessage {
+        sequence.commands,
+        [SequenceCommand {
             frame: 40,
-            message: 0x4108_0022,
-            selector: 0x4901_0008
+            action: SequenceAction::Message {
+                message: 0x4108_0022,
+                selector: 0x4901_0008
+            }
         }]
     );
 }
@@ -54,24 +56,57 @@ fn unrecognised_operands_are_counted_and_never_guessed() {
             &[0x1600_0060, 0x4108_0022, 0x4108_0021, 0x4901_0000],
         ),
     ]);
-    assert!(sequence.messages.is_empty());
+    assert!(sequence.commands.is_empty());
     assert_eq!(sequence.unread_commands, 3);
 }
 
 #[test]
-fn hold_commands_keep_their_frame_and_resource() {
+fn waits_keep_their_place_and_what_they_wait_for() {
+    let seconds = |value: f32| value.to_bits();
     let sequence = read(&[
-        (0x0b, 9, &[0x1600_0054, 1, 0x4200_0033]),
-        (0x0b, 12, &[0x1600_0054, 1]),
+        (0x0b, 1, &[0x1600_0004, 0, u32::MAX]),
+        (0x0b, 2, &[0x1600_0004, 0, 0x4108_0022]),
+        (0x0b, 3, &[0x1600_0054, 1, 0x4200_0033]),
+        (0x0b, 4, &[0x1600_0007]),
+        (0x0b, 5, &[0x1600_0008]),
+        (0x0b, 6, &[0x1600_003a, 0, 7]),
+        (0x0b, 7, &[0x1600_003b, 0, seconds(1.5)]),
+        (0x0b, 8, &[0x1600_0070, 0, seconds(0.), seconds(2.)]),
+        (0x0b, 9, &[0x1600_0005]),
+        (0x0b, 10, &[0x1600_0017]),
+        (0x0b, 11, &[0x1600_000a]),
     ]);
-    assert_eq!(
-        sequence.holds,
-        [SequenceHold {
-            frame: 9,
-            resource: 0x4200_0033
-        }]
-    );
-    assert_eq!((sequence.messages.len(), sequence.unread_commands), (0, 1));
+    let expected = [
+        Wait::AnyMessage,
+        Wait::Message(0x4108_0022),
+        Wait::Resource(0x4200_0033),
+        Wait::Code(0x10),
+        Wait::Code(0x11),
+        Wait::Shot(7),
+        Wait::Seconds(1.5),
+        Wait::RandomSeconds([0., 2.]),
+        Wait::Forever,
+    ]
+    .map(SequenceAction::Wait)
+    .into_iter()
+    .chain([SequenceAction::Restart, SequenceAction::Segment]);
+    let expected: Vec<_> = (1..)
+        .zip(expected)
+        .map(|(frame, action)| SequenceCommand { frame, action })
+        .collect();
+    assert_eq!(sequence.commands, expected);
+    assert_eq!(sequence.unread_commands, 0);
+}
+
+#[test]
+fn waits_with_unknown_operands_are_counted() {
+    let sequence = read(&[
+        (0x0b, 1, &[0x1600_0054, 1]),
+        (0x0b, 2, &[0x1600_0004, 0, 5]),
+        (0x0b, 3, &[0x1600_003b, 0, 30]),
+        (0x0b, 4, &[0x1600_0070, 0, 1f32.to_bits()]),
+    ]);
+    assert_eq!((sequence.commands.len(), sequence.unread_commands), (0, 4));
 }
 
 #[test]

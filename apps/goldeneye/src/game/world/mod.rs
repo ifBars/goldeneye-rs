@@ -128,6 +128,7 @@ impl OwnedWorld {
     pub fn trigger_pass(
         &mut self,
         step: &StepGlobals,
+        hands: &mut super::live_triggers::Hands<'_>,
     ) -> Result<Vec<super::live_triggers::HudRequest>> {
         let Some((player, ())) = self.trigger_player(|_| ())? else {
             return Ok(Vec::new());
@@ -141,7 +142,14 @@ impl OwnedWorld {
                 states: &mut self._resource_states,
                 hooks: &self._world_hooks,
             },
+            Some(hands),
         ))
+    }
+
+    /// Where the level's guns lie now.
+    pub fn placed_guns(&self) -> Vec<[f32; 3]> {
+        let triggers = self.triggers.as_ref().ok();
+        triggers.map_or_else(Vec::new, |triggers| triggers.lying().collect())
     }
 
     pub fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {

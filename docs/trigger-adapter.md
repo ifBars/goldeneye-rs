@@ -139,10 +139,16 @@ Generic without a radius, which activates at once and creates the sequence its
 `+0x78` names. That sequence messages the Generic back, and the Generic's script
 sets the first objective and, some seconds later, the second. The host plays such
 sequences. In hidden runs of the real Tutorial at `cd5f891` the Generic activated
-on the first pass and received both messages, at passes 1 and 366. More
-objectives changed state than those two (two in state 1, four in state 2), which
-is not explained yet. The second objective
-waits for the P99 of a `Range27`, which the host cannot give yet.
+on the first pass and received both messages, at passes 1 and 366. Sequences did
+not wait yet at that commit, so the range targets also reported hits that never
+happened. The second objective
+waits for the P99 of a `Range27`. The host gives such guns by the rules in
+[combat](combat.md#pickups), and a script asking for the default weapon gets yes
+while it is in hand and up. Unlimited rounds are cut to a full gun.
+
+A sequence waits at its wait records: for a resource, a message, a time, a shot or
+forever. Messages 3 to 12 jump to its segments. The order of commands within a
+frame is the stored one. Nothing can be shot yet, so a target waits.
 
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,

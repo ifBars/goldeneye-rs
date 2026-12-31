@@ -272,6 +272,19 @@ impl Runtime {
         true
     }
 
+    /// Whether a trigger is marked as having got a nonzero message.
+    pub fn messaged(&self, id: TriggerId) -> bool {
+        let node = self.graph.get(id);
+        node.is_some_and(|node| node.state & flags::state::MESSAGED != 0)
+    }
+
+    /// Its sequence used the mark up.
+    pub fn clear_messaged(&mut self, id: TriggerId) {
+        if self.graph.get(id).is_some() {
+            self.graph.node_mut(id).state &= !flags::state::MESSAGED;
+        }
+    }
+
     /// The host destroyed an item a trigger owns. False when it was not
     /// that trigger's current item.
     pub fn item_gone(&mut self, id: TriggerId, item: ItemHandle) -> bool {

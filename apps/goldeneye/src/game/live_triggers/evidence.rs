@@ -84,6 +84,8 @@ pub struct Evidence {
     pub objective_changes: Vec<ObjectiveChange>,
     /// Hint shows, hint hides and notices handed to the HUD.
     pub hud_requests: u64,
+    /// Guns placed in the level whose numbers are known.
+    pub placed_guns: usize,
     pub sequences_playing: usize,
     pub sequence_busy: bool,
     pub level_exit: Option<LevelExit>,

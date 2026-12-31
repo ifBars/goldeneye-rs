@@ -312,10 +312,10 @@ impl LoadedMission {
         Ok(())
     }
 
-    /// Both players at the dropped guns, after deaths and spawns.
+    /// Both players at the dropped guns, after a match's deaths and spawns.
     fn pickup_pass(&mut self, request: &frame::Request, seconds: f32) {
         for slot in 0..MAX_PLAYERS {
-            let acts = self.versus.as_ref().is_some_and(|v| v.can_act(slot));
+            let acts = self.versus.as_ref().is_none_or(|v| v.can_act(slot));
             let pose = self.player_pose(slot).filter(|_| acts);
             let held = match (slot, &self.second) {
                 (0, _) if request.duel_collect => self.collect.held(),
@@ -381,9 +381,14 @@ impl Retained for LoadedMission {
             let zoom = weapon.raised().zoom;
             view.camera = view.camera.map(|camera| camera.zoomed(zoom));
         }
+        let placed = if self.versus.is_none() {
+            self.world.placed_guns()
+        } else {
+            Vec::new()
+        };
         for (slot, view) in views.iter_mut().enumerate() {
             view.status.pickup = self.pickups.note(slot);
-            view.guns = self.pickups.shown();
+            view.guns = self.pickups.shown(&placed);
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {
@@ -407,7 +412,10 @@ impl Retained for LoadedMission {
         if self.versus.is_some() || self.hud.holds_mission() {
             return Ok(());
         }
-        let requests = self.world.trigger_pass(&input.step)?;
+        let mut hands = self.pickups.hands(0, &mut self.weapons[0]);
+        let requests = self.world.trigger_pass(&input.step, &mut hands)?;
+        let taken = hands.taken;
+        self.pickups.placed(0, taken);
         let request = self
             .frame_input
             .as_ref()
@@ -467,6 +475,10 @@ impl Retained for LoadedMission {
         }
         let mut hits = self.weapon_pass(&request, input.step.seconds_step)?;
         hits.extend(self.fall_damage());
+        if self.versus.is_none() {
+            self.pickup_pass(&request, input.step.seconds_step);
+            return Ok(());
+        }
         self.versus_pass(hits, &request, input.step.seconds_step)
     }
     fn versus_evidence(&self) -> Option<super::versus::Evidence> {
@@ -477,7 +489,7 @@ impl Retained for LoadedMission {
         std::array::from_fn(|slot| (slot == 0 || two).then(|| self.weapons[slot].evidence()))
     }
     fn pickup_evidence(&self) -> Option<super::pickups::Evidence> {
-        self.versus.as_ref().map(|_| self.pickups.evidence())
+        Some(self.pickups.evidence())
     }
     fn take_hud(&mut self) -> Option<frame::HudFrame> {
         self.hud.take_frame()

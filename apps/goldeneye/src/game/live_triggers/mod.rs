@@ -8,6 +8,7 @@
 pub(super) mod build;
 mod evidence;
 mod host;
+pub(super) mod pickup;
 mod sequence;
 
 use std::{
@@ -34,6 +35,8 @@ pub use evidence::LevelExit;
 use evidence::Tally;
 pub(super) use evidence::UnreadSequence;
 use host::Host;
+pub(super) use pickup::Hands;
+use pickup::Placed;
 use sequence::Playing;
 pub(super) use sequence::Sequence;
 
@@ -113,6 +116,10 @@ pub(super) struct Level {
     pub start_points: HashMap<TriggerId, u32>,
     /// Sequences by the trigger that creates them.
     pub sequences: HashMap<TriggerId, Sequence>,
+    /// Guns by the `Range27` that gives them.
+    pub guns: HashMap<TriggerId, Placed>,
+    /// Inventory keys of the two guns script op 0x7f accepts.
+    pub default_guns: Vec<u32>,
 }
 
 /// Mutable host state the runtime's queries see.
@@ -125,6 +132,8 @@ struct State {
     next_instance: u64,
     reference_point: Option<[f32; 3]>,
     prompt_fade: f32,
+    /// Guns now lying in the level, by their trigger.
+    lying: Vec<TriggerId>,
     sequence_busy: bool,
     /// Registration-time scripts run before any item is linked to a StartPoint.
     starting: bool,
@@ -156,6 +165,7 @@ impl LiveTriggers {
                 next_instance: host::FIRST_INSTANCE,
                 reference_point: None,
                 prompt_fade: 0.0,
+                lying: Vec::new(),
                 sequence_busy: false,
                 starting: false,
                 tally: Tally::default(),
@@ -176,7 +186,7 @@ impl LiveTriggers {
         start_point: Option<(TriggerId, Box<Vm>)>,
     ) {
         self.state.starting = true;
-        self.drive(frame, resources, |runtime, host| {
+        self.drive(frame, resources, None, |runtime, host| {
             let mut reports = Vec::new();
             if let Some((id, script)) = start_point {
                 reports.push(runtime.adopt_script(host, id, script));
@@ -190,7 +200,15 @@ impl LiveTriggers {
     /// One in-mission update: the pending level, the tree pass, then the owned
     /// sequences, which the original updates later in the frame with its items.
     /// Returns what the HUD should show, in order.
-    pub fn pass(&mut self, frame: &Frame, resources: &mut dyn Resources) -> Vec<HudRequest> {
+    ///
+    /// `hands` is what the player carries, `None` when they carry nothing and
+    /// cannot take anything.
+    pub fn pass(
+        &mut self,
+        frame: &Frame,
+        resources: &mut dyn Resources,
+        mut hands: Option<&mut Hands<'_>>,
+    ) -> Vec<HudRequest> {
         if self.exit.is_none() {
             self.exit = self.runtime.take_level_change();
         }
@@ -200,25 +218,38 @@ impl LiveTriggers {
         self.passes += 1;
         self.state.frame = self.passes;
         self.state.prompt_fade = (self.state.prompt_fade - frame.seconds).max(0.0);
-        self.drive(frame, resources, |runtime, host| {
+        self.drive(frame, resources, hands.as_deref_mut(), |runtime, host| {
             vec![runtime.tree_pass(host)]
         });
-        self.play_sequences(frame, resources);
+        self.play_sequences(frame, resources, hands);
         let shown = std::mem::take(&mut self.state.hud);
         self.hud_requests += shown.len() as u64;
         shown
     }
 
-    fn play_sequences(&mut self, frame: &Frame, resources: &mut dyn Resources) {
+    fn play_sequences(
+        &mut self,
+        frame: &Frame,
+        resources: &mut dyn Resources,
+        mut hands: Option<&mut Hands<'_>>,
+    ) {
         let seconds = frame.seconds * frame.time_scale;
         for index in 0..self.state.playing.len() {
             let owner = self.state.playing[index].owner;
             // The sequence is looked up again each time: a delivery can delete it.
-            self.state.playing[index].advance(seconds, |resource| {
-                resources.read(resource).is_some_and(|value| value > 0)
-            });
-            while let Some(due) = self.state.playing[index].next_due() {
-                self.drive(frame, resources, |runtime, host| {
+            self.state.playing[index].advance(seconds);
+            while let Some(due) = {
+                let playing = &mut self.state.playing[index];
+                let due = playing.next_due(
+                    |resource| resources.read(resource).is_some_and(|value| value > 0),
+                    self.runtime.messaged(owner),
+                );
+                if playing.take_forgotten() {
+                    self.runtime.clear_messaged(owner);
+                }
+                due
+            } {
+                self.drive(frame, resources, hands.as_deref_mut(), |runtime, host| {
                     vec![runtime.sequence_message(
                         host,
                         owner,
@@ -229,7 +260,7 @@ impl LiveTriggers {
             }
             if self.state.playing[index].ended() {
                 let item = self.state.playing[index].item;
-                self.drive(frame, resources, |runtime, host| {
+                self.drive(frame, resources, hands.as_deref_mut(), |runtime, host| {
                     // The done word is Radius03's; a Generic keeps other data there.
                     let radius03 = runtime
                         .graph()
@@ -248,7 +279,8 @@ impl LiveTriggers {
         &mut self,
         frame: &Frame,
         resources: &mut dyn Resources,
-        body: impl FnOnce(&mut Runtime, &mut Host<'_>) -> Vec<PassReport>,
+        hands: Option<&mut Hands<'_>>,
+        body: impl FnOnce(&mut Runtime, &mut Host<'_, '_>) -> Vec<PassReport>,
     ) {
         if frame.player.state_704 != 6 {
             self.state.reference_point = Some(frame.player.position);
@@ -260,6 +292,7 @@ impl LiveTriggers {
                 state: &mut self.state,
                 frame,
                 resources,
+                hands,
             },
         );
         let records = self.state.objectives.iter().flat_map(|o| o.records());
@@ -269,6 +302,13 @@ impl LiveTriggers {
                 .tally
                 .record(self.runtime.graph(), self.passes, report);
         }
+    }
+
+    /// Where placed guns lie now, for drawing.
+    pub fn lying(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
+        let volumes = &self.level.volumes;
+        let lying = self.state.lying.iter();
+        lying.filter_map(|id| Some(volumes.get(id)?.position))
     }
 
     pub fn evidence(&self) -> Evidence {
@@ -299,6 +339,7 @@ impl LiveTriggers {
             objectives_by_state: objectives,
             objective_changes: self.state.tally.objective_changes.clone(),
             hud_requests: self.hud_requests,
+            placed_guns: self.level.guns.len(),
             sequences_playing: self.state.playing.len(),
             sequence_busy: self.state.sequence_busy,
             level_exit: self.exit.map(evidence::LevelExit::from),
