@@ -19,6 +19,13 @@ const ONE_SHOT_SAMPLES: usize = 192_000 * 2 * ONE_SHOT_SECONDS;
 const ONE_SHOT_GAIN_MAX: f32 = 16.;
 const PLACED_VOICES: usize = 32;
 const LONGEST_DELAY: f32 = 10.;
+/// In-game sounds together are left alone up to here, and bent to stay under
+/// full scale beyond it.
+#[cfg(any(windows, test))]
+const LIMITER_KNEE: f32 = 0.7;
+/// Seconds in which the limiter's level falls to about a third.
+#[cfg(any(windows, test))]
+const LIMITER_RELEASE: f32 = 0.08;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioEvidence {
@@ -250,8 +257,31 @@ impl PlacedVoice {
     }
 }
 
+/// Keeps overlapping in-game sounds from being cut off. A host adaptation: how
+/// the original limited its mix is not known.
+#[derive(Default)]
+struct Limiter {
+    /// The recent peak of the loudest side.
+    level: f32,
+}
+impl Limiter {
+    #[cfg(any(windows, test))]
+    fn next_frame(&mut self, frame: [f32; 2], output_rate: u32) -> [f32; 2] {
+        let fall = 1. - 1. / (LIMITER_RELEASE * output_rate.max(1) as f32);
+        let peak = frame[0].abs().max(frame[1].abs());
+        self.level = peak.max(self.level * fall);
+        if self.level <= LIMITER_KNEE {
+            return frame;
+        }
+        let room = 1. - LIMITER_KNEE;
+        let bent = 1. - room * (-(self.level - LIMITER_KNEE) / room).exp();
+        frame.map(|side| side * bent / self.level)
+    }
+}
+
 struct Mixer {
     primary: Buffer,
+    limiter: Limiter,
     /// In-game sounds. Separate from the frontend voices, so a firefight never
     /// takes a menu effect's slot.
     placed: [Option<PlacedVoice>; PLACED_VOICES],
@@ -268,6 +298,7 @@ impl Default for Mixer {
     fn default() -> Self {
         Self {
             primary: Buffer::default(),
+            limiter: Limiter::default(),
             placed: std::array::from_fn(|_| None),
             voices: std::array::from_fn(|_| None),
             next_id: 1,
@@ -420,6 +451,7 @@ impl Mixer {
     fn clear(&mut self) {
         self.primary.clear();
         self.stop_placed(None);
+        self.limiter.level = 0.;
         for slot in &mut self.voices {
             *slot = None;
         }
@@ -445,13 +477,15 @@ impl Mixer {
                 }
             }
         }
+        let mut game = [0.; 2];
         for placed in self.placed.iter_mut().flatten() {
             if let Some(frame) = placed.next_frame(output_rate) {
-                sum[0] += frame[0] * self.sound_gain;
-                sum[1] += frame[1] * self.sound_gain;
+                game[0] += frame[0] * self.sound_gain;
+                game[1] += frame[1] * self.sound_gain;
             }
         }
-        sum
+        let game = self.limiter.next_frame(game, output_rate);
+        [sum[0] + game[0], sum[1] + game[1]]
     }
 }
 
