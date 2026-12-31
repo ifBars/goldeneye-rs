@@ -18,8 +18,8 @@ Resume here, roughly in this order:
 
 1. Play New Game by hand and record what feels or looks wrong.
 2. Run the Tutorial's triggers, objectives and hints against the real level.
-   They are bound to the live world, but only synthetic levels have run them.
-   Read the session evidence for stalls, then supply the
+   They are bound to the live world, but no objective starts there yet. Read the
+   session evidence for stalls, then supply the
    [inputs still missing](trigger-adapter.md#in-the-live-level) for the level
    change.
 3. Draw the first-person arms and weapon, characters and the HUD. Hint and

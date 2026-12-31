@@ -4,6 +4,7 @@
 mod actors;
 mod evidence;
 mod frame;
+mod host_aim;
 pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
@@ -13,6 +14,7 @@ mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
 mod resource_states;
+pub(crate) mod status;
 pub mod view;
 mod world;
 mod world_hooks;
@@ -53,6 +55,8 @@ pub struct Controller {
     camera: Option<presentation::CameraSnapshot>,
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
+    aim: Option<presentation::AimPoint>,
+    status: Option<status::PlayerStatus>,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -76,6 +80,8 @@ impl Controller {
             camera: None,
             hud: Vec::new(),
             hud_probe: Default::default(),
+            aim: None,
+            status: None,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -139,6 +145,8 @@ impl Controller {
         self.render_world = None;
         self.camera = None;
         self.hud.clear();
+        self.aim = None;
+        self.status = None;
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -243,6 +251,8 @@ impl Controller {
                             "worker supplied a non-live gameplay camera"
                         );
                         self.camera = Some(camera);
+                        self.aim = receipt.aim;
+                        self.status = receipt.status;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
                         }
@@ -300,6 +310,8 @@ impl Controller {
         self.render_world = None;
         self.camera = None;
         self.hud.clear();
+        self.aim = None;
+        self.status = None;
         self.frame.cancelled();
     }
 
@@ -313,6 +325,8 @@ impl Controller {
         self.render_world = None;
         self.camera = None;
         self.hud.clear();
+        self.aim = None;
+        self.status = None;
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -337,7 +351,7 @@ impl Controller {
         requested_at: Instant,
         input: crate::gameplay_input::player::PlayerInput,
         movement_probe: Option<[f32; 2]>,
-        aim_mode: u8,
+        aim: crate::gameplay_input::aim::AimInput,
     ) -> Result<bool> {
         if self.frame.in_flight
             || !self.snapshot.as_ref().is_some_and(|snapshot| {
@@ -357,8 +371,8 @@ impl Controller {
             requested_at,
             input,
             movement_probe,
-            aim_mode,
             hud_event,
+            aim,
         }) {
             Ok(()) => {
                 if hud_event.is_some() {
@@ -385,6 +399,16 @@ impl Controller {
     /// The live mission HUD on the 640x480 reference canvas.
     pub(crate) fn hud_layers(&self) -> &[ge_render::frontend::Layer] {
         &self.hud
+    }
+
+    /// The values the gameplay HUD shows; absent before a mission frame.
+    pub(crate) fn player_status(&self) -> Option<status::PlayerStatus> {
+        self.status
+    }
+
+    /// Where the player aims in the current camera's view.
+    pub(crate) fn aim_point(&self) -> Option<presentation::AimPoint> {
+        self.aim
     }
 
     pub fn evidence(&self) -> Evidence {

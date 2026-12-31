@@ -157,7 +157,7 @@ impl OwnedWorld {
         movement: &mut super::live_movement::LiveMovement,
         input: crate::gameplay_input::player::PlayerInput,
         probe: Option<[f32; 2]>,
-        aim_mode: u8,
+        aim: crate::gameplay_input::aim::AimInput,
         elapsed: std::time::Duration,
     ) -> Result<()> {
         let Some(id) = self.player else {
@@ -171,7 +171,7 @@ impl OwnedWorld {
             let Some(owners) = player.movement_owners(&mut actors.world)? else {
                 return Ok(());
             };
-            movement.step(context, owners, input, probe, aim_mode, elapsed)
+            movement.step(context, owners, input, probe, aim, elapsed)
         })?;
         Ok(())
     }

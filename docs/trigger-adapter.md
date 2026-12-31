@@ -132,8 +132,12 @@ offered to `perform`.
 the scripts of the triggers registered active and runs one tree pass per
 in-mission frame in the `WorldTreePass` slot, before the player moves. If the
 graph cannot be built, the mission runs without triggers and the session
-evidence says why. This has only run on synthetic levels; it has not been seen
-in the Tutorial.
+evidence says why.
+
+In hidden runs of the real Tutorial the graph builds and no script halts, but no
+objective starts and no trigger asks for a hint. Triggers stall on the kind steps
+of the character spawns and on kind Radius88, which has no rules yet, and two
+trigger sequences could not be read.
 
 Hints and notices go to the [text HUD](tutorial-hud.md). A level change ends the
 mission: no more frames run and the screen says the next mission is not

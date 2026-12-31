@@ -452,7 +452,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
     let input = crate::gameplay_input::player::PlayerInput::keyboard_mouse(
         ge_core::input::RemoteStatus::from_hold(0, 0, ge_core::input::DeviceType::Nunchuk),
     );
-    let mut request = || controller.request_frame(Instant::now(), input, None, 0);
+    let mut request = || controller.request_frame(Instant::now(), input, None, Default::default());
     assert!(request().unwrap());
     events
         .send(loading::Event::Frame(super::frame::Receipt {
@@ -469,6 +469,8 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
                 ..live_triggers::Evidence::default()
             }),
             hud: None,
+            aim: None,
+            status: Default::default(),
         }))
         .unwrap();
     controller.poll().unwrap();
@@ -477,7 +479,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
     assert!(!snapshot.camera_ready && controller.camera_snapshot().is_none());
     assert!(
         !controller
-            .request_frame(Instant::now(), input, None, 0)
+            .request_frame(Instant::now(), input, None, Default::default())
             .unwrap(),
         "an ended level runs no more frames"
     );

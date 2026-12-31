@@ -36,7 +36,7 @@ of the N64 game.
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
 > where you can walk and look around with keyboard and mouse. There is no
 > combat and no visible weapon or characters. Objectives and on-screen hints are
-> connected but have not been tried in the real level yet.
+> connected, but no objective starts in the real level yet.
 
 ## Status
 
@@ -58,7 +58,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
-| Triggers, objectives and HUD | 🟨 **Partial**: triggers, scripts, objectives and hint text run in the mission; tested on synthetic levels only |
+| Triggers, objectives and HUD | 🟨 **Partial**: triggers, scripts, objectives and hint text run in the mission, but no objective starts in the real Tutorial yet |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
@@ -141,11 +141,14 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Turn | Move the cursor toward the left or right edge | Right stick |
 | Look up / down | Move the cursor toward the top or bottom edge | Right stick |
 | Continue past a hint | E or left click | A or B |
+| Change aiming style | F6 | |
 | Return to menu | Esc | Start |
 
-The mouse works like the Wii pointer, not PC mouse-look: distance from the
+By default the mouse works like the Wii pointer, not PC mouse-look: distance from the
 centre sets the turn speed, and the cursor is not captured. Turning ramps up
-over the first four seconds. `--aim-mode 1` uses the original fresh-profile
+over the first four seconds. `--aim-style centred` gives ordinary mouse-look and
+`--aim-style free` lets the aim point move before the view does; see
+[aiming](docs/aiming.md). `--aim-mode 1` uses the original fresh-profile
 setting, which levels the view unless aiming; aiming is not built yet, so the
 default is `0`. Keyboard and mouse act as a Wii Remote and Nunchuk. An SDL3 [gamepad backend](docs/gamepad-backend.md)
 maps Xbox, PlayStation, Switch Pro, GameCube adapter and Wii Remote devices.

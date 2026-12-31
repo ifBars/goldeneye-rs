@@ -3,7 +3,8 @@
 This page covers the in-mission text HUD the Tutorial needs: the hint panel
 opened by hint triggers, and the notice list that objective announcements feed.
 The mission worker owns and draws it, and the live triggers request its hints
-and notices. It has not been seen running in the Tutorial, and none of it establishes
+and notices. A probe has shown its hints in the
+real Tutorial, where no trigger asks for one yet. None of it establishes
 parity with the original runtime.
 
 ## Hint table
@@ -100,6 +101,22 @@ goldeneye play game.rvz --skip-startup --mute --frames 600 --menu-inputs confirm
 
 `--dev-hud FRAME:notice:TOKEN` takes a hexadecimal text token.
 
+## Reticle, ammunition and health
+
+`game::status` draws a reticle at the player's aim point, health and armor bars
+at the lower left and ammunition at the lower right. This look is authored for
+the native host. The original HUD's art and draw rules are not reconstructed, so
+none of it is evidence of parity.
+
+The mission worker publishes `PlayerStatus` in the frame receipt. Each value is
+optional and only drawn when a system supplies it. No system supplies ammunition,
+health or armor yet, so the mission shows only the reticle. The reticle appears
+in every aiming style.
+
+`status::layers` takes the pixel size of one player's view, and
+`Frontend::encode_view_layers` draws inside that rectangle, so each half of a
+split screen can have its own. The mission still has one full-window view.
+
 ## Open inputs
 
 ### Retained sprite mutations
@@ -128,5 +145,6 @@ The full constructor and render path remain separate work.
   picture selector.
 - The original pause owner and continue input, and the post-layout gate byte.
 - The controller kind behind the body variant.
-- The gameplay HUD: reticle, ammunition and health. The player HUD constructor
-  is located, but its draw rules are not reconstructed.
+- The original gameplay HUD: its reticle, ammunition and health art and draw
+  rules. The player HUD constructor (`8018b8d0`) is located but not
+  reconstructed.

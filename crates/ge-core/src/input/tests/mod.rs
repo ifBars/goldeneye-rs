@@ -306,6 +306,7 @@ fn host_edges_from_hold_match_a_single_kpad_sample() {
 mod actions;
 mod aim_assist;
 mod command;
+mod free_aim;
 mod identity;
 mod look_frame;
 mod move_stick;
