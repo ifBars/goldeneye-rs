@@ -200,6 +200,22 @@ impl CameraSnapshot {
         Ok(snapshot)
     }
 
+    /// The view from `drop` lower, for a crouching player.
+    pub(crate) fn lowered(mut self, drop: f32) -> Self {
+        self.view.eye[1] -= drop;
+        self.view.target[1] -= drop;
+        self
+    }
+
+    /// The view narrowed to `zoom` of its size, a ratio of tangents.
+    pub(crate) fn zoomed(mut self, zoom: f32) -> Self {
+        if zoom != 1. {
+            let half = (self.view.fov_degrees.to_radians() * 0.5).tan() * zoom;
+            self.view.fov_degrees = (half.atan() * 2.).to_degrees();
+        }
+        self
+    }
+
     /// The same view for half of a split screen.
     pub(crate) fn for_split(mut self) -> Self {
         self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees);

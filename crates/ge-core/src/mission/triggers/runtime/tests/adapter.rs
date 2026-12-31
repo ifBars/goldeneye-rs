@@ -675,3 +675,134 @@ fn a_written_off_actor_signals_the_script_of_its_trigger() {
     assert_eq!(world.state(GOAL_KEY), 2);
     assert!(!node(&rt, 1).is_active());
 }
+
+#[test]
+fn a_confined_halt_leaves_the_rest_of_the_pass_running() {
+    let mut world = World::new();
+    world.level = None;
+    world.player = [20.0, 0.0, 0.0];
+    let mut rt = exit_path();
+    rt.set_halt_policy(HaltPolicy::Continue);
+    // The exit cannot answer its level; a later trigger still runs.
+    rt.post_message(&mut world, id(CUE), id(EXIT), Message::new(ENABLE));
+    let report = rt.tree_pass(&mut world);
+    assert!(report.halted.is_none());
+    assert!(!report.complete());
+    assert_eq!(report.stalls.len(), 1);
+    assert_eq!(report.stalls[0].trigger, id(EXIT));
+    assert_eq!(rt.pending_level_change(), None, "nothing was guessed");
+    let visited = report
+        .events
+        .iter()
+        .any(|event| matches!(event, Event::Updated { trigger, .. } if *trigger == id(MARKER)));
+    assert!(visited, "a trigger after the halted one was visited");
+}
+
+#[test]
+fn a_halted_script_never_repeats_its_earlier_work() {
+    let mut thread = program(&[(events::MAIN, &[op(0xb7, 2, GOAL_KEY)])]);
+    thread.states[0].immediate = 0;
+    let mut goal = scripted(GOAL, TriggerKind::Active91);
+    goal.factory_status = FactoryStatus::Status2;
+    let mut rt = Runtime::new(Graph::new(vec![goal]).unwrap(), Kinds::tutorial());
+    rt.set_halt_policy(HaltPolicy::Continue);
+    let mut world = World::new().with_program(GOAL, thread);
+    assert!(rt.start_registered_scripts(&mut world).complete());
+    let first = rt.tree_pass(&mut world);
+    assert_eq!(
+        first.stalls,
+        [Halt {
+            trigger: id(GOAL),
+            reason: Pending::Script(scripts::Missing::SystemTick)
+        }]
+    );
+    assert!(node(&rt, GOAL).script_halted());
+    assert!(node(&rt, GOAL).is_active(), "the trigger itself goes on");
+    let second = rt.tree_pass(&mut world);
+    assert!(second.complete(), "{:?}", second.stalls);
+
+    // A new activation builds a new instance, which runs again.
+    rt.force_deactivate(&mut world, id(GOAL));
+    rt.force_activate(&mut world, id(GOAL));
+    assert!(!node(&rt, GOAL).script_halted());
+}
+
+#[test]
+fn a_confined_message_cycle_unwinds_once_and_is_not_resent() {
+    let link = |target| Link::Trigger(id(target));
+    let mut first = seed(1, TriggerKind::Active91);
+    first.links = [
+        link(2),
+        link(3),
+        link(2),
+        link(3),
+        link(2),
+        link(3),
+        link(2),
+    ];
+    let mut second = seed(2, TriggerKind::Active91);
+    second.links = [link(1); 7];
+    let mut third = seed(3, TriggerKind::Active91);
+    third.links = [link(1); 7];
+    let mut start = seed(4, TriggerKind::Generic);
+    start.header = header::SKIP_ROOM_GATE | header::SEND_ON_ACTIVATE;
+    start.numeric[15] = 0x22;
+    start.links[0] = link(1);
+    let mut rt = Runtime::new(
+        Graph::new(vec![first, second, third, start]).unwrap(),
+        Kinds::tutorial(),
+    );
+    rt.set_halt_policy(HaltPolicy::Continue);
+    let mut world = World::new();
+    rt.tree_pass(&mut world);
+    let sent = rt.tree_pass(&mut world);
+    assert_eq!(sent.stalls.len(), 1);
+    assert_eq!(sent.stalls[0].reason, Pending::DeliveryDepth);
+    assert_eq!(state_of(&rt, 4) & state::SEND_PENDING, 0);
+    assert!(rt.tree_pass(&mut world).stalls.is_empty());
+}
+
+#[test]
+fn a_blocked_link_does_not_stop_the_other_links() {
+    let mut start = seed(1, TriggerKind::Generic);
+    start.header = header::SKIP_ROOM_GATE | header::SEND_ON_ACTIVATE;
+    start.numeric[15] = ENABLE;
+    start.links[0] = Link::Blocked { ordinal: 44 };
+    start.links[1] = Link::Trigger(id(TIP));
+    let mut tip = seed(TIP, TriggerKind::CommonBe);
+    tip.header = header::SKIP_ROOM_GATE | header::DISABLED;
+    tip.numeric[0] = HINT;
+    let mut rt = Runtime::new(Graph::new(vec![start, tip]).unwrap(), Kinds::tutorial());
+    rt.set_halt_policy(HaltPolicy::Continue);
+    let mut world = World::new();
+    rt.tree_pass(&mut world);
+    let sent = rt.tree_pass(&mut world);
+    assert_eq!(
+        sent.stalls,
+        [Halt {
+            trigger: id(1),
+            reason: Pending::BlockedLink { ordinal: 44 }
+        }]
+    );
+    assert_eq!(world.hints, [HINT]);
+}
+
+#[test]
+fn an_adopted_script_gets_the_main_event_only_and_is_not_started_again() {
+    let program = program(&[
+        (events::CREATE, &[op(0xb7, 1, NEXT_KEY)]),
+        (events::MAIN, &[op(0xb7, 2, GOAL_KEY)]),
+    ]);
+    let mut start = scripted(GOAL, TriggerKind::Active91);
+    start.factory_status = FactoryStatus::Status2;
+    let mut rt = Runtime::new(Graph::new(vec![start]).unwrap(), Kinds::tutorial());
+    let mut world = World::new();
+    let vm = scripts::Vm::new(program, [handlers::Link::ABSENT; 8], DEFAULT_SCRIPT_LIMITS).unwrap();
+    assert!(
+        rt.adopt_script(&mut world, id(GOAL), Box::new(vm))
+            .complete()
+    );
+    assert_eq!((world.state(GOAL_KEY), world.state(NEXT_KEY)), (2, 0));
+    assert!(rt.start_registered_scripts(&mut world).complete());
+    assert_eq!(world.instances, 0);
+}

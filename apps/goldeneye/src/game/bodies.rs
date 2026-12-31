@@ -12,13 +12,15 @@ const COINCIDENT: f32 = 1e-3;
 /// one at `other`. All three are the feet. Only the horizontal place changes.
 ///
 /// Walls are resolved after this, so nobody is pushed through one. Moving away
-/// is always allowed, so nobody gets stuck.
+/// is always allowed, so nobody gets stuck. From the very same spot there is no
+/// direction to part in, so the one who `yields` goes toward positive x.
 pub(super) fn keep_apart(
     before: [f32; 3],
     after: [f32; 3],
     other: [f32; 3],
     shape: &PhysicsShape,
     seconds: f32,
+    yields: bool,
 ) -> [f32; 3] {
     let PhysicsShape::Capsule {
         segment, radius, ..
@@ -34,9 +36,12 @@ pub(super) fn keep_apart(
     let ([x, z], [old_x, old_z]) = (offset(after), offset(before));
     let (distance, old) = (x.hypot(z), old_x.hypot(old_z));
     let least = 2. * radius;
-    // Bodies in the same spot part as soon as either one walks.
-    if distance >= least || distance < COINCIDENT {
+    if distance >= least {
         return after;
+    }
+    if distance < COINCIDENT {
+        let push = if yields { PART_SPEED * seconds } else { 0. };
+        return [after[0] + push, after[1], after[2]];
     }
     let allowed = least.min(old + PART_SPEED * seconds).max(distance);
     let scale = allowed / distance;

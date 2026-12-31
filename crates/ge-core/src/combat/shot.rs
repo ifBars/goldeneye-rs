@@ -18,6 +18,22 @@ pub const STAND_IN_BODY: Body = Body {
     height: 1.75,
 };
 
+/// How much lower a fully crouched body is. The original's collision shape goes
+/// from 1.65 to 1.0.
+const CROUCH_DROP: f32 = 0.65;
+
+impl Body {
+    /// The stand-in body of a player at `feet`; `crouch` is 0 standing and 1
+    /// fully down.
+    pub fn player(feet: [f32; 3], crouch: f32) -> Self {
+        Self {
+            feet,
+            height: STAND_IN_BODY.height - CROUCH_DROP * crouch.clamp(0., 1.),
+            ..STAND_IN_BODY
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
     pub shooter: usize,

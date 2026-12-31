@@ -5,11 +5,27 @@ use super::{
     PendingRequest, Response, flags,
 };
 use crate::mission::trigger_handlers::LevelChange;
-use crate::mission::trigger_scripts::{Limits, ScriptDiagnostic};
+use crate::mission::trigger_scripts::{Limits, ScriptDiagnostic, Vm};
 use crate::mission::triggers::TriggerId;
 
 /// Bound on events retained per operation; later events are counted only.
 pub const EVENT_LIMIT: usize = 4096;
+/// Bound on confined halts retained per operation; later ones are counted only.
+pub const STALL_LIMIT: usize = 256;
+
+/// What a missing input does to the rest of an operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HaltPolicy {
+    /// The first halt ends the operation.
+    #[default]
+    Stop,
+    /// A halt ends only the innermost trigger visit, message delivery or
+    /// script run that reached it, and is listed in [`PassReport::stalls`].
+    /// Its trigger makes no transition from that step, and a halted script is
+    /// never resumed. This is a host adaptation: everything after a stall may
+    /// differ from the original.
+    Continue,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
@@ -51,11 +67,15 @@ pub struct PassReport {
     /// order, including what was issued before a halt. None of it has happened.
     pub requests: Vec<PendingRequest>,
     pub halted: Option<Halt>,
+    /// Halts confined by [`HaltPolicy::Continue`], in the order reached.
+    pub stalls: Vec<Halt>,
+    pub stalls_dropped: usize,
 }
 
 impl PassReport {
+    /// Every reached rule had its inputs.
     pub fn complete(&self) -> bool {
-        self.halted.is_none()
+        self.halted.is_none() && self.stalls.is_empty() && self.stalls_dropped == 0
     }
 }
 
@@ -64,6 +84,7 @@ pub struct Runtime {
     graph: Graph,
     kinds: Kinds,
     script_limits: Limits,
+    halt_policy: HaltPolicy,
     level_change: Option<LevelChange>,
 }
 
@@ -73,12 +94,17 @@ impl Runtime {
             graph,
             kinds,
             script_limits: DEFAULT_SCRIPT_LIMITS,
+            halt_policy: HaltPolicy::default(),
             level_change: None,
         }
     }
 
     pub fn set_script_limits(&mut self, limits: Limits) {
         self.script_limits = limits;
+    }
+
+    pub fn set_halt_policy(&mut self, policy: HaltPolicy) {
+        self.halt_policy = policy;
     }
 
     /// The level a trigger asked for and the application has not taken yet.
@@ -108,6 +134,8 @@ impl Runtime {
         let mut events = Vec::new();
         let mut dropped = 0usize;
         let mut requests = Vec::new();
+        let mut stalls = Vec::new();
+        let mut stalls_dropped = 0usize;
         let halted = {
             let mut cx = Cx {
                 graph: &mut self.graph,
@@ -119,6 +147,9 @@ impl Runtime {
                 requests: &mut requests,
                 level_change: &mut self.level_change,
                 script_limits: self.script_limits,
+                halt_policy: self.halt_policy,
+                stalls: &mut stalls,
+                stalls_dropped: &mut stalls_dropped,
                 depth: 0,
             };
             body(&mut cx).err()
@@ -128,6 +159,8 @@ impl Runtime {
             events_dropped: dropped,
             requests,
             halted,
+            stalls,
+            stalls_dropped,
         }
     }
 
@@ -148,7 +181,8 @@ impl Runtime {
                 if node.state & flags::state::ACTIVE != 0
                     && node.script.as_ref().is_some_and(|vm| vm.has_threads())
                 {
-                    cx.run_script(id, |vm, host| vm.tick(host).map(drop))?;
+                    let ticked = cx.run_script(id, |vm, host| vm.tick(host).map(drop));
+                    cx.confine(ticked)?;
                 }
             }
             Ok(())
@@ -166,11 +200,24 @@ impl Runtime {
                     && node.property_mask & flags::property::ANIMATOR != 0
                     && node.script.is_none()
                 {
-                    cx.activation_hook(id)?;
+                    let started = cx.activation_hook(id);
+                    cx.confine(started)?;
                 }
             }
             Ok(())
         })
+    }
+
+    /// Gives an active trigger the script instance another owner already ran
+    /// the creation event in, then posts the main event to it.
+    /// `start_registered_scripts` then leaves that trigger alone.
+    pub fn adopt_script(
+        &mut self,
+        host: &mut dyn Host,
+        id: TriggerId,
+        script: Box<Vm>,
+    ) -> PassReport {
+        self.with_trigger(host, id, |cx| cx.adopt_script(id, script))
     }
 
     /// A command reached by a sequence the trigger owns
@@ -289,17 +336,27 @@ fn send_own_message(cx: &mut Cx<'_>, id: TriggerId) -> Result<(), Halt> {
     let node = cx.graph.node(id);
     let message = Message::new(node.numeric[15]);
     let links = node.links;
-    if !message.is_no_send() {
-        for link in links {
-            cx.deliver(id, link, message)?;
-        }
+    let sent = if message.is_no_send() {
+        Ok(())
+    } else {
+        links
+            .into_iter()
+            .try_for_each(|link| cx.deliver(id, link, message))
+    };
+    // A confined halt must not send the same links again on every visit.
+    if sent.is_ok() || cx.halt_policy == HaltPolicy::Continue {
+        let state = cx.state(id);
+        cx.set_state(id, state & !flags::state::SEND_PENDING);
     }
-    let state = cx.state(id);
-    cx.set_state(id, state & !flags::state::SEND_PENDING);
-    Ok(())
+    sent
 }
 
 fn visit(cx: &mut Cx<'_>, id: TriggerId) -> Result<(), Halt> {
+    let visited = visit_own(cx, id);
+    cx.confine(visited)
+}
+
+fn visit_own(cx: &mut Cx<'_>, id: TriggerId) -> Result<(), Halt> {
     let state = cx.state(id);
     if state & flags::state::DEAD != 0 {
         return Ok(());

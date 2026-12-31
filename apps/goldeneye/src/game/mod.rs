@@ -7,9 +7,11 @@ mod duel;
 mod evidence;
 mod frame;
 mod host_aim;
+mod live_fall;
 pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
+mod live_triggers;
 pub(crate) mod live_weapon;
 mod loading;
 pub(crate) mod original_gun;
@@ -67,10 +69,10 @@ pub struct Controller {
     versus_level: u32,
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
-    /// The gun players start with; a single player goes without by default.
-    weapon: Option<ge_core::combat::WeaponSpec>,
-    /// The gun split-screen players carry when no other is chosen.
-    versus_weapon: Option<ge_core::combat::WeaponSpec>,
+    /// The guns players start with; a single player goes without by default.
+    guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
+    /// The guns split-screen players carry when no others are chosen.
+    versus_guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     duel_probe: bool,
     /// The command line chose the level, so the menu does not.
     versus_level_fixed: bool,
@@ -99,8 +101,8 @@ impl Controller {
             players: 1,
             hud: Vec::new(),
             hud_probe: Default::default(),
-            weapon: None,
-            versus_weapon: None,
+            guns: None,
+            versus_guns: None,
             duel_probe: false,
             versus_level: ge_core::versus::VersusMap::Facility.level(),
             versus_level_fixed: false,
@@ -315,6 +317,14 @@ impl Controller {
                             snapshot.camera_ready = true;
                         }
                     }
+                    if self.frame.level_exited() {
+                        // The next level is not built, so the mission ends here.
+                        self.views = Default::default();
+                        if let Some(snapshot) = self.snapshot.as_mut() {
+                            snapshot.stage = SessionStage::LevelExited;
+                            snapshot.camera_ready = false;
+                        }
+                    }
                 }
                 Ok(loading::Event::Failed(category)) => self.fail(category),
                 Err(TryRecvError::Empty) => break,
@@ -382,6 +392,11 @@ impl Controller {
         true
     }
 
+    /// Mission frames that ran, rather than being paced out.
+    pub fn frames_ran(&self) -> u64 {
+        self.frame.ran
+    }
+
     pub fn is_active(&self) -> bool {
         self.snapshot.is_some()
     }
@@ -416,9 +431,11 @@ impl Controller {
             requested_at,
             players,
             movement_probe,
-            weapon: self
-                .weapon
-                .or(self.versus_weapon.filter(|_| self.players > 1)),
+            guns: self
+                .guns
+                .as_ref()
+                .or(self.versus_guns.as_ref().filter(|_| self.players > 1))
+                .cloned(),
             duel_probe: self.duel_probe,
             hud_event,
         }) {
@@ -460,13 +477,13 @@ impl Controller {
     }
 
     /// The gun split-screen players carry.
-    pub fn arm_versus(&mut self, weapon: ge_core::combat::WeaponSpec) {
-        self.versus_weapon = Some(weapon);
+    pub fn arm_versus(&mut self, guns: ge_core::combat::Arsenal) {
+        self.versus_guns = Some(std::sync::Arc::new(guns));
     }
 
     /// Hands every player this gun at the start and after each respawn.
-    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
-        self.weapon = weapon;
+    pub fn arm(&mut self, guns: Option<ge_core::combat::Arsenal>) {
+        self.guns = guns.map(std::sync::Arc::new);
     }
 
     pub fn evidence(&self) -> Evidence {

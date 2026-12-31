@@ -97,9 +97,11 @@ impl MovementFacts {
     }
 
     /// `8010c290(..., 1)` for the reached single-player branch.
-    pub fn speed_factor(&self) -> f32 {
+    /// `down` and `raised`: the host crouches or aims, which `crouched` and
+    /// `aiming` do not show.
+    pub fn speed_factor(&self, down: bool, raised: bool) -> f32 {
         use super::live_movement::{AIM_SPEED, CROUCH_AIM_SPEED, CROUCH_SPEED, STAND_SPEED};
-        let base = match (self.crouched, self.aiming) {
+        let base = match (self.crouched || down, self.aiming || raised) {
             (false, false) => STAND_SPEED,
             (false, true) => AIM_SPEED,
             (true, false) => CROUCH_SPEED,
@@ -160,6 +162,54 @@ pub(super) struct Owned {
     resource_resets: usize,
 }
 impl Owned {
+    /// The player as triggers read it, once loader phase 21 bound its camera.
+    pub(in crate::game) fn trigger_player(
+        &self,
+        world: &World,
+    ) -> Result<Option<super::live_triggers::Player>> {
+        let Some(phase21) = self.phase21.as_ref().filter(|phase| phase.scheduled()) else {
+            return Ok(None);
+        };
+        let item = phase21
+            .user_item
+            .context("trigger player item is not linked")?;
+        let position = world.item(item)?.position_bits();
+        let reset = |offset: u16| {
+            self.reset
+                .byte(offset)
+                .with_context(|| format!("player byte {offset:#x} is unknown"))
+                .map(|byte| byte != 0)
+        };
+        Ok(Some(super::live_triggers::Player {
+            position: std::array::from_fn(|i| f32::from_bits(position[i])),
+            state_704: self.base.word(0x704).context("player state is unknown")?,
+            word_3a8: f32::from_bits(
+                self.reset
+                    .word(0x3a8)
+                    .context("player word 0x3a8 is unknown")?,
+            ),
+            byte_5e4: self
+                .base
+                .byte(0x5e4)
+                .context("player byte 0x5e4 is unknown")?
+                != 0,
+            byte_c54: reset(0xc54)?,
+            byte_d00: reset(0xd00)?,
+        }))
+    }
+
+    /// The first StartPoint's script, which phase 21 posted its creation event
+    /// to.
+    pub(in crate::game) fn start_point_script(
+        &self,
+    ) -> Option<(
+        ge_core::mission::triggers::TriggerId,
+        Box<ge_core::mission::trigger_scripts::Vm>,
+    )> {
+        let phase21 = self.phase21.as_ref()?;
+        Some((phase21.startpoint?, phase21.script.clone()?))
+    }
+
     pub(in crate::game) fn movement_owners<'a>(
         &'a mut self,
         world: &'a mut World,

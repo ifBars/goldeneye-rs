@@ -2,7 +2,7 @@
 
 `ge-core/src/frame` holds pure rules for the paced outer loop, the step
 globals, the ordered frame slots and the world item-handler passes. It reads no
-clock and is not registered as live gameplay. Static evidence is private and
+clock; the app's mission worker supplies it. Static evidence is private and
 local; this page records the reconstructed contract and what remains unknown.
 
 ## Timestep model
@@ -81,7 +81,10 @@ loader progress.
 `ItemHandlerPasses` has a partial binding: its hook runs the player item's
 [first-person update](player-update.md), then the camera item pass, and the slot
 still records `Pending` for the third-person pose, player movement and other
-item updates. A hook failure fails the session. Every other non-owned slot uses its default
+item updates. `WorldTreePass` has one too: it runs the
+[live triggers](trigger-adapter.md#in-the-live-level) and stays `Pending` for
+the countdown timer and the trigger inputs nobody supplies. A hook failure fails
+the session. Every other non-owned slot uses its default
 `Pending` binding with `PendingPolicy::Continue`. The host declares the absent
 system suspend menu open, selects the retained single-player mission
 application mode and closes both physics gates because no live manager

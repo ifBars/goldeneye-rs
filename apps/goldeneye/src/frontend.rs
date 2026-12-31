@@ -100,18 +100,20 @@ pub struct PlayOptions {
     /// Multiplayer level resource the split screen plays on, in place of the menu's choice.
     #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
     pub versus_level: Option<u32>,
-    /// Start missions with a gun, the P99 unless another is named. Its numbers
-    /// come from the disc, except the reload time. Left mouse or the right
-    /// trigger fires; R or the left face button reloads.
+    /// Start missions with a gun, the P99 unless another is named, or with the
+    /// default multiplayer loadout's two. Their numbers come from the disc,
+    /// except the reload time. Left mouse or the right trigger fires; R or the
+    /// left face button reloads; 1 or the top face button switches. A split
+    /// screen uses the loadout unless told otherwise.
     #[arg(
         long,
         value_enum,
-        value_name = "GUN",
+        value_name = "GUNS",
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "p99"
     )]
-    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
+    pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
     #[command(flatten)]
     pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
@@ -423,14 +425,15 @@ pub fn run(options: PlayOptions) -> Result<()> {
     };
     let weapon = options
         .stand_in_weapon
-        .map(|gun| gun.load(&mut source))
+        .map(|guns| guns.load(&mut source))
         .transpose()?;
-    let versus_weapon = crate::game::original_gun::Gun::Sigmus9
-        .load(&mut source)
-        .unwrap_or_else(|error| {
+    let versus_guns = match crate::game::original_gun::StartingGuns::Loadout.load(&mut source) {
+        Ok(guns) => guns,
+        Err(error) => {
             eprintln!("the split screen uses a made-up pistol: {error:#}");
-            ge_core::combat::STAND_IN_PISTOL
-        });
+            crate::game::original_gun::stand_in()?
+        }
+    };
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -442,7 +445,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     playback.set_settings(*session.state.settings())?;
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
-    game.arm_versus(versus_weapon);
+    game.arm_versus(versus_guns);
     game.set_duel_probe(options.dev_versus_duel);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);
@@ -459,7 +462,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
             movement_probe,
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
-            mouse_sensitivity: options.mouse_sensitivity.unwrap_or(1.),
+            mouse_sensitivity: options.mouse_sensitivity,
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,
