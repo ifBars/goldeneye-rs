@@ -92,7 +92,7 @@ fn idle_evidence_has_no_session_and_start_keeps_exact_request() {
     );
     assert!(!snapshot.session_active);
     assert_eq!(snapshot.source_create_counter, 8);
-    assert!(controller.start(request()).is_err());
+    assert!(controller.start(request(), 1).is_err());
     assert_eq!(controller.evidence().requested, 1);
     controller.shutdown().unwrap();
     // Cancellation may occur before the fake resource is constructed.
@@ -182,7 +182,7 @@ fn bounded_retirement_refuses_more_workers_without_publishing_an_attempt() {
     let (second, _) = start_blocked(&mut controller);
     controller.cancel();
     assert_eq!(controller.evidence().retired_workers, MAX_RETIRED);
-    controller.start(request()).unwrap();
+    controller.start(request(), 1).unwrap();
     assert_eq!(controller.evidence().requested, 3);
     assert_eq!(controller.snapshot().unwrap().stage, SessionStage::Failed);
     assert_eq!(
@@ -295,7 +295,7 @@ fn spawn_failure_is_recoverable_and_does_not_replace_an_existing_attempt() {
         (1, 1)
     );
     let before = controller.snapshot().cloned();
-    assert!(controller.start(request()).is_err());
+    assert!(controller.start(request(), 1).is_err());
     assert_eq!(controller.snapshot(), before.as_ref());
     controller.cancel();
     let dropped = start_fake(&mut controller);
@@ -449,15 +449,15 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
     let mut snapshot = Snapshot::admitting(request());
     snapshot.stage = SessionStage::AwaitingCamera;
     controller.snapshot = Some(snapshot);
-    let input = crate::gameplay_input::player::PlayerInput::keyboard_mouse(
-        ge_core::input::RemoteStatus::from_hold(0, 0, ge_core::input::DeviceType::Nunchuk),
-    );
-    let mut request = || controller.request_frame(Instant::now(), input, None, Default::default());
+    let mut request = || controller.request_frame(Instant::now(), Default::default(), None);
     assert!(request().unwrap());
     events
         .send(loading::Event::Frame(super::frame::Receipt {
             iteration: ge_core::frame::driver::Iteration::NotDue { resynced: false },
-            camera: None,
+            views: Default::default(),
+            weapons: Default::default(),
+            second_movement: None,
+            versus: None,
             loader: None,
             movement: None,
             player: None,
@@ -469,8 +469,6 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
                 ..live_triggers::Evidence::default()
             }),
             hud: None,
-            aim: None,
-            status: Default::default(),
         }))
         .unwrap();
     controller.poll().unwrap();
@@ -479,7 +477,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
     assert!(!snapshot.camera_ready && controller.camera_snapshot().is_none());
     assert!(
         !controller
-            .request_frame(Instant::now(), input, None, Default::default())
+            .request_frame(Instant::now(), Default::default(), None)
             .unwrap(),
         "an ended level runs no more frames"
     );

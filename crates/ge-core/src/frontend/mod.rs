@@ -180,6 +180,18 @@ impl State {
                     self.command_submitted = true;
                     return Effect::Accept;
                 }
+                if let Action::VersusMap(map) = action {
+                    // Two players have no difficulty choice yet; the level
+                    // still needs one to load.
+                    self.command = Some(Command::SplitScreen(
+                        crate::mission::session::NewGameRequest::new(
+                            crate::mission::Difficulty::Agent,
+                        ),
+                        map,
+                    ));
+                    self.command_submitted = true;
+                    return Effect::Accept;
+                }
                 self.parents.push((self.screen, self.selected));
                 self.screen = screens::destination(action);
                 self.selected = 0;

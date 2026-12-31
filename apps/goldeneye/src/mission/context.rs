@@ -57,7 +57,8 @@ pub struct Evidence {
     registration: super::registration::RegistrationEvidence,
     spawn: super::spawn::SpawnEvidence,
     map_instances: super::world::Evidence,
-    player_components: super::player::Evidence,
+    /// Absent when only the maps were loaded.
+    player_components: Option<super::player::Evidence>,
     resources_retained: bool,
     world_registered: bool,
     player_initialized: bool,
@@ -71,14 +72,14 @@ pub struct MissionContext {
     registration: PreparedRegistration,
     spawn: PreparedSpawn,
     worlds: WorldBindings,
-    player_components: PlayerComponents,
+    player_components: Option<PlayerComponents>,
     evidence: Evidence,
 }
 
 struct ContextInput {
     registry: LevelRegistry,
     residency: Residency,
-    player_components: PlayerComponents,
+    player_components: Option<PlayerComponents>,
     difficulty: Difficulty,
     catalog_bytes: u32,
     read_counts: (usize, usize),
@@ -96,6 +97,23 @@ impl MissionContext {
         level: u32,
         difficulty: Difficulty,
         requested_id: u32,
+    ) -> Result<Self> {
+        Self::load_parts(assets, level, difficulty, requested_id, true)
+    }
+
+    /// Loads a level's maps without a player character. Multiplayer rows name
+    /// none, and their original character choice has not been reconstructed.
+    /// Player queries on the result fail instead of supplying a default.
+    pub fn load_maps(assets: &mut GameAssets, level: u32) -> Result<Self> {
+        Self::load_parts(assets, level, Difficulty::Agent, 0, false)
+    }
+
+    fn load_parts(
+        assets: &mut GameAssets,
+        level: u32,
+        difficulty: Difficulty,
+        requested_id: u32,
+        with_player: bool,
     ) -> Result<Self> {
         ensure!(
             assets.disc.identity.game_id == "SJBE52" && assets.disc.identity.revision == 0,
@@ -128,11 +146,15 @@ impl MissionContext {
             "requested level {level:#010x} is absent from the mission catalog"
         );
         let residency = Residency::load(assets, level)?;
-        let character_request = registry
-            .selected_primary()
-            .context("mission character request has no selected level")?
-            .character_request();
-        let player_components = PlayerComponents::load(assets, character_request)?;
+        let player_components = if with_player {
+            let character_request = registry
+                .selected_primary()
+                .context("mission character request has no selected level")?
+                .character_request();
+            Some(PlayerComponents::load(assets, character_request)?)
+        } else {
+            None
+        };
         Self::from_residency(ContextInput {
             registry,
             residency,
@@ -177,10 +199,12 @@ impl MissionContext {
             .and_then(|offset| first_row.checked_add(offset))
             .context("mission source-row address overflow")?;
         let raw = selected.words_raw();
-        ensure!(
-            player_components.selected_character()?.key() == selected.character_request(),
-            "player component binding differs from selected level character request"
-        );
+        if let Some(components) = &player_components {
+            ensure!(
+                components.selected_character()?.key() == selected.character_request(),
+                "player component binding differs from selected level character request"
+            );
+        }
         let selection = SelectionEvidence {
             level_hash: selected.hash(),
             difficulty: difficulty.value(),
@@ -220,7 +244,9 @@ impl MissionContext {
             registration: registration.evidence().clone(),
             spawn: spawn.evidence().clone(),
             map_instances: worlds.evidence().clone(),
-            player_components: player_components.evidence().clone(),
+            player_components: player_components
+                .as_ref()
+                .map(|components| components.evidence().clone()),
             resources_retained: true,
             world_registered: false,
             player_initialized: false,
@@ -242,8 +268,14 @@ impl MissionContext {
         self.residency.resources()
     }
 
-    pub(crate) fn actor_definition_source(&self) -> &Edb {
-        self.player_components.actor_definition_source()
+    fn components(&self) -> Result<&PlayerComponents> {
+        self.player_components
+            .as_ref()
+            .context("maps-only context has no player components")
+    }
+
+    pub(crate) fn actor_definition_source(&self) -> Result<&Edb> {
+        Ok(self.components()?.actor_definition_source())
     }
 
     /// The actual retained group-one selection, checked against the owned level
@@ -257,7 +289,7 @@ impl MissionContext {
             self.registry.current_hash() == level.hash(),
             "selected level identity differs"
         );
-        let row = self.player_components.selected_character()?;
+        let row = self.components()?.selected_character()?;
         ensure!(
             row.key() == level.character_request(),
             "selected character differs from level request"
@@ -305,13 +337,11 @@ impl MissionContext {
             self.retained_resources().len()
         );
         debug_assert_eq!(self.map_instances().len(), self.retained_resources().len());
-        debug_assert_eq!(
-            self.player_components.evidence().requested_character,
-            self.registry
-                .selected_primary()
-                .expect("retained selected level")
-                .character_request()
-        );
+        debug_assert!(self.player_components.as_ref().is_none_or(|components| {
+            self.registry.selected_primary().is_some_and(|level| {
+                components.evidence().requested_character == level.character_request()
+            })
+        }));
         debug_assert_eq!(
             self.source_spawn_plan().pose().is_some(),
             self.source_spawn_plan()
@@ -322,42 +352,44 @@ impl MissionContext {
         &self.evidence
     }
 
+    fn update_components(
+        &mut self,
+        update: impl FnOnce(&mut PlayerComponents) -> Result<()>,
+    ) -> Result<()> {
+        let components = self
+            .player_components
+            .as_mut()
+            .context("maps-only context has no player components")?;
+        update(components)?;
+        self.evidence.player_components = Some(components.evidence().clone());
+        Ok(())
+    }
+
     pub fn prepare_animation(
         &mut self,
         requested: u32,
         previous: u32,
         fallback: u32,
     ) -> Result<()> {
-        self.player_components
-            .prepare_animation(requested, previous, fallback)?;
-        self.evidence.player_components = self.player_components.evidence().clone();
-        Ok(())
+        self.update_components(|components| {
+            components.prepare_animation(requested, previous, fallback)
+        })
     }
 
     pub fn initialize_animation_layers(&mut self, assets: &mut GameAssets) -> Result<()> {
-        self.player_components.initialize_layers(assets)?;
-        self.evidence.player_components = self.player_components.evidence().clone();
-        Ok(())
+        self.update_components(|components| components.initialize_layers(assets))
     }
     pub fn decode_initial_frame(&mut self) -> Result<()> {
-        self.player_components.decode_initial_frame()?;
-        self.evidence.player_components = self.player_components.evidence().clone();
-        Ok(())
+        self.update_components(|components| components.decode_initial_frame())
     }
     pub fn evaluate_prewarm_pose(&mut self) -> Result<()> {
-        self.player_components.evaluate_prewarm_pose()?;
-        self.evidence.player_components = self.player_components.evidence().clone();
-        Ok(())
+        self.update_components(|components| components.evaluate_prewarm_pose())
     }
     pub fn evaluate_uncached_camera_bone(&mut self) -> Result<()> {
-        self.player_components.evaluate_uncached_camera_bone()?;
-        self.evidence.player_components = self.player_components.evidence().clone();
-        Ok(())
+        self.update_components(|components| components.evaluate_uncached_camera_bone())
     }
     pub fn evaluate_cached_camera_bone(&mut self) -> Result<()> {
-        self.player_components.evaluate_cached_camera_bone()?;
-        self.evidence.player_components = self.player_components.evidence().clone();
-        Ok(())
+        self.update_components(|components| components.evaluate_cached_camera_bone())
     }
 }
 

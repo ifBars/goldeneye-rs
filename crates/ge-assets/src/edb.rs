@@ -414,6 +414,40 @@ impl Edb {
         )
     }
 
+    /// Common pose of every trigger record with one native type.
+    pub fn mission_trigger_poses(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::startpoints::Budget,
+    ) -> Result<Option<Vec<crate::mission::startpoints::StartPoint>>> {
+        crate::mission::startpoints::read_type(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
+    /// Trigger record counts per native type for one map.
+    pub fn mission_trigger_type_counts(
+        &self,
+        reference: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<std::collections::BTreeMap<u32, usize>>> {
+        crate::mission::startpoints::type_counts(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            budget,
+        )
+    }
+
     /// Native coded-map lookup and first source linked-map trigger. This does
     /// not activate triggers, load the returned resource or register worlds.
     pub fn mission_linked_map(

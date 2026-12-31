@@ -1,0 +1,227 @@
+//! One held weapon: trigger, magazine and reload timing.
+use anyhow::{Result, ensure};
+use serde::Serialize;
+
+/// Damage by distance, as fractions of full health: flat up to the near
+/// distance, linear to the far one and flat beyond.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Falloff {
+    pub near: f32,
+    pub near_distance: f32,
+    pub far_distance: f32,
+    pub far: f32,
+}
+
+impl Falloff {
+    pub const fn flat(damage: f32) -> Self {
+        Self {
+            near: damage,
+            near_distance: 0.,
+            far_distance: 0.,
+            far: damage,
+        }
+    }
+
+    pub fn at(&self, distance: f32) -> f32 {
+        if distance <= self.near_distance {
+            self.near
+        } else if distance >= self.far_distance {
+            self.far
+        } else {
+            let along = (distance - self.near_distance) / (self.far_distance - self.near_distance);
+            self.near + (self.far - self.near) * along
+        }
+    }
+}
+
+/// What one trigger pull does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FireMode {
+    /// One round per pull.
+    Semi,
+    /// Keeps firing while the trigger is held.
+    Automatic,
+    /// This many rounds per pull, even if the trigger is let go.
+    Burst(u32),
+}
+
+/// Weapon numbers. Times are in seconds, distances in world units.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct WeaponSpec {
+    pub damage: Falloff,
+    pub magazine: u32,
+    /// Rounds carried besides the full magazine.
+    pub reserve: u32,
+    /// Shortest time between two shots.
+    pub shot_interval: f32,
+    pub reload_time: f32,
+    pub range: f32,
+    pub mode: FireMode,
+}
+
+/// A made-up pistol, not the original's numbers.
+pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
+    damage: Falloff::flat(0.25),
+    magazine: 7,
+    reserve: 70,
+    shot_interval: 0.2,
+    reload_time: 1.5,
+    range: 200.,
+    mode: FireMode::Semi,
+};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Ammo {
+    pub magazine: u32,
+    pub reserve: u32,
+}
+
+impl Ammo {
+    pub const fn total(self) -> u32 {
+        self.magazine.saturating_add(self.reserve)
+    }
+}
+
+/// One frame of the owner's buttons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Controls {
+    pub fire_pressed: bool,
+    pub fire_held: bool,
+    pub reload_pressed: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct StepEvents {
+    pub fired: bool,
+    /// The trigger was pulled with no round left to load.
+    pub dry: bool,
+    pub reload_started: bool,
+    pub reload_finished: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Weapon {
+    spec: WeaponSpec,
+    ammo: Ammo,
+    cooldown: f32,
+    /// Seconds left of a running reload.
+    reload: Option<f32>,
+    /// Rounds still owed by a running burst.
+    burst: u32,
+}
+
+impl Weapon {
+    /// A loaded weapon.
+    pub fn new(spec: WeaponSpec) -> Result<Self> {
+        ensure!(
+            [
+                spec.damage.near,
+                spec.damage.near_distance,
+                spec.damage.far_distance,
+                spec.damage.far,
+                spec.shot_interval,
+                spec.reload_time,
+                spec.range
+            ]
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.),
+            "weapon numbers must be finite and not negative"
+        );
+        ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
+        ensure!(
+            spec.mode != FireMode::Burst(0),
+            "weapon burst holds no rounds"
+        );
+        Ok(Self {
+            spec,
+            ammo: Ammo {
+                magazine: spec.magazine,
+                reserve: spec.reserve,
+            },
+            cooldown: 0.,
+            reload: None,
+            burst: 0,
+        })
+    }
+
+    pub fn spec(&self) -> &WeaponSpec {
+        &self.spec
+    }
+
+    pub fn ammo(&self) -> Ammo {
+        self.ammo
+    }
+
+    /// Replaces the ammunition, up to what the weapon holds.
+    pub fn set_ammo(&mut self, ammo: Ammo) {
+        self.ammo = Ammo {
+            magazine: ammo.magazine.min(self.spec.magazine),
+            reserve: ammo.reserve.min(self.spec.reserve),
+        };
+    }
+
+    /// Adds to the reserve, up to its limit, and returns the rounds taken.
+    pub fn add_reserve(&mut self, rounds: u32) -> u32 {
+        let taken = rounds.min(self.spec.reserve.saturating_sub(self.ammo.reserve));
+        self.ammo.reserve += taken;
+        taken
+    }
+
+    /// Puts the weapon away: an unfinished reload or burst is lost.
+    pub fn stow(&mut self) {
+        self.reload = None;
+        self.burst = 0;
+    }
+
+    pub fn reloading(&self) -> bool {
+        self.reload.is_some()
+    }
+
+    /// Advances one frame. At most one shot leaves per frame. An empty magazine
+    /// reloads on the next trigger pull; firing never interrupts a reload.
+    pub fn step(&mut self, controls: Controls, dt: f32) -> StepEvents {
+        let mut events = StepEvents::default();
+        let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
+        self.cooldown = (self.cooldown - dt).max(0.);
+        if let Some(left) = self.reload {
+            let left = left - dt;
+            if left > 0. {
+                self.reload = Some(left);
+                return events;
+            }
+            self.reload = None;
+            let moved = (self.spec.magazine - self.ammo.magazine).min(self.ammo.reserve);
+            self.ammo.magazine += moved;
+            self.ammo.reserve -= moved;
+            events.reload_finished = true;
+        }
+        let held = self.spec.mode == FireMode::Automatic && controls.fire_held;
+        let trigger = controls.fire_pressed || held || self.burst > 0;
+        if trigger && self.ammo.magazine > 0 {
+            if self.cooldown <= 0. {
+                self.ammo.magazine -= 1;
+                self.cooldown = self.spec.shot_interval;
+                self.burst = match self.spec.mode {
+                    // The magazine running out ends a burst.
+                    _ if self.ammo.magazine == 0 => 0,
+                    FireMode::Burst(rounds) if self.burst == 0 => rounds - 1,
+                    _ => self.burst.saturating_sub(1),
+                };
+                events.fired = true;
+            }
+            return events;
+        }
+        let empty_pull = trigger && self.ammo.magazine == 0;
+        if (controls.reload_pressed || empty_pull)
+            && self.ammo.magazine < self.spec.magazine
+            && self.ammo.reserve > 0
+        {
+            self.reload = Some(self.spec.reload_time);
+            events.reload_started = true;
+        } else if empty_pull {
+            events.dry = true;
+        }
+        events
+    }
+}

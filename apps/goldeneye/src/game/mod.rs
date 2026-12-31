@@ -2,6 +2,7 @@
 //! All non-Send source ownership remains in its worker; only typed state/counts
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
+mod duel;
 mod evidence;
 mod frame;
 mod host_aim;
@@ -9,12 +10,17 @@ pub(crate) mod live_hud;
 mod live_input;
 mod live_movement;
 mod live_triggers;
+pub(crate) mod live_weapon;
 mod loading;
+pub(crate) mod original_gun;
 mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
 mod resource_states;
+mod second;
+pub(crate) mod split;
 pub(crate) mod status;
+pub(crate) mod versus;
 pub mod view;
 mod world;
 mod world_hooks;
@@ -52,11 +58,20 @@ pub struct Controller {
     retired: Vec<JoinHandle<()>>,
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
-    camera: Option<presentation::CameraSnapshot>,
+    views: [split::PlayerView; split::MAX_PLAYERS],
+    /// Local players in the current or latest session.
+    players: usize,
+    /// The multiplayer level a split screen loads.
+    versus_level: u32,
     hud: Vec<ge_render::frontend::Layer>,
     hud_probe: live_hud::probe::Script,
-    aim: Option<presentation::AimPoint>,
-    status: Option<status::PlayerStatus>,
+    /// The gun players start with; a single player goes without by default.
+    weapon: Option<ge_core::combat::WeaponSpec>,
+    /// The gun split-screen players carry when no other is chosen.
+    versus_weapon: Option<ge_core::combat::WeaponSpec>,
+    duel_probe: bool,
+    /// The command line chose the level, so the menu does not.
+    versus_level_fixed: bool,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -77,11 +92,15 @@ impl Controller {
             retired: Vec::new(),
             snapshot: None,
             render_world: None,
-            camera: None,
+            views: Default::default(),
+            players: 1,
             hud: Vec::new(),
             hud_probe: Default::default(),
-            aim: None,
-            status: None,
+            weapon: None,
+            versus_weapon: None,
+            duel_probe: false,
+            versus_level: ge_core::versus::VersusMap::Facility.level(),
+            versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -98,18 +117,48 @@ impl Controller {
         self
     }
 
-    pub fn start(&mut self, request: NewGameRequest) -> Result<()> {
+    pub fn set_versus_level(&mut self, level: u32) {
+        self.versus_level = level;
+        self.versus_level_fixed = true;
+    }
+
+    /// The menu's map, unless [`Self::set_versus_level`] already decided.
+    pub fn choose_versus_map(&mut self, map: ge_core::versus::VersusMap) {
+        if !self.versus_level_fixed {
+            self.versus_level = map.level();
+        }
+    }
+
+    /// `players` is one, or two for a split screen.
+    pub fn start(&mut self, request: NewGameRequest, players: usize) -> Result<()> {
+        ensure!(
+            (1..=split::MAX_PLAYERS).contains(&players),
+            "unsupported local player count"
+        );
         let profile = self.profile.clone();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
-        self.start_recovering(request, move |path, request, identity| {
+        let level = self.versus_level;
+        let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
-            let result = loading::spawn(path, request, identity, profile, resource_states, attempt);
+            let result = loading::spawn(
+                path,
+                request,
+                identity,
+                profile,
+                resource_states,
+                attempt,
+                loading::LocalMatch { players, level },
+            );
             if result.is_err() {
                 world_hooks.invalidate();
             }
             result
-        })
+        });
+        if result.is_ok() {
+            self.players = players;
+        }
+        result
     }
 
     pub fn advance_frame_clock(&self, elapsed: std::time::Duration) -> Result<()> {
@@ -143,10 +192,8 @@ impl Controller {
             "a game session attempt is already active"
         );
         self.render_world = None;
-        self.camera = None;
+        self.views = Default::default();
         self.hud.clear();
-        self.aim = None;
-        self.status = None;
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -245,21 +292,23 @@ impl Controller {
                     if let Some(hud) = receipt.hud.take() {
                         self.hud = hud.layers;
                     }
-                    if let Some(camera) = receipt.camera {
-                        ensure!(
-                            camera.source == presentation::CameraSource::Live,
-                            "worker supplied a non-live gameplay camera"
-                        );
-                        self.camera = Some(camera);
-                        self.aim = receipt.aim;
-                        self.status = receipt.status;
+                    ensure!(
+                        receipt
+                            .views
+                            .iter()
+                            .filter_map(|view| view.camera)
+                            .all(|camera| camera.source == presentation::CameraSource::Live),
+                        "worker supplied a non-live gameplay camera"
+                    );
+                    if receipt.views[0].camera.is_some() {
+                        self.views = receipt.views;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
                         }
                     }
                     if self.frame.level_exited() {
                         // The next level is not built, so the mission ends here.
-                        self.camera = None;
+                        self.views = Default::default();
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.stage = SessionStage::LevelExited;
                             snapshot.camera_ready = false;
@@ -308,10 +357,8 @@ impl Controller {
             snapshot.user_ready_flags_raw = 0;
         }
         self.render_world = None;
-        self.camera = None;
+        self.views = Default::default();
         self.hud.clear();
-        self.aim = None;
-        self.status = None;
         self.frame.cancelled();
     }
 
@@ -323,10 +370,8 @@ impl Controller {
         }
         self.world_hooks.invalidate();
         self.render_world = None;
-        self.camera = None;
+        self.views = Default::default();
         self.hud.clear();
-        self.aim = None;
-        self.status = None;
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -349,9 +394,8 @@ impl Controller {
     pub fn request_frame(
         &mut self,
         requested_at: Instant,
-        input: crate::gameplay_input::player::PlayerInput,
+        players: [Option<crate::gameplay_input::local_players::LocalInput>; split::MAX_PLAYERS],
         movement_probe: Option<[f32; 2]>,
-        aim: crate::gameplay_input::aim::AimInput,
     ) -> Result<bool> {
         if self.frame.in_flight
             || !self.snapshot.as_ref().is_some_and(|snapshot| {
@@ -369,10 +413,13 @@ impl Controller {
         let hud_event = self.hud_probe.due(self.frame.ran);
         match worker.frames.try_send(frame::Request {
             requested_at,
-            input,
+            players,
             movement_probe,
+            weapon: self
+                .weapon
+                .or(self.versus_weapon.filter(|_| self.players > 1)),
+            duel_probe: self.duel_probe,
             hud_event,
-            aim,
         }) {
             Ok(()) => {
                 if hud_event.is_some() {
@@ -393,7 +440,7 @@ impl Controller {
     }
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
-        self.camera
+        self.views[0].camera
     }
 
     /// The live mission HUD on the 640x480 reference canvas.
@@ -401,14 +448,24 @@ impl Controller {
         &self.hud
     }
 
-    /// The values the gameplay HUD shows; absent before a mission frame.
-    pub(crate) fn player_status(&self) -> Option<status::PlayerStatus> {
-        self.status
+    /// One view per local player.
+    pub(crate) fn views(&self) -> &[split::PlayerView] {
+        &self.views[..self.players]
     }
 
-    /// Where the player aims in the current camera's view.
-    pub(crate) fn aim_point(&self) -> Option<presentation::AimPoint> {
-        self.aim
+    /// Lets split-screen matches play themselves for a hidden check.
+    pub fn set_duel_probe(&mut self, enabled: bool) {
+        self.duel_probe = enabled;
+    }
+
+    /// The gun split-screen players carry.
+    pub fn arm_versus(&mut self, weapon: ge_core::combat::WeaponSpec) {
+        self.versus_weapon = Some(weapon);
+    }
+
+    /// Hands every player this gun at the start and after each respawn.
+    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
+        self.weapon = weapon;
     }
 
     pub fn evidence(&self) -> Evidence {
@@ -422,7 +479,7 @@ impl Controller {
             active: self.snapshot.clone(),
             frame: self.frame.clone(),
             render_world_available: self.render_world.is_some(),
-            camera_snapshot_available: self.camera.is_some(),
+            camera_snapshot_available: self.views[0].camera.is_some(),
             provider: "host_local_semantic",
             native_provider_timing_verified: false,
             scope: "Owned fresh one-user session admission, retained CPU mission resources and partial live trigger initialization. Original ordinal slots, supported StartPoint/generic/common-BE objects and required fresh base animators remain on the session worker. Inactive membership and active objects are reported separately. Unsupported classes/references block catalog completion and readiness. Mode3/backend2 and semantic session selection are retained; native provider/event scheduling, host zone arithmetic parity and profile history are unverified. AwaitingWorld is not completed world/catalog initialization, player creation, a camera or gameplay readiness.",

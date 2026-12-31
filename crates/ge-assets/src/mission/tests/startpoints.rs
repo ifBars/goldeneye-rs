@@ -56,6 +56,32 @@ fn budget() -> Budget {
 }
 
 #[test]
+fn other_types_are_read_and_counted_by_native_index() {
+    let (bytes, maps) = fixture();
+    let read = |native| {
+        read_type(&bytes, &maps, 0x8500_0000, native, budget())
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(read(17).len(), 1);
+    assert_eq!(read(17)[0].id, 70);
+    assert!(read(4).is_empty());
+    let counts = type_counts(
+        &bytes,
+        &maps,
+        0x8500_0000,
+        triggers::Budget {
+            maps: 1,
+            rows: 3,
+            types: 3,
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(counts, BTreeMap::from([(17, 1), (28, 2)]));
+}
+
+#[test]
 fn source_classification_preserves_raw_pose_and_positive_zero_fourth_lanes() {
     let (bytes, maps) = fixture();
     let points = read(&bytes, &maps, 0x8500_0000, budget()).unwrap().unwrap();

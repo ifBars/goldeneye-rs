@@ -33,7 +33,8 @@ a lost pointer levels it. The fresh profile stores option 1 (`play --aim-mode
 `80167c30` levels the pitch. Aiming is not bound. The optional host
 [aiming styles](aiming.md) replace the pointer as the source of yaw and pitch.
 
-Not bound: the player actions (`8010a260`), the action change `80132e00` when
+Firing uses a [stand-in weapon](combat.md) when one is given. Not bound: the
+original player actions (`8010a260`), the action change `80132e00` when
 `8010d2a0` picks another walking mode, the third-person pose writes
 (`80132340`), the first-person bone bob and height offsets (`80138ef0`,
 `8013ce30`), the slope level target (`80167d80`), ground probes and falls in

@@ -213,6 +213,7 @@ fn authored_events_are_ordered_and_handed_over_once() {
 
 const NO_PRESS: u32 = 0;
 const REMOTE_A: u32 = 0x0800;
+const REMOTE: ControlDevice = ControlDevice::Remote;
 
 fn stage_input(hold: u32) -> PlayerInput {
     PlayerInput::keyboard_mouse(RemoteStatus::from_hold(hold, 0, DeviceType::Nunchuk))
@@ -223,21 +224,33 @@ fn a_blocking_hint_holds_the_mission_until_a_fresh_press() {
     let mut stage = Stage::new(Some(hud()));
     let idle = stage_input(NO_PRESS);
     let held = stage_input(REMOTE_A);
-    stage.request(PRESENT, &held, &[HudRequest::ShowHint(COMPACT)]);
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(COMPACT)]);
     assert!(!stage.holds_mission());
-    stage.request(PRESENT, &held, &[HudRequest::ShowHint(BLOCKING)]);
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
     assert!(stage.holds_mission());
     // A button that was already down when the hint came up does not dismiss it.
     for _ in 0..3 {
-        stage.advance(PRESENT, &held, 0.6);
+        stage.advance(PRESENT, REMOTE, &[Some(held), None], 0.6);
         assert!(stage.holds_mission());
     }
-    stage.advance(PRESENT, &idle, 0.1);
+    stage.advance(PRESENT, REMOTE, &[Some(idle), None], 0.1);
     assert!(stage.holds_mission());
-    stage.advance(PRESENT, &held, 0.1);
+    stage.advance(PRESENT, REMOTE, &[Some(held), None], 0.1);
     assert!(!stage.holds_mission());
     assert!(stage.take_frame().is_some());
     assert!(stage.take_frame().is_none());
+}
+
+#[test]
+fn either_split_screen_player_can_continue() {
+    let mut stage = Stage::new(Some(hud()));
+    let idle = Some(stage_input(NO_PRESS));
+    let held = Some(stage_input(REMOTE_A));
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
+    stage.advance(PRESENT, REMOTE, &[None, idle], 2.0);
+    assert!(stage.holds_mission());
+    stage.advance(PRESENT, REMOTE, &[None, held], 0.1);
+    assert!(!stage.holds_mission());
 }
 
 #[test]
@@ -249,9 +262,9 @@ fn trigger_requests_reach_the_hud_in_order() {
         HudRequest::ShowHint(BLOCKING),
         HudRequest::HideHint(BLOCKING),
     ];
-    stage.request(PRESENT, &input, &requests);
+    stage.request(PRESENT, REMOTE, &requests);
     assert!(!stage.holds_mission());
-    stage.advance(PRESENT, &input, 0.1);
+    stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
     let evidence = stage.take_frame().unwrap().evidence;
     assert_eq!((evidence.notices, evidence.hints_shown), (1, 1));
 }
@@ -260,16 +273,16 @@ fn trigger_requests_reach_the_hud_in_order() {
 fn a_mission_without_a_hud_never_waits() {
     let mut stage = Stage::new(None);
     let input = stage_input(NO_PRESS);
-    stage.request(PRESENT, &input, &[HudRequest::ShowHint(BLOCKING)]);
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
     assert!(!stage.holds_mission());
-    stage.advance(PRESENT, &input, 0.1);
+    stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
     assert!(stage.take_frame().is_none());
 
     // A HUD that fails is dropped and clears what was drawn.
     let mut stage = Stage::new(Some(hud()));
-    stage.request(PRESENT, &input, &[HudRequest::ShowHint(BLOCKING)]);
+    stage.request(PRESENT, REMOTE, &[HudRequest::ShowHint(BLOCKING)]);
     stage.queue(Some(probe::Event::Hint(9)));
-    stage.advance(PRESENT, &input, 0.1);
+    stage.advance(PRESENT, REMOTE, &[Some(input), None], 0.1);
     assert!(!stage.holds_mission());
     assert_eq!(stage.take_frame(), Some(Default::default()));
 }

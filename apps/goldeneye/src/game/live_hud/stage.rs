@@ -5,11 +5,11 @@
 //! blocking hint stops the trigger pass, the player and the camera, and a fresh
 //! press of the A or B button continues.
 use anyhow::Result;
-use ge_core::input::{Buttons, DEFAULT_AXIS_REMAP};
+use ge_core::input::{Buttons, ControlDevice, DEFAULT_AXIS_REMAP};
 
 use super::{Inputs, LiveHud, Player, probe::Event};
 use crate::{
-    game::{frame::HudFrame, live_triggers::HudRequest},
+    game::{frame::HudFrame, live_triggers::HudRequest, split::MAX_PLAYERS},
     gameplay_input::{
         channel::HostChannel,
         player::{FRAME_CONTEXT, PlayerInput, Source},
@@ -34,13 +34,16 @@ impl ContinueInput {
         }
     }
 
-    fn frame(&mut self, input: &PlayerInput) -> bool {
-        let source = Some((input.source, input.instance));
+    fn frame(&mut self, input: Option<&PlayerInput>) -> bool {
+        let source = input.map(|input| (input.source, input.instance));
         if self.source != source {
             self.channel.frame(false, None, FRAME_CONTEXT);
             self.source = source;
             self.held = false;
         }
+        let Some(input) = input else {
+            return false;
+        };
         self.channel
             .frame_device(true, Some(&input.sample), FRAME_CONTEXT);
         // The record's own press edge can fall in a request that ran no frame,
@@ -55,7 +58,7 @@ pub(in crate::game) struct Stage {
     hud: Option<LiveHud>,
     event: Option<Event>,
     frame: Option<HudFrame>,
-    continue_input: ContinueInput,
+    continue_inputs: [ContinueInput; MAX_PLAYERS],
 }
 
 impl Stage {
@@ -64,7 +67,7 @@ impl Stage {
             hud,
             event: None,
             frame: None,
-            continue_input: ContinueInput::new(),
+            continue_inputs: std::array::from_fn(|_| ContinueInput::new()),
         }
     }
 
@@ -80,9 +83,9 @@ impl Stage {
     }
 
     /// Hands one trigger pass's requests over, in the order they were issued.
-    pub fn request(&mut self, player: Player, input: &PlayerInput, requests: &[HudRequest]) {
+    pub fn request(&mut self, player: Player, device: ControlDevice, requests: &[HudRequest]) {
         self.with(|hud| {
-            hud.bind_player(player, input.device);
+            hud.bind_player(player, device);
             for request in requests {
                 match *request {
                     HudRequest::ShowHint(token) => {
@@ -99,20 +102,29 @@ impl Stage {
     }
 
     /// Advances the HUD after the player's update.
-    pub fn advance(&mut self, player: Player, input: &PlayerInput, seconds: f32) {
-        let continue_requested = self.continue_input.frame(input);
+    pub fn advance(
+        &mut self,
+        player: Player,
+        device: ControlDevice,
+        inputs: &[Option<PlayerInput>; MAX_PLAYERS],
+        seconds: f32,
+    ) {
+        let mut continue_requested = false;
+        for (state, input) in self.continue_inputs.iter_mut().zip(inputs) {
+            continue_requested |= state.frame(input.as_ref());
+        }
         if self.hud.is_none() {
             return;
         }
         let event = self.event.take();
         let drawn = self.with(|hud| {
-            hud.bind_player(player, input.device);
+            hud.bind_player(player, device);
             if let Some(event) = event {
                 event.apply(hud)?;
             }
             let (_, layers) = hud.advance(Inputs {
                 player,
-                device: input.device,
+                device,
                 continue_requested,
                 seconds,
             })?;

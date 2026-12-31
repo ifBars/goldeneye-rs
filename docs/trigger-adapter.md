@@ -144,6 +144,10 @@ the kind, slot and missing input, `unanswered` the question behind it,
 `unread_sequences` each sequence with its reason, and `timeline` the pass at
 which each trigger first activated, received a message, finished or stalled.
 
+On a [split screen](split-screen.md) the triggers see the first player only.
+Either player's A or B continues past a blocking hint, which holds them both.
+None of them runs while a match map replaces the Tutorial.
+
 Hints and notices go to the [text HUD](tutorial-hud.md). A level change ends the
 mission: no more frames run and the screen says the next mission is not
 available.

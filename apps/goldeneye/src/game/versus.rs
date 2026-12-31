@@ -1,0 +1,163 @@
+//! The live side of a split-screen match: the multiplayer map both players use
+//! and the match rules that place them on it.
+//!
+//! The session still starts through the Tutorial, because only that level's
+//! loader and player constructor are reconstructed. Before either player moves,
+//! this map replaces the Tutorial's for collision, zones and drawing.
+use super::split::{MAX_PLAYERS, PlayerPose};
+use crate::mission::{MissionContext, arena};
+use anyhow::{Context, Result, ensure};
+use ge_assets::resource::GameAssets;
+use ge_core::versus::{Damage, Event, Match, Pose, Rules, VersusStatus};
+use serde::Serialize;
+
+/// A player this far below the lowest spawn has left the map. Authored.
+const FALL_DEPTH: f32 = 30.;
+/// How long the result stays up before the next match. Authored.
+const RESTART_SECONDS: f32 = 10.;
+
+/// Counts for the run report; no coordinates.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub(crate) struct Evidence {
+    pub level: String,
+    pub spawn_points: usize,
+    pub spawns: u32,
+    pub deaths: u32,
+    /// The least health each player was hurt to without dying.
+    pub lowest_health: [Option<f32>; MAX_PLAYERS],
+    pub matches_ended: u32,
+    pub scores: [i32; MAX_PLAYERS],
+}
+
+pub(super) struct Versus {
+    pub map: MissionContext,
+    game: Match,
+    first_spawn: Pose,
+    lowest_spawn: f32,
+    entered: bool,
+    ended_seconds: f32,
+    evidence: Evidence,
+}
+
+impl Versus {
+    pub fn load(assets: &mut GameAssets, level: u32, seed: u64) -> Result<Self> {
+        let map = MissionContext::load_maps(assets, level)?;
+        let spawns = arena::spawn_poses(&map)?;
+        Self::new(map, level, spawns, seed)
+    }
+
+    fn new(map: MissionContext, level: u32, spawns: Vec<Pose>, seed: u64) -> Result<Self> {
+        let first_spawn = *spawns
+            .first()
+            .context("the multiplayer level has no spawn points")?;
+        ensure!(
+            Rules::DEFAULT.players == MAX_PLAYERS,
+            "match and split-screen player counts differ"
+        );
+        let lowest_spawn = spawns
+            .iter()
+            .map(|pose| pose.position[1])
+            .fold(f32::INFINITY, f32::min);
+        Ok(Self {
+            map,
+            evidence: Evidence {
+                level: format!("{level:08x}"),
+                spawn_points: spawns.len(),
+                ..Evidence::default()
+            },
+            game: Match::new(Rules::DEFAULT, spawns, seed)?,
+            first_spawn,
+            lowest_spawn,
+            entered: false,
+            ended_seconds: 0.,
+        })
+    }
+
+    /// Where the first player must stand before anyone moves on this map. The
+    /// second player is copied from the first, so it follows. Returned until
+    /// [`Self::enter`].
+    pub fn entrance(&self) -> Option<Pose> {
+        (!self.entered).then_some(self.first_spawn)
+    }
+
+    pub fn enter(&mut self) {
+        self.entered = true;
+    }
+
+    /// The frame's rules, after both players have moved and shot. `hits` is all
+    /// the damage of the frame. Apply the returned spawns.
+    pub fn step(
+        &mut self,
+        seconds: f32,
+        poses: [PlayerPose; MAX_PLAYERS],
+        mut hits: Vec<Damage>,
+    ) -> Result<Vec<Event>> {
+        if self.game.is_over() {
+            self.ended_seconds += seconds;
+            if self.ended_seconds < RESTART_SECONDS {
+                return Ok(Vec::new());
+            }
+            self.ended_seconds = 0.;
+            self.game.restart();
+        }
+        for (victim, pose) in poses.iter().enumerate() {
+            if pose.position[1] < self.lowest_spawn - FALL_DEPTH {
+                hits.push(Damage {
+                    attacker: None,
+                    victim,
+                    amount: 1.,
+                });
+            }
+        }
+        let mut events = self.game.apply_hits(&hits)?;
+        for hit in &hits {
+            let health = self.game.health(hit.victim).filter(|left| *left > 0.);
+            let lowest = &mut self.evidence.lowest_health[hit.victim];
+            *lowest = match (*lowest, health) {
+                (Some(old), Some(new)) => Some(old.min(new)),
+                (old, new) => old.or(new),
+            };
+        }
+        let poses = poses.map(|pose| Pose {
+            position: pose.position,
+            yaw: pose.yaw,
+        });
+        events.extend(self.game.step(seconds, &poses)?);
+        for event in &events {
+            match event {
+                Event::Spawned { .. } => self.evidence.spawns += 1,
+                Event::Died { .. } => self.evidence.deaths += 1,
+                Event::Ended { .. } => self.evidence.matches_ended += 1,
+            }
+        }
+        for (slot, score) in self.evidence.scores.iter_mut().enumerate() {
+            *score = self.game.status(slot).map_or(0, |status| status.score);
+        }
+        Ok(events)
+    }
+
+    /// Whether the player's input counts and shots can hit it.
+    pub fn can_act(&self, slot: usize) -> bool {
+        self.game.can_act(slot)
+    }
+
+    pub fn alive(&self, slot: usize) -> bool {
+        self.game.alive(slot)
+    }
+
+    pub fn health(&self, slot: usize) -> Option<f32> {
+        self.game.health(slot)
+    }
+
+    pub fn status(&self, slot: usize) -> Option<VersusStatus> {
+        self.game.status(slot)
+    }
+
+    pub fn evidence(&self) -> &Evidence {
+        &self.evidence
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/versus.rs"]
+mod tests;

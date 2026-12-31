@@ -104,13 +104,15 @@ goldeneye play game.rvz --skip-startup --mute --frames 600 --menu-inputs confirm
 ## Reticle, ammunition and health
 
 `game::status` draws a reticle at the player's aim point, health and armor bars
-at the lower left and ammunition at the lower right. This look is authored for
+at the lower left and ammunition at the lower right. In a versus match it adds
+both scores, the clock, a respawn countdown and the result. This look is authored for
 the native host. The original HUD's art and draw rules are not reconstructed, so
 none of it is evidence of parity.
 
 The mission worker publishes `PlayerStatus` in the frame receipt. Each value is
-optional and only drawn when a system supplies it. No system supplies ammunition,
-health or armor yet, so the mission shows only the reticle. The reticle appears
+optional and only drawn when a system supplies it. Ammunition comes
+from the [stand-in weapon](combat.md); the Tutorial player starts unarmed. No
+system supplies health, armor or match values yet. The reticle appears
 in every aiming style.
 
 `status::layers` takes the pixel size of one player's view, and
