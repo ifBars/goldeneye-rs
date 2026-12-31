@@ -451,6 +451,7 @@ fn square() -> Model {
     model.guns[0].1.rig.scene.geometry.batches = vec![ge_assets::scene::Batch {
         model: std::array::from_fn(|i| if i % 5 == 0 { 1. } else { 0. }),
         sort_priority: 0,
+        follows_camera: false,
         placement_index: None,
         entity_address: 0,
         entity_flags: 0,
@@ -475,6 +476,7 @@ fn square() -> Model {
             },
             wrap_s: 0,
             wrap_t: 0,
+            motion: Default::default(),
         },
     );
     model

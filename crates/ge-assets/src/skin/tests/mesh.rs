@@ -53,6 +53,7 @@ fn geometry() -> Geometry {
         binding_index: 0,
         raw_binding_index: 0,
         sort_priority: 0,
+        follows_camera: false,
         flags: 0,
         transparency: 0,
         declared_triangles: 1,

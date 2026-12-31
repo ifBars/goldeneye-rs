@@ -432,25 +432,6 @@ fn a_placed_empty_mesh_loads_without_draws_but_a_half_empty_one_is_corrupt() {
 }
 
 #[test]
-fn a_placed_empty_mesh_loads_without_draws_but_a_half_empty_one_is_corrupt() {
-    let (mut d, t, tx) = placed_fixture();
-    // Give the third placement a mesh body without batches or positions.
-    d.resize(0xc00, 0);
-    put(&mut d, 0x16c, 0xb00);
-    put(&mut d, 0xb00, 0x601);
-    put(&mut d, 0xbb0, 0x10000203);
-    let scene = read_with_placements(&d, &t, &tx, 0x85000000, PlacementPolicy::RequireAll).unwrap();
-    assert_eq!(scene.placements_loaded, 3);
-    assert!(matches!(
-        scene.placements[2].status,
-        Some(PlacementState::Loaded { batch_count: 0, .. })
-    ));
-    assert_eq!(scene.geometry.batches.len(), 3);
-    put(&mut d, 0xba4, 1);
-    assert!(read_with_placements(&d, &t, &tx, 0x85000000, PlacementPolicy::RequireAll).is_err());
-}
-
-#[test]
 fn partial_inspection_does_not_hide_corruption_or_missing_entities() {
     let (original, t, tx) = placed_fixture();
     for (at, value) in [

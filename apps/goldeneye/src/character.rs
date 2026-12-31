@@ -560,6 +560,7 @@ pub fn scene(geometry: Geometry) -> Scene {
         navigation_placements: 0,
         nav_meshes: Vec::new(),
         placements: Vec::new(),
+        sky_instances: 0,
         geometry,
     }
 }
@@ -617,15 +618,8 @@ pub fn materials(
                 .context("external texture has no target")?;
             external = Some(assets.load_edb(&format!("0x{file:08x}"))?);
         }
-        let tpl = external.as_ref().unwrap_or(edb).texture_tpl(hash, 0)?;
-        result.insert(
-            binding,
-            MaterialImage {
-                image: tpl.decode(0, 0)?,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
+        let owner = external.as_ref().unwrap_or(edb);
+        result.insert(binding, MaterialImage::read(owner, hash)?);
     }
     Ok(result)
 }
