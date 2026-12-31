@@ -2,7 +2,8 @@
 //! Entirely synthetic: no game audio is imitated or embedded.
 use ge_core::sound::{Cue, Range};
 
-use super::Clip;
+use super::program::Program;
+use crate::frontend_audio::Pcm;
 
 const RATE: u32 = 32_000;
 
@@ -69,7 +70,7 @@ impl Kind {
             Cue::WorldHit => Self::WorldHit,
             Cue::PlayerHit => Self::PlayerHit,
             Cue::Respawn => Self::Respawn,
-            Cue::Footstep => Self::Footstep,
+            Cue::Footstep { .. } => Self::Footstep,
             Cue::Land { .. } => Self::Land,
             Cue::Pickup { .. } => Self::Pickup,
             Cue::MatchStart => Self::MatchStart,
@@ -81,7 +82,7 @@ impl Kind {
         })
     }
 
-    pub fn clip(self) -> Clip {
+    pub fn program(self) -> Program {
         let bursts: &[Burst] = match self {
             Self::Shot => &[
                 noise(0., 0.05, 0.7, 0.2),
@@ -117,12 +118,17 @@ impl Kind {
             Self::Footstep | Self::Click => (1., 14.),
             _ => (2., 35.),
         };
-        Clip {
+        let range = Range {
+            minimum,
+            maximum,
+            shape: 0.,
+        };
+        let pcm = Pcm {
             samples: render(bursts).into(),
             rate: RATE,
             channels: 1,
-            range: Some(Range { minimum, maximum }),
-        }
+        };
+        Program::single(pcm, Some(range))
     }
 }
 

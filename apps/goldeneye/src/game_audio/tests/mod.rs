@@ -1,6 +1,10 @@
 use super::*;
-use crate::frontend_audio::tests::silent_output;
-use ge_assets::{sound_info::Entry, weapon_metadata::WeaponSounds};
+use crate::frontend_audio::{Pcm, tests::silent_output};
+use ge_assets::{
+    sound_bank::{Bank, Budget},
+    weapon_metadata::WeaponSounds,
+};
+use ge_core::sound::Range;
 
 const EARS: Listener = Listener {
     player: 0,
@@ -8,8 +12,9 @@ const EARS: Listener = Listener {
     right: [1., 0., 0.],
 };
 
-/// Landing twice, being hit twice and the pistol's reload need no sheet.
-const PRELOADED: usize = 8;
+/// Landing, being hit, wall hits and steps, two each, and the pistol's reload
+/// need no sheet.
+const PRELOADED: usize = 12;
 
 fn audio() -> GameAudio {
     GameAudio::new("no such image".into())
@@ -24,13 +29,16 @@ fn every_named_cue_has_a_bounded_audible_stand_in() {
         Cue::WorldHit,
         Cue::PlayerHit,
         Cue::Respawn,
-        Cue::Footstep,
+        Cue::Footstep { left: true },
         Cue::Land { hard: false },
         Cue::Pickup { item: 0 },
         Cue::MatchStart,
         Cue::MatchEnd,
     ] {
-        let clip = stand_in::Kind::of(cue).unwrap().clip();
+        let mut program = stand_in::Kind::of(cue).unwrap().program();
+        assert!(program.range.is_some());
+        let voices = program.play([1.; 2], 0., &mut Random::default());
+        let clip = &voices[0].pcm;
         assert!(!clip.samples.is_empty() && clip.samples.len() < 8 * clip.rate as usize);
         let peak = clip.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
         assert!(peak > 1_000, "{cue:?} peaks at {peak}");
@@ -52,7 +60,7 @@ fn events_become_voices_only_within_hearing() {
     let shot = Cue::Shot { weapon: 1 };
     game.play(
         &[
-            SoundEvent::by_player(shot, 0, [900., 0., 0.]),
+            SoundEvent::by_player(shot, 0, [1., 0., 0.]),
             SoundEvent::at(shot, [10., 0., 0.]),
             SoundEvent::at(shot, [900., 0., 0.]),
             SoundEvent::everywhere(Cue::MatchStart),
@@ -90,18 +98,53 @@ fn an_unreadable_source_sound_is_silent_and_reported_once() {
     assert_eq!(game.evidence().stand_ins, 1);
 }
 
+fn put(bytes: &mut [u8], at: usize, value: u32) {
+    bytes[at..at + 4].copy_from_slice(&value.to_be_bytes());
+}
+
+/// The authored bank with a program: positioned, half volume, one layer an
+/// octave up after ten milliseconds.
+fn programmed_bank(sound: u32) -> Vec<u8> {
+    let mut bytes = crate::frontend_cue::tests::authored_bank(sound);
+    let (record, layer) = (0xa00, 0x920);
+    put(&mut bytes, 0x858, record - 0x858);
+    let record = record as usize;
+    put(&mut bytes, record, 0x0100_0000);
+    bytes[record + 0x1d] = 50;
+    bytes[record + 0x20] = 100;
+    bytes[layer + 3] = 1;
+    bytes[layer + 5] = 1;
+    bytes[layer + 0xc] = 60;
+    bytes[layer + 0xe] = 1;
+    bytes[layer + 0x10] = 100;
+    bytes
+}
+
+fn decoded(sound: u32) -> Program {
+    let bytes = programmed_bank(sound);
+    let bank = Bank::read(&bytes, 0x2d50_0001, Budget::default()).unwrap();
+    let sound = bank.find_sound(sound).unwrap().unwrap();
+    Program::decode(bank, sound, [2., 30.]).unwrap()
+}
+
+#[test]
+fn a_source_program_sets_level_pitch_delay_and_range() {
+    let mut program = decoded(0x2d70_0001);
+    let range = program.range.unwrap();
+    assert_eq!((range.minimum, range.maximum, range.shape), (2., 30., 0.));
+    assert_eq!(program.samples(), 2);
+    let voices = program.play([1., 0.5], 0., &mut Random::default());
+    assert_eq!(voices.len(), 1);
+    assert_eq!(&voices[0].pcm.samples[..], [1, -1]);
+    assert_eq!((voices[0].pcm.rate, voices[0].delay), (64_000, 0.01));
+    assert_eq!(voices[0].gains, [0.25, 0.125]);
+}
+
 #[test]
 fn a_decoded_source_sound_replaces_the_stand_in_and_can_be_stopped() {
     let (mut game, mut output) = (audio(), silent_output());
     let sound = 0x2d70_0001;
-    let bytes = crate::frontend_cue::tests::authored_bank(sound);
-    let clip = library::decode_bank_sound(bytes.len() as u64, sound, None, |at, count| {
-        Ok(bytes[at as usize..at as usize + count].to_vec())
-    })
-    .unwrap();
-    assert_eq!((clip.rate, clip.channels), (32_000, 1));
-    assert_eq!(&clip.samples[..], [1, -1]);
-    game.sounds.insert(sound, Slot::Ready(clip));
+    game.sounds.insert(sound, Slot::Ready(decoded(sound)));
     let play = SoundEvent::everywhere(Cue::Resource { sound });
     let stop = SoundEvent::everywhere(Cue::StopResource { sound });
     game.play(&[play], &[], &mut output);
@@ -109,23 +152,6 @@ fn a_decoded_source_sound_replaces_the_stand_in_and_can_be_stopped() {
     assert_eq!(game.evidence().stand_ins, 0);
     game.play(&[stop], &[], &mut output);
     assert_eq!(output.placed_voices(), 0);
-}
-
-#[test]
-fn only_flagged_rows_with_usable_ranges_are_positioned() {
-    let row = |flags_raw, minimum: f32, maximum: f32| Entry {
-        index: 0,
-        address: 0,
-        sound_hash: 1,
-        minimum_range_bits: minimum.to_bits(),
-        maximum_range_bits: maximum.to_bits(),
-        flags_raw,
-    };
-    let range = library::positioned_range(&row(1 << 26, 2., 30.)).unwrap();
-    assert_eq!((range.minimum, range.maximum), (2., 30.));
-    assert!(library::positioned_range(&row(0, 2., 30.)).is_none());
-    assert!(library::positioned_range(&row(1 << 26, 30., 30.)).is_none());
-    assert!(library::positioned_range(&row(1 << 26, 2., f32::NAN)).is_none());
 }
 
 #[test]
@@ -138,13 +164,13 @@ fn a_shot_plays_its_whole_set_and_unknown_weapons_use_the_default() {
     };
     game.choices.weapons.insert(0x4b00_0009, row);
     for sound in [1, 2] {
-        let clip = Clip {
-            samples: Arc::from([9; 4]),
+        let pcm = Pcm {
+            samples: [9; 4].into(),
             rate: 32_000,
             channels: 1,
-            range: None,
         };
-        game.sounds.insert(sound, Slot::Ready(clip));
+        let program = Program::single(pcm, None::<Range>);
+        game.sounds.insert(sound, Slot::Ready(program));
     }
     game.sounds.insert(3, Slot::Missing);
     let shot = SoundEvent::by_player(Cue::Shot { weapon: 0 }, 1, [0.; 3]);

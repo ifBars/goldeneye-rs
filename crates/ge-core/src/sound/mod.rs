@@ -4,16 +4,18 @@
 //! the supplied image and plays it. Nothing here reports back to gameplay: an
 //! unknown or missing sound is silent, never an error.
 //!
-//! The hearing rule and the footstep stride are host stand-ins. The original's
-//! falloff curve, its split-screen listener rule and its animation-driven
-//! footsteps are not reconstructed.
+//! The nearest-listener rule, falloff range and layer choices follow the
+//! original. The bend of the falloff curve is a close fit, and the footstep
+//! stride and the random numbers are host stand-ins.
 mod events;
 mod footsteps;
 mod hearing;
+mod program;
 
 pub use events::{Cue, MAX_FRAME_EVENTS, SoundEvent, SoundQueue};
 pub use footsteps::Footsteps;
 pub use hearing::{Heard, Listener, Range, hear};
+pub use program::{Picker, Random, band_level, pitch_ratio, volume_gain};
 
 #[cfg(test)]
 mod tests;

@@ -1,8 +1,5 @@
-/// How far right or left a sound may sit when one player owns both speakers.
-const FULL_WIDTH: f32 = 0.8;
-/// With several players on one pair of speakers, one player's left is another's
-/// right, so direction is only hinted at.
-const SHARED_WIDTH: f32 = 0.3;
+/// How far right or left a sound may sit. The original's width is not known.
+const WIDTH: f32 = 0.8;
 
 /// One player's ears: the eye position and the view's right direction.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,11 +10,13 @@ pub struct Listener {
     pub right: [f32; 3],
 }
 
-/// Full level up to `minimum`, silent from `maximum`.
+/// Full level up to `minimum`, silent from `maximum`. `shape` bends the fall
+/// between them: zero is linear and negative drops faster at first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Range {
     pub minimum: f32,
     pub maximum: f32,
+    pub shape: f32,
 }
 
 /// Level 0 to 1 and position from -1 (left) to 1 (right).
@@ -38,59 +37,42 @@ impl Heard {
     }
 }
 
-/// How the shared speakers present one sound: once, as the player who hears it
-/// loudest hears it. Adding every player's copy would make a sound louder just
-/// because two players stand together.
+/// How the speakers present a sound at `at`: once, at the level the nearest
+/// listener hears. With several listeners it is centred, because one player's
+/// left can be another's right.
 ///
-/// Returns `None` when nobody can hear it. A sound without a place, or made by
-/// one of the listeners, is at full level in the centre.
-pub fn hear(
-    listeners: &[Listener],
-    player: Option<u8>,
-    at: Option<[f32; 3]>,
-    range: Range,
-) -> Option<Heard> {
-    let Some(at) = at else {
-        return Some(Heard::CENTRE);
+/// Returns `None` when nobody can hear it.
+pub fn hear(listeners: &[Listener], at: [f32; 3], range: Range) -> Option<Heard> {
+    let offset = |ears: &Listener| std::array::from_fn(|axis| at[axis] - ears.position[axis]);
+    let distance = |ears: &Listener| {
+        let offset: [f32; 3] = offset(ears);
+        dot(offset, offset).sqrt()
     };
-    if player.is_some_and(|owner| listeners.iter().any(|ears| ears.player == owner)) {
-        return Some(Heard::CENTRE);
-    }
-    let width = if listeners.len() > 1 {
-        SHARED_WIDTH
-    } else {
-        FULL_WIDTH
-    };
-    listeners
+    let nearest = listeners
         .iter()
-        .filter_map(|ears| heard_by(ears, at, range, width))
-        .max_by(|a, b| a.level.total_cmp(&b.level))
-}
-
-fn heard_by(ears: &Listener, at: [f32; 3], range: Range, width: f32) -> Option<Heard> {
-    let offset: [f32; 3] = std::array::from_fn(|axis| at[axis] - ears.position[axis]);
-    let distance = dot(offset, offset).sqrt();
-    let level = falloff(distance, range);
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+    let away = distance(nearest);
+    let level = falloff(away, range);
     // This also rejects a level made NaN by a damaged position.
     if level.is_nan() || level <= 0. {
         return None;
     }
-    let side = if distance > f32::EPSILON {
-        dot(offset, ears.right) / distance
+    let pan = if listeners.len() == 1 && away > f32::EPSILON {
+        dot(offset(nearest), nearest.right) / away * WIDTH
     } else {
         0.
     };
-    let pan = if side.is_finite() { side * width } else { 0. };
     Some(Heard { level, pan })
 }
 
-/// Linear between the two ranges: a stand-in for the original's curve.
 fn falloff(distance: f32, range: Range) -> f32 {
     if distance <= range.minimum {
-        1.
-    } else {
-        ((range.maximum - distance) / (range.maximum - range.minimum)).clamp(0., 1.)
+        return 1.;
     }
+    let near = (range.maximum - distance) / (range.maximum - range.minimum);
+    // An exponential fit to the original's bend: it gives 2.4 and 0.37 where the
+    // source curve is close to 2.3 (shape -0.43) and 0.36 (shape 0.5).
+    near.clamp(0., 1.).powf((-2. * range.shape).exp())
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {

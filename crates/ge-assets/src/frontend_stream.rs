@@ -169,6 +169,38 @@ pub fn read_bank_sound(
             && (wave_at - wave_directory).is_multiple_of(40),
         "sound wave reference outside directory"
     );
+    wave_info(file_bytes, &h, sound_hash, wave_at, &mut read)
+}
+
+/// One resident wave of a retained bank. `sound_hash` only labels the result.
+pub fn read_resident_wave(
+    wave: crate::sound_bank::Wave<'_>,
+    bank: crate::sound_bank::View<'_>,
+    sound_hash: u32,
+) -> Result<NgcaInfo> {
+    let bytes = bank.bytes();
+    let mut read = |at: u64, n: usize| -> Result<Vec<u8>> {
+        let at = usize::try_from(at)?;
+        let end = at.checked_add(n).context("sound bank range overflow")?;
+        Ok(bytes
+            .get(at..end)
+            .context("sound bank range outside bank")?
+            .to_vec())
+    };
+    let h = read(0x800, 0x54)?;
+    let directory = relative(0x838, be32(&h, 0x38)?)?;
+    let wave_at = directory + wave.index() as u64 * 40;
+    wave_info(bytes.len() as u64, &h, sound_hash, wave_at, &mut read)
+}
+
+fn wave_info(
+    file_bytes: u64,
+    h: &[u8],
+    sound_hash: u32,
+    wave_at: u64,
+    mut read: &mut impl FnMut(u64, usize) -> Result<Vec<u8>>,
+) -> Result<NgcaInfo> {
+    let resource_hash = be32(h, 0xc)?;
     let wave = bounded_read(&mut read, file_bytes, wave_at, 40)?;
     let codec_raw = wave[0x1a];
     ensure!(
@@ -197,8 +229,8 @@ pub fn read_bank_sound(
         channel_stride >= 0x40 + encoded,
         "NGCA sample count exceeds channel payload"
     );
-    let audio_base = u64::from(be32(&h, 0x50)?);
-    let audio_bytes = u64::from(be32(&h, 0x4c)?);
+    let audio_base = u64::from(be32(h, 0x50)?);
+    let audio_bytes = u64::from(be32(h, 0x4c)?);
     ensure!(
         audio_base
             .checked_add(audio_bytes)

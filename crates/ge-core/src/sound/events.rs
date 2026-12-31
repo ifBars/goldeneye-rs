@@ -25,7 +25,9 @@ pub enum Cue {
     PlayerHit,
     PlayerDeath,
     Respawn,
-    Footstep,
+    Footstep {
+        left: bool,
+    },
     Land {
         hard: bool,
     },
@@ -48,7 +50,7 @@ pub enum Cue {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SoundEvent {
     pub cue: Cue,
-    /// The local player the sound belongs to; they hear it at full level.
+    /// The local player the sound belongs to.
     pub player: Option<u8>,
     /// World position. `None` plays at full level in the centre.
     pub at: Option<[f32; 3]>,

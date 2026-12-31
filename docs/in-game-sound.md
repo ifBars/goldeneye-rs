@@ -18,15 +18,22 @@ reopens it up to three times and then plays on without sound.
 
 ## Two players, one pair of speakers
 
-Each sound plays once, as the player who hears it loudest hears it. A sound a
-local player makes is centred at full level. With two players, left and right are
-kept narrow, because one player's left can be the other's right. This rule, the
-linear falloff and the footstep stride are host stand-ins.
+As in the source, a positioned sound plays once, at the level the nearest player
+hears, and with several players it is centred. Most of the sounds used here are
+flat in the source: both players hear them at full volume wherever they happen.
+
+Each sound's own program sets its volume, pitch, delay, chance to play and choice
+of layers. A few parts are host stand-ins:
+
+- the bend of the falloff curve is a fit, `x^(e^(-2 × shape))`
+- left and right for a single player, and the pan angles of layers, which are unused
+- the footstep stride and the random numbers
+- pick mode 6, whose controlling value is unknown, plays its layers at full level
 
 ## Source sounds
 
 Read from the supported edition (SJBE52 revision 0). Hashes are `0x2d70` plus the
-four digits shown.
+four digits shown. All sounds of a set play together.
 
 | Event | Sound |
 | --- | --- |
@@ -35,7 +42,9 @@ four digits shown.
 | Reload | Default pistol: `0ae4`, `0ae2`, `0ae5` and `0ae6` at frames 18, 21, 28 and 31 of 30 per second. Others: `+0x58`, which the source uses for enemies |
 | Weapon pickup | Guns sheet group 6, `+0x5c` |
 | A player is hit | `0730` with the hurt voice `0701` |
-| Landing | `06fd`; a hard landing is `15a9` |
+| Footstep | `03f9` left and `03fb` right |
+| A wall is hit | `113e` and `113f` |
+| Landing | `06fd`; a hard landing adds `15a9` |
 | Weapon switch, a local player's death | Silent, as in the source |
 
 The single-player shot set is in banks that split screen does not load, so one
@@ -45,7 +54,13 @@ the default pistol.
 Banks searched, in order: `0x2d500001`, `0x2d500014`, `0x2d500019`, then the level
 row's `+0x50`, `+0x54` and `+0x58`.
 
-Authored noises stand in for footsteps, wall hits, respawns and the start and end
-of a match, and for any source sound that is not ready or cannot be decoded.
-Composite (multi-layer) sounds are not decoded yet. There is no mission or match
-music yet.
+Footsteps and wall hits are those of the default surface, which most textures
+use. A texture's `game_flags` low five bits can name another surface; choosing by
+it is not wired up yet. The timed reload sounds of other weapons are events of
+their animation scripts, which are not read for sound yet.
+
+Matches have no music: every multiplayer level row in the source leaves it empty.
+Mission music is not played yet.
+
+Authored noises stand in for respawns and the start and end of a match, and for
+any of the sounds above that is not ready or cannot be decoded.

@@ -212,6 +212,7 @@ impl OneShot {
 }
 
 /// Decoded samples of one in-game sound.
+#[derive(Clone)]
 pub struct Pcm {
     pub samples: Arc<[i16]>,
     pub rate: u32,

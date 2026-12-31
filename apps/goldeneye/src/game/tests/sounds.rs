@@ -19,7 +19,7 @@ fn walking_movement_queues_the_players_own_footsteps() {
     assert!(
         events
             .iter()
-            .all(|event| event.cue == Cue::Footstep && event.player == Some(1))
+            .all(|event| matches!(event.cue, Cue::Footstep { .. }) && event.player == Some(1))
     );
 }
 

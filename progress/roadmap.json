@@ -73,7 +73,7 @@
       "state": "in_progress",
       "weight": 2,
       "progress": 25,
-      "basis": "Movie and menu audio decode; single-layer gameplay sounds decode; composite ones do not."
+      "basis": "Movie and menu audio decode; gameplay sounds decode with their layers; mission music streams do not play."
     },
     {
       "id": "render.scene",

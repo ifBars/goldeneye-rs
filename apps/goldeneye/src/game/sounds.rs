@@ -27,9 +27,10 @@ impl Sounds {
         let (Some(feet), Some(at)) = (self.feet.get_mut(usize::from(player)), moved.after) else {
             return;
         };
-        if feet.frame(at, moved.last_contact_word & CONTACT_GROUND != 0, false) {
+        let grounded = moved.last_contact_word & CONTACT_GROUND != 0;
+        if let Some(left) = feet.frame(at, grounded, false) {
             self.queue
-                .push(SoundEvent::by_player(Cue::Footstep, player, at));
+                .push(SoundEvent::by_player(Cue::Footstep { left }, player, at));
         }
     }
 }

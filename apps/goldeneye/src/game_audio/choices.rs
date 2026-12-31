@@ -7,6 +7,10 @@ use ge_core::sound::Cue;
 
 const LAND: u32 = 0x2d70_06fd;
 const HARD_LAND: u32 = 0x2d70_15a9;
+/// Left and right steps and wall hits of the default surface, which most
+/// textures use. Other surfaces have their own, not chosen here yet.
+const STEPS: [u32; 2] = [0x2d70_03f9, 0x2d70_03fb];
+const WALL_HIT: [u32; 2] = [0x2d70_113e, 0x2d70_113f];
 /// A round striking a local player, and that player's grunt.
 const STRUCK: u32 = 0x2d70_0730;
 const HURT: u32 = 0x2d70_0701;
@@ -53,8 +57,10 @@ impl Choices {
             Cue::Reload { weapon } => self.one(weapon, |row| row.simple_reload),
             Cue::PlayerHit => vec![STRUCK, HURT],
             Cue::Pickup { item } => self.one(item, |row| row.weapon_pickup),
+            Cue::Footstep { left } => vec![STEPS[usize::from(!left)]],
+            Cue::WorldHit => WALL_HIT.into(),
             Cue::Land { hard: false } => vec![LAND],
-            Cue::Land { hard: true } => vec![HARD_LAND],
+            Cue::Land { hard: true } => vec![LAND, HARD_LAND],
             Cue::Resource { sound } => vec![sound],
             _ => Vec::new(),
         }
@@ -67,8 +73,10 @@ impl Choices {
             Cue::DryFire { weapon },
             Cue::Reload { weapon },
             Cue::PlayerHit,
+            Cue::WorldHit,
+            Cue::Footstep { left: true },
+            Cue::Footstep { left: false },
             Cue::Pickup { item: weapon },
-            Cue::Land { hard: false },
             Cue::Land { hard: true },
         ]
         .into_iter()
