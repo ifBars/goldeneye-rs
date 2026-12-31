@@ -54,6 +54,7 @@ fn a_row_becomes_a_weapon_with_its_multiplayer_numbers() {
         (0.5, 0.25)
     );
     assert!((spec.damage.at(0.) - 0.4).abs() < 1e-6);
+    assert!((spec.mission_damage.at(0.) - 0.7).abs() < 1e-6);
     assert!((spec.damage.at(30.) - 0.1).abs() < 1e-6);
     assert!(ge_core::combat::Weapon::new(spec).is_ok());
 }

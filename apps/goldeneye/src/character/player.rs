@@ -27,6 +27,8 @@ pub struct Placement {
 pub enum Stance {
     #[default]
     Standing,
+    /// Suspecting nothing, with the gun lowered.
+    Calm,
     Crouched,
     /// In the air.
     Falling,
@@ -73,6 +75,10 @@ pub struct Model {
     pub(super) air: [Clip; 3],
     /// By direction, clockwise from ahead, then by [`Gait`].
     pub(super) steps: Vec<[Clip; 4]>,
+    /// Standing and walking at ease. Players never are.
+    pub(super) calm: Option<[Clip; 2]>,
+    /// The upper body's answer to a hit.
+    pub(super) flinch: Option<Clip>,
 }
 
 const DIE: u32 = 0x8300_0118;
@@ -129,6 +135,8 @@ impl Model {
         Ok(Self {
             guns,
             die: clip(DIE)?,
+            calm: None,
+            flinch: None,
             air: [leave?, fall?, land?],
             steps: STEPS
                 .into_iter()
@@ -169,6 +177,7 @@ pub(super) enum Hands {
     Holding,
     Firing,
     Reloading,
+    Flinching,
 }
 
 /// What a character does.
@@ -239,7 +248,7 @@ impl Animator {
             self.grip = grip;
             self.shots.step(&grip, seconds);
             self.ground.follow(placement.position, seconds);
-            let action = self.choose(set, placement.yaw, stance);
+            let action = self.choose(model, set, placement.yaw, stance);
             if action != self.action {
                 // A shot shows at once.
                 if action.hands != Hands::Firing || self.action.hands == Hands::Firing {
@@ -278,7 +287,7 @@ impl Animator {
         self.grip.gun
     }
 
-    fn choose(&self, set: &BodySet, yaw: f32, stance: Stance) -> Action {
+    fn choose(&self, model: &Model, set: &BodySet, yaw: f32, stance: Stance) -> Action {
         let [x, z] = self.ground.velocity;
         let speed = self.ground.speed();
         let step = (!matches!(stance, Stance::Dead | Stance::Falling) && speed > MOVING_SPEED)
@@ -299,6 +308,7 @@ impl Animator {
         let fire = set.fire[usize::from(stance == Stance::Crouched)].seconds();
         let hands = match (self.grip.reload, self.shots.since) {
             _ if stance == Stance::Dead => Hands::Holding,
+            _ if self.flinching(model).is_some() => Hands::Flinching,
             (Some(_), _) => Hands::Reloading,
             (_, Some(since)) if since < fire => Hands::Firing,
             _ => Hands::Holding,
@@ -308,6 +318,12 @@ impl Animator {
             hands,
             step,
         }
+    }
+
+    /// The clip a recent hit still plays, and how far it is.
+    fn flinching<'a>(&self, model: &'a Model) -> Option<(&'a Clip, f32)> {
+        let (clip, since) = model.flinch.as_ref().zip(self.grip.hit)?;
+        (since < clip.seconds()).then_some((clip, since))
     }
 
     /// The movement clip the legs play now, if any.
@@ -330,10 +346,27 @@ impl Animator {
     }
 
     fn locals(&self, model: &Model, set: &BodySet) -> Vec<LocalPose> {
+        if let (Stance::Calm, Hands::Holding, Some([stand, walk])) =
+            (self.action.stance, self.action.hands, &model.calm)
+        {
+            let locals = if self.action.step.is_some() {
+                let mut walking = walk.at(self.phase * walk.seconds(), true);
+                walking[0].translation_bits[0] = 0;
+                walking[0].translation_bits[2] = 0;
+                walking
+            } else {
+                stand.at(self.seconds, true)
+            };
+            return self.fade.mix(locals, FADE_SECONDS);
+        }
         let posture = usize::from(self.action.stance == Stance::Crouched);
         let mut locals = match (self.action.stance, self.action.hands) {
             (Stance::Dead, _) => model.die.at(self.seconds, false),
             (_, Hands::Holding) => set.poses[posture].at(self.seconds, true),
+            (_, Hands::Flinching) => match self.flinching(model) {
+                Some((clip, since)) => clip.at(since, false),
+                None => set.poses[posture].at(self.seconds, true),
+            },
             (_, Hands::Firing) => set.fire[posture].at(self.shots.since.unwrap_or_default(), false),
             (_, Hands::Reloading) => {
                 set.reload[posture].at(self.grip.reload.unwrap_or_default(), false)

@@ -5,9 +5,9 @@
 use anyhow::Result;
 use ge_core::{
     combat::{
-        Accuracy, Ammo, Arsenal, Board, Body, Controls, Frag, Grenades, Gun, Handling, Melee,
-        Perks, Rocket, Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss, WeaponSpec,
-        nearest_board, resolve_shot,
+        Accuracy, Ammo, Arsenal, Board, Body, Controls, Falloff, Frag, Grenades, Gun, Handling,
+        Melee, Perks, Rocket, Shot, ShotEnd, Sights, Spray, Steadiness, StepEvents, Toss,
+        WeaponSpec, nearest_board, resolve_shot,
     },
     input::{Buttons, ControlDevice},
 };
@@ -214,12 +214,18 @@ impl LiveWeapon {
             shots: self.evidence.shots,
             switch: self.guns.switch_progress(),
             reload: self.guns.reload_seconds(),
+            hit: None,
             empty: self.ammo().is_some_and(|ammo| ammo.magazine == 0),
         }
     }
 
     pub fn armed(&self) -> bool {
         self.guns.held().is_some()
+    }
+
+    /// What the gun that fired this frame's shot does to a mission's enemies.
+    pub fn mission_damage(&self) -> Option<Falloff> {
+        self.spray.as_ref().map(|(_, spec)| spec.mission_damage)
     }
 
     pub fn ammo(&self) -> Option<Ammo> {
@@ -585,6 +591,22 @@ pub(super) fn level_distance(
 ) -> Result<Option<f32>> {
     let contact = level_line::trace(context, origin, direction, range)?;
     Ok(contact.map(|contact| contact.distance))
+}
+
+/// [`level_distance`] with the closed doors in the way too.
+pub(super) fn barred_distance(
+    context: &MissionContext,
+    doors: &[Board],
+    origin: [f32; 3],
+    direction: [f32; 3],
+    range: f32,
+) -> Result<Option<f32>> {
+    let level = level_distance(context, origin, direction, range)?;
+    let doors = doors
+        .iter()
+        .filter_map(|door| door.entry(origin, direction))
+        .filter(|distance| *distance <= range);
+    Ok(level.into_iter().chain(doors).min_by(f32::total_cmp))
 }
 
 #[cfg(test)]

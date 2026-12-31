@@ -86,6 +86,7 @@ impl OwnedWorld {
         );
         match built {
             Ok(mut triggers) => {
+                triggers.serve_characters();
                 let step = StepGlobals::initial();
                 triggers.start(
                     &trigger_frame(player, &step),
@@ -171,6 +172,34 @@ impl OwnedWorld {
     )> {
         let triggers = self.triggers.as_ref().ok();
         triggers.map_or_else(Vec::new, |triggers| triggers.boards())
+    }
+
+    /// The character definition key and the gun row key of every spawner.
+    pub fn cast(&self) -> Vec<(ge_core::mission::triggers::TriggerId, u32, u32)> {
+        self.registry
+            .objects()
+            .iter()
+            .filter_map(|trigger| {
+                let record = trigger.actor12()?.definition()?;
+                let definition = self.definitions.key(record)?;
+                Some((trigger.id(), definition, trigger.runtime_numeric()[6]))
+            })
+            .collect()
+    }
+
+    pub fn character_orders(&mut self) -> Vec<super::live_triggers::CharacterOrder> {
+        let triggers = self.triggers.as_mut().ok();
+        triggers.map_or_else(Vec::new, |triggers| triggers.take_character_orders())
+    }
+
+    pub fn report_character(
+        &mut self,
+        trigger: ge_core::mission::triggers::TriggerId,
+        report: super::live_triggers::CharacterReport,
+    ) {
+        if let Ok(triggers) = &mut self.triggers {
+            triggers.report_character(trigger, report);
+        }
     }
 
     pub fn trigger_stand(&self, row: u16) -> Option<super::split::PlayerPose> {

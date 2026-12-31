@@ -98,6 +98,16 @@ pub(super) trait Retained {
     fn pickup_evidence(&self) -> Option<super::pickups::Evidence> {
         None
     }
+    fn enemy_evidence(&self) -> Option<super::enemies::Evidence> {
+        None
+    }
+    fn enemies(&self) -> Vec<super::enemies::Seen> {
+        Vec::new()
+    }
+    /// Every kind of character the level's spawners can bring.
+    fn enemy_parts(&self) -> Vec<super::enemies::Part> {
+        Vec::new()
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -124,6 +134,7 @@ struct LoadedMission {
     /// The match on its own map. While present, that map replaces the
     /// Tutorial's for movement, zones and drawing.
     versus: Option<super::versus::Versus>,
+    enemies: super::enemies::Enemies,
     layout: ge_core::versus::SplitLayout,
     display: super::match_display::MatchDisplay,
     frame_input: Option<frame::Request>,
@@ -258,7 +269,7 @@ impl LoadedMission {
         let can_act = |slot| {
             self.versus
                 .as_ref()
-                .is_none_or(|versus| versus.can_act(slot))
+                .map_or(self.enemies.alive(slot), |versus| versus.can_act(slot))
         };
         let targets: Vec<Board> = if request.aim_targets && self.versus.is_none() {
             let boards = self.world.boards().into_iter();
@@ -369,6 +380,11 @@ impl LoadedMission {
         if self.versus.is_none() {
             // A closed door stops a shot and belongs to no target.
             boards.extend(self.world.barriers());
+            let enemies = self.enemies.bodies();
+            bodies.extend(enemies.map(|(index, body)| (MAX_PLAYERS + index, body)));
+            for shot in &shots {
+                self.enemies.hear(shot.origin, shot.shooter);
+            }
         }
         for shot in shots {
             let (end, board) = self.weapons[shot.shooter].resolve(map, &shot, &bodies, &boards);
@@ -376,16 +392,60 @@ impl LoadedMission {
             if let Some((target, _)) = board.and_then(|board| targets.get(board)) {
                 self.world.board_shot(*target);
             }
-            if let ShotEnd::Player(hit) = end {
+            let ShotEnd::Player(hit) = end else {
+                continue;
+            };
+            if let Some(index) = hit.target.checked_sub(MAX_PLAYERS) {
+                let gun = self.weapons[shot.shooter].mission_damage();
+                self.enemies.hit(index, &hit, &gun.unwrap_or(shot.damage));
+            } else {
                 hits.push(Damage {
                     attacker: Some(hit.shooter),
                     victim: hit.target,
                     amount: hit.damage,
-                    cause: Cause::Bullet { head: hit.head },
+                    cause: Cause::Bullet {
+                        head: hit.part == ge_core::combat::Part::Head,
+                    },
                 });
             }
         }
         Ok(hits)
+    }
+
+    /// The Tutorial's enemies and the players' health there.
+    fn enemy_pass(&mut self, hits: &[Damage], seconds: f32) -> Result<()> {
+        let views = self.views();
+        let targets: Vec<_> = views
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, view)| {
+                Some(ge_core::enemies::Target {
+                    slot,
+                    body: Body::player(view.pose?.position, view.crouch),
+                })
+            })
+            .collect();
+        self.enemies
+            .follow(self.world.character_orders(), &targets)?;
+        let doors = self.world.barriers();
+        let mut damage = self.enemies.step(seconds, &targets, |from, way, range| {
+            super::live_weapon::barred_distance(&self.context, &doors, from, way, range)
+        });
+        for hit in hits {
+            damage[hit.victim] += hit.amount;
+        }
+        for (trigger, report) in self.enemies.take_reports() {
+            self.world.report_character(trigger, report);
+        }
+        let poses = std::array::from_fn(|slot| self.player_pose(slot));
+        let returns = self.enemies.hurt_players(damage, poses, seconds);
+        for (slot, start) in returns.into_iter().enumerate() {
+            if let Some(start) = start {
+                self.place_player(slot, start.position, start.yaw)?;
+            }
+            self.set_player_frozen(slot, !self.enemies.alive(slot));
+        }
+        Ok(())
     }
 
     /// Damage from falls that ended or turned deadly this frame.
@@ -584,7 +644,8 @@ impl LoadedMission {
     /// Presses of Use that nothing before this answered.
     fn vault_pass(&mut self) -> Result<()> {
         for slot in 0..MAX_PLAYERS {
-            let acts = self.versus.as_ref().is_none_or(|v| v.can_act(slot));
+            let versus = self.versus.as_ref();
+            let acts = versus.map_or(self.enemies.alive(slot), |v| v.can_act(slot));
             let pose = self.player_pose(slot).filter(|_| acts);
             let movement = match (slot, &mut self.second) {
                 (0, _) => &mut self.movement,
@@ -610,7 +671,8 @@ impl LoadedMission {
     /// Both players at the dropped guns, after a match's deaths and spawns.
     fn pickup_pass(&mut self, request: &frame::Request, seconds: f32) {
         for slot in 0..MAX_PLAYERS {
-            let acts = self.versus.as_ref().is_none_or(|v| v.can_act(slot));
+            let versus = self.versus.as_ref();
+            let acts = versus.map_or(self.enemies.alive(slot), |v| v.can_act(slot));
             let pose = self.player_pose(slot).filter(|_| acts);
             let held = match (slot, &self.second) {
                 (0, _) if request.duel_collect => self.collect.held(),
@@ -618,13 +680,27 @@ impl LoadedMission {
                 (_, Some(second)) => second.movement.held(),
                 _ => None,
             };
+            // A takedown and a swap need both hands.
+            let busy = self.weapons[slot].busy();
+            let held = held.map(|(device, held)| (device, if busy { Buttons::NONE } else { held }));
+            // A takedown comes before anything else Use can do.
+            let took_down = match pose {
+                Some(pose) if self.versus.is_none() && self.pickups.pressing(slot, held) => {
+                    let doors = self.world.barriers();
+                    self.enemies.take_down(slot, pose, |from, way, range| {
+                        super::live_weapon::barred_distance(&self.context, &doors, from, way, range)
+                    })
+                }
+                _ => false,
+            };
             let weapon = &mut self.weapons[slot];
-            // A swap needs both hands.
-            let held = held
-                .map(|(device, held)| (device, if weapon.busy() { Buttons::NONE } else { held }));
+            if took_down {
+                self.pickups.spend(slot, held);
+            }
             let taken = self.pickups.step(slot, weapon, pose, held, seconds);
             // A button or a door in reach takes the press, as a swap does.
-            let used = matches!(taken, ge_core::combat::Taken::Swapped(_))
+            let used = took_down
+                || matches!(taken, ge_core::combat::Taken::Swapped(_))
                 || self.pickups.offers_use(slot);
             if used && let Some(movement) = self.movement_mut(slot) {
                 movement.take_use();
@@ -637,6 +713,28 @@ impl LoadedMission {
             }
         }
     }
+}
+
+/// The characters the level's spawners bring, with their guns.
+fn cast(world: &OwnedWorld, assets: &mut GameAssets) -> super::enemies::Cast {
+    let rows = world.cast();
+    let keys: Vec<_> = rows.iter().map(|&(.., gun)| gun).collect();
+    let guns = super::original_gun::identity(assets, &keys).unwrap_or_else(|error| {
+        eprintln!("The enemies' guns could not be read: {error:#}");
+        vec![None; keys.len()]
+    });
+    rows.into_iter()
+        .zip(guns)
+        .filter_map(|((trigger, definition, _), gun)| {
+            Some((
+                trigger,
+                super::enemies::Part {
+                    definition,
+                    gun: gun?,
+                },
+            ))
+        })
+        .collect()
 }
 
 /// The maps the players are on.
@@ -719,6 +817,14 @@ impl Retained for LoadedMission {
                 view.status.versus = versus.status(slot);
                 if !versus.alive(slot) {
                     // Nobody sees a dead player's figure or its aim marker.
+                    view.pose = None;
+                    view.aim = None;
+                }
+            }
+        } else {
+            for (slot, view) in views.iter_mut().enumerate() {
+                view.status.health = view.pose.map(|_| self.enemies.health(slot));
+                if !self.enemies.alive(slot) {
                     view.pose = None;
                     view.aim = None;
                 }
@@ -850,6 +956,7 @@ impl Retained for LoadedMission {
         hits.extend(self.fall_damage());
         self.settle(&mut hits);
         if self.versus.is_none() {
+            self.enemy_pass(&hits, input.step.seconds_step)?;
             self.pickup_pass(&request, input.step.seconds_step);
         } else {
             self.versus_pass(hits, &request, input.step.seconds_step)?;
@@ -868,6 +975,15 @@ impl Retained for LoadedMission {
     }
     fn pickup_evidence(&self) -> Option<super::pickups::Evidence> {
         Some(self.pickups.evidence())
+    }
+    fn enemy_evidence(&self) -> Option<super::enemies::Evidence> {
+        self.versus.is_none().then(|| self.enemies.evidence())
+    }
+    fn enemies(&self) -> Vec<super::enemies::Seen> {
+        self.enemies.seen()
+    }
+    fn enemy_parts(&self) -> Vec<super::enemies::Part> {
+        self.enemies.parts()
     }
     fn take_hud(&mut self) -> Option<frame::HudFrame> {
         self.hud.take_frame()
@@ -913,6 +1029,7 @@ pub(super) enum Event {
     Loaded {
         counts: Counts,
         render_world: Option<presentation::World>,
+        enemy_parts: Vec<super::enemies::Part>,
     },
     Ready {
         manager_flags: u32,
@@ -1077,7 +1194,16 @@ pub(super) fn spawn(
         let hud = LiveHud::load(&mut assets)
             .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
             .ok();
+        let enemies = super::enemies::Enemies::new(cast(&world, &mut assets), request.difficulty());
+        if versus.is_none() {
+            render_world.enemies = crate::character::load_enemies(&mut assets, &enemies.parts())
+                .inspect_err(|error| {
+                    eprintln!("enemies unavailable; drawing box figures: {error:#}");
+                })
+                .unwrap_or_default();
+        }
         Ok(LoadedMission {
+            enemies,
             _assets: assets,
             context,
             world,
@@ -1179,10 +1305,12 @@ where
             }
             let counts = retained.counts();
             let render_world = retained.take_render_world();
+            let enemy_parts = retained.enemy_parts();
             if events_tx
                 .send(Event::Loaded {
                     counts,
                     render_world,
+                    enemy_parts,
                 })
                 .is_err()
             {
@@ -1285,6 +1413,8 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.second_movement = retained.second_movement_evidence();
     receipt.weapons = retained.weapon_evidence();
     receipt.pickups = retained.pickup_evidence();
+    receipt.enemy_counts = retained.enemy_evidence();
+    receipt.enemies = retained.enemies();
     receipt.movement = retained.movement_evidence();
     receipt.sounds = retained.take_sounds();
     receipt.versus = retained.versus_evidence();

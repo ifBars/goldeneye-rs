@@ -327,19 +327,16 @@ impl LiveTriggers {
     }
 
     /// Lets spawners succeed. Call it once if the orders are carried out.
-    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
     pub fn serve_characters(&mut self) {
         self.state.characters.served = true;
     }
 
     /// What the passes since the last call want done with characters.
-    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
     pub fn take_character_orders(&mut self) -> Vec<CharacterOrder> {
         std::mem::take(&mut self.state.characters.orders)
     }
 
     /// Queues what a character did. The next pass hears it first, in order.
-    #[cfg_attr(not(test), expect(dead_code, reason = "The enemies will call it."))]
     pub fn report_character(&mut self, trigger: TriggerId, report: CharacterReport) {
         self.state.characters.reports.push((trigger, report));
     }

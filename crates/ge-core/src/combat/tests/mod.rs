@@ -21,6 +21,7 @@ const RELOAD: Controls = Controls {
 fn spec() -> WeaponSpec {
     WeaponSpec {
         damage: Falloff::flat(0.5),
+        mission_damage: Falloff::flat(0.5),
         magazine: 2,
         reserve: 3,
         pellets: Pellets::ONE,
@@ -293,11 +294,11 @@ fn the_head_takes_more_and_the_legs_less() {
         let ShotEnd::Player(hit) = resolve_shot(&level, None, &bodies) else {
             panic!("missed at {height}");
         };
-        (hit.damage, hit.head)
+        (hit.damage, hit.part)
     };
-    assert_eq!(at(1.6), (0.25 * HEAD_DAMAGE, true));
-    assert_eq!(at(1.), (0.25, false));
-    assert_eq!(at(0.5), (0.25 * LIMB_DAMAGE, false));
+    assert_eq!(at(1.6), (0.25 * HEAD_DAMAGE, Part::Head));
+    assert_eq!(at(1.), (0.25, Part::Torso));
+    assert_eq!(at(0.5), (0.25 * LIMB_DAMAGE, Part::Limb));
 }
 
 #[test]
