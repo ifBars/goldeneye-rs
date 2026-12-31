@@ -28,6 +28,7 @@ fn spec() -> WeaponSpec {
         aimed_view: 30.,
         hip: STAND_IN_STEADINESS,
         aimed: STAND_IN_STEADINESS,
+        crouched_accuracy: 1.,
     }
 }
 

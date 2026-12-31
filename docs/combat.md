@@ -28,8 +28,11 @@ the heights that divide the body are authored.
   and falling lower the gun.
 - `Accuracy` runs from 0 to 1 and opens or closes the reticle. Running, falling
   and each shot lower it, and standing still brings it back, by the original's
-  formula. The numbers for each gun are authored until the columns in its row are
-  told apart. Shots do not spread: they go exactly where the reticle points.
+  formula and with the gun's own numbers. Aiming and crouching raise it. A shot
+  leaves up to 15.5 degrees x (1 - accuracy) off the aim line, bunched toward
+  it. A gun that has rested for its settle time shoots straight even while the
+  reticle is still open. The random draws are the host's own, and whether a
+  shot's own kick widens it is not known; here it does not.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.

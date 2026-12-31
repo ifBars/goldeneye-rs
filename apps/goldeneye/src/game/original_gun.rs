@@ -2,9 +2,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use ge_assets::{
     resource::GameAssets,
-    weapon_metadata::{self, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
+    weapon_metadata::{self, AccuracyRow, CombatRow, LOADOUT_RESOURCE, Loadout, LoadoutGun, Mode},
 };
-use ge_core::combat::{Arsenal, Falloff, FireMode, Gun, GunId, STAND_IN_PISTOL, WeaponSpec};
+use ge_core::combat::{
+    Arsenal, Falloff, FireMode, Gun, GunId, STAND_IN_PISTOL, Steadiness, WeaponSpec,
+};
 
 use crate::mission::resource;
 
@@ -110,10 +112,20 @@ fn spec(row: &CombatRow) -> Result<WeaponSpec> {
         range: row.projectile_speed * row.projectile_life,
         mode,
         aimed_view: row.multiplayer_aimed_view,
-        // The row has its own; which column is which is still open.
-        hip: STAND_IN_PISTOL.hip,
-        aimed: STAND_IN_PISTOL.aimed,
+        hip: steadiness(row.multiplayer_hip),
+        aimed: steadiness(row.multiplayer_aimed),
+        crouched_accuracy: row.multiplayer_crouched_accuracy,
     })
+}
+
+fn steadiness(row: AccuracyRow) -> Steadiness {
+    Steadiness {
+        still: row.still / 100.,
+        moving: row.moving / 100.,
+        kick: row.kick / 100.,
+        recovery_seconds: row.recovery_seconds,
+        settle_seconds: row.settle_seconds,
+    }
 }
 
 #[cfg(test)]

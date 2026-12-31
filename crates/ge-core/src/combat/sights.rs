@@ -34,15 +34,19 @@ impl Sights {
         self.aiming
     }
 
+    /// 0 at the hip, 1 fully aimed. Slow at both ends; the original's exact
+    /// curve is not known.
+    pub fn amount(&self) -> f32 {
+        self.raised * self.raised * (3. - 2. * self.raised)
+    }
+
     /// Size of the view over its size at the hip, as a ratio of tangents: 1
     /// when not aiming, smaller when zoomed in.
     pub fn zoom(&self) -> f32 {
         if self.raised <= 0. {
             return 1.;
         }
-        // Slow at both ends. The original's exact curve is not known.
-        let eased = self.raised * self.raised * (3. - 2. * self.raised);
-        let degrees = HIP_VIEW_DEGREES + (self.aimed_degrees - HIP_VIEW_DEGREES) * eased;
+        let degrees = HIP_VIEW_DEGREES + (self.aimed_degrees - HIP_VIEW_DEGREES) * self.amount();
         let half = |degrees: f32| (degrees.to_radians() * 0.5).tan();
         half(degrees) / half(HIP_VIEW_DEGREES)
     }
