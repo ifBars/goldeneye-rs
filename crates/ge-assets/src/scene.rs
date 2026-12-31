@@ -54,8 +54,19 @@ pub struct Batch {
 #[derive(Debug, Serialize)]
 pub struct Zone {
     pub reference: u32,
+    /// The zone's common record, which starts with its fog.
     pub identifier_offset: usize,
     pub bounds: [[f32; 3]; 2],
+    /// `None` when the record's switch is off.
+    pub fog: Option<Fog>,
+}
+
+/// Distance fog of one map zone, in world units along the view direction.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Fog {
+    pub start: f32,
+    pub end: f32,
+    pub color: [u8; 3],
 }
 
 #[derive(Debug, Serialize)]
@@ -94,6 +105,11 @@ pub struct Geometry {
 }
 
 impl Scene {
+    /// The first zone with fog. The original applies each zone's own fog; in
+    /// every checked map the zones agree.
+    pub fn fog(&self) -> Option<Fog> {
+        self.zones.iter().find_map(|zone| zone.fog)
+    }
     pub fn triangle_count(&self) -> usize {
         self.geometry
             .batches
@@ -538,6 +554,7 @@ fn read_allow_empty(
             reference,
             identifier_offset: b.relative(zone + 4)?,
             bounds: bounds(b, zone + 0x68)?,
+            fog: zone_fog(b, b.relative(zone + 4)?)?,
         });
         let target = reader.reference(reference)?;
         reader
@@ -545,6 +562,20 @@ fn read_allow_empty(
             .with_context(|| format!("map zone {i}, entity {target:#x}"))?;
     }
     Ok(scene)
+}
+
+fn zone_fog(b: Bytes<'_>, record: usize) -> Result<Option<Fog>> {
+    if b.u32(record + 0x10)? == 0 {
+        return Ok(None);
+    }
+    let [red, green, blue, _] = b.u32(record + 0x2c)?.to_be_bytes();
+    let fog = Fog {
+        start: b.f32(record)?,
+        end: b.f32(record + 4)?,
+        color: [red, green, blue],
+    };
+    ensure!(fog.end * 2. > fog.start, "invalid map zone fog range");
+    Ok(Some(fog))
 }
 
 struct Reader<'a, 'b> {

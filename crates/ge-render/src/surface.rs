@@ -1,14 +1,15 @@
 //! Draw state the original derives from mesh and batch flags.
 //!
 //! Read statically from the SJBE52 revision 0 mesh submitter and its batch
-//! loop; see "Surface draw state" in docs/asset-formats.md. Fog, environment
-//! maps, fur shells and dynamic lights are not represented here.
-use ge_assets::scene::{Batch, Scene};
+//! loop; see "Surface draw state" in docs/asset-formats.md. Environment maps,
+//! fur shells and dynamic lights are not represented here.
+use ge_assets::scene::{Batch, Fog, Scene};
 use std::collections::BTreeMap;
 
 /// Mesh flags at entity +4.
 mod mesh {
     pub const FORCE_DEPTH_WRITE: u32 = 0x8;
+    pub const NO_FOG: u32 = 0x10;
     pub const HIDDEN: u32 = 0x400;
     pub const NO_DEPTH_WRITE: u32 = 0x800;
     pub const NO_DEPTH_TEST: u32 = 0x1000;
@@ -35,9 +36,19 @@ pub(crate) enum Blend {
     Multiply,
 }
 
+/// What a surface fades to with distance, where the map has fog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum FogTarget {
+    None,
+    Map,
+    /// Multiplied layers fade to white, which leaves the target unchanged.
+    White,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Surface {
     pub blend: Blend,
+    pub fog: FogTarget,
     /// Fragments survive only above this alpha, out of 255.
     pub alpha_above: u8,
     pub cull_back: bool,
@@ -59,8 +70,15 @@ pub(crate) fn surface(source: &Batch) -> Option<Surface> {
         _ => Blend::Alpha,
     };
     let soft = translucent || blend != Blend::Alpha || flags & batch::SOFT_ALPHA != 0;
+    let fog = match blend {
+        _ if entity & mesh::NO_FOG != 0 => FogTarget::None,
+        Blend::Alpha => FogTarget::Map,
+        Blend::Multiply => FogTarget::White,
+        Blend::Add | Blend::Subtract => FogTarget::None,
+    };
     Some(Surface {
         blend,
+        fog,
         alpha_above: if soft { SOFT_ALPHA } else { CUTOUT_ALPHA },
         cull_back: flags & batch::DOUBLE_SIDED == 0,
         depth_test: entity & mesh::NO_DEPTH_TEST == 0,
@@ -75,6 +93,27 @@ pub(crate) fn is_sorted(source: &Batch) -> bool {
 }
 
 impl Surface {
+    /// Values for the shader's overridable constants.
+    pub fn constants(self, fog: Option<Fog>) -> Vec<(&'static str, f64)> {
+        let mut constants = vec![("ALPHA_ABOVE", f64::from(self.alpha_above))];
+        if let (Some(fog), true) = (fog, self.fog != FogTarget::None) {
+            let color = match self.fog {
+                FogTarget::White => [255; 3],
+                _ => fog.color,
+            };
+            let [red, green, blue] = color.map(|channel| f64::from(channel) / 255.);
+            constants.extend([
+                ("FOG_START", f64::from(fog.start)),
+                // The original doubles the stored end for this curve.
+                ("FOG_RANGE", f64::from(fog.end) * 2. - f64::from(fog.start)),
+                ("FOG_RED", red),
+                ("FOG_GREEN", green),
+                ("FOG_BLUE", blue),
+            ]);
+        }
+        constants
+    }
+
     pub fn blend_state(self) -> wgpu::BlendState {
         use wgpu::{BlendFactor::*, BlendOperation};
         let (src_factor, dst_factor, operation) = match self.blend {

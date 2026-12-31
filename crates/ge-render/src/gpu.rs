@@ -133,7 +133,14 @@ impl GpuScene {
         let mut pipelines = Vec::new();
         for surface in scene.geometry.batches.iter().filter_map(surface::surface) {
             pipeline_lookup.entry(surface).or_insert_with(|| {
-                pipelines.push(surface_pipeline(device, &layouts, &shader, format, surface));
+                pipelines.push(surface_pipeline(
+                    device,
+                    &layouts,
+                    &shader,
+                    format,
+                    surface,
+                    scene.fog(),
+                ));
                 pipelines.len() - 1
             });
         }
@@ -488,6 +495,7 @@ fn surface_pipeline(
     shader: &wgpu::ShaderModule,
     format: wgpu::TextureFormat,
     surface: Surface,
+    fog: Option<ge_assets::scene::Fog>,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Map surface"),
@@ -515,7 +523,7 @@ fn surface_pipeline(
             module: shader,
             entry_point: Some("fs_main"),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("ALPHA_ABOVE", f64::from(surface.alpha_above))],
+                constants: &surface.constants(fog),
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {

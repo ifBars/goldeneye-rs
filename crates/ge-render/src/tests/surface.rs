@@ -30,6 +30,7 @@ fn hidden_meshes_and_batches_are_not_drawn() {
 fn opaque_surfaces_cut_out_low_alpha_and_write_depth() {
     let plain = Surface {
         blend: Blend::Alpha,
+        fog: FogTarget::Map,
         alpha_above: 185,
         cull_back: true,
         depth_test: true,
@@ -69,6 +70,23 @@ fn translucent_meshes_leave_depth_unless_forced() {
     assert!(surface(&batch(0x2000_0000, 0x80, 0)).unwrap().depth_write);
     assert!(is_sorted(&batch(0x4000_0000, 0, 0)) && is_sorted(&batch(0x2000_0000, 0, 0)));
     assert!(!is_sorted(&batch(0x4100, 0, 0)));
+}
+
+#[test]
+fn fog_skips_glows_and_marked_meshes_and_whitens_multiplied_layers() {
+    let target = |entity, raw| surface(&batch(entity, 0x80, raw)).unwrap().fog;
+    assert_eq!(target(0x4100, 0), FogTarget::Map);
+    assert_eq!(target(0x10, 0), FogTarget::None);
+    assert_eq!(target(0x4100, 0x100), FogTarget::None);
+    assert_eq!(target(0x4100, 0x301), FogTarget::White);
+    let fog = Fog {
+        start: -2.,
+        end: 300.,
+        color: [140, 118, 120],
+    };
+    let plain = surface(&batch(0x4100, 0x80, 0)).unwrap();
+    assert_eq!(plain.constants(None).len(), 1);
+    assert!(plain.constants(Some(fog)).contains(&("FOG_RANGE", 602.)));
 }
 
 #[test]
