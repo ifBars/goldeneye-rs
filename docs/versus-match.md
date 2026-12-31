@@ -40,3 +40,12 @@ Check levels against your own game image without starting the game:
 
 The report holds counts and load errors, never coordinates. Facility's
 free-for-all level is `01a2000d`.
+
+## In the game
+
+`game/versus.rs` holds the map and the match for a split-screen session.
+`LoadedMission` puts the first player on a spawn point before the first movement
+step, then runs the rules at the end of each frame. A player who falls 30 m below
+the lowest spawn dies without a score. The result stays up for 10 seconds, and
+then a new match starts. Both numbers are authored. The run report's
+`frame.versus` counts spawns, deaths and finished matches.

@@ -77,6 +77,7 @@ impl Second {
             camera: self.camera,
             aim: self.movement.aim_point(),
             pose: self.pose(),
+            ..PlayerView::default()
         }
     }
 

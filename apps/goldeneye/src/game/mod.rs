@@ -14,6 +14,7 @@ pub(crate) mod profile;
 mod resource_states;
 mod second;
 pub(crate) mod split;
+pub(crate) mod versus;
 pub mod view;
 mod world;
 mod world_hooks;
@@ -54,6 +55,8 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
+    /// The multiplayer level a split screen loads.
+    versus_level: u32,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -76,6 +79,7 @@ impl Controller {
             render_world: None,
             views: Default::default(),
             players: 1,
+            versus_level: versus::DEFAULT_LEVEL,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -84,6 +88,10 @@ impl Controller {
             failed: 0,
             retired_worker_failures: 0,
         }
+    }
+
+    pub fn set_versus_level(&mut self, level: u32) {
+        self.versus_level = level;
     }
 
     /// `players` is one, or two for a split screen.
@@ -95,6 +103,7 @@ impl Controller {
         let profile = self.profile.clone();
         let resource_states = self.resource_states.clone();
         let world_hooks = self.world_hooks.clone();
+        let level = self.versus_level;
         let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
             let result = loading::spawn(
@@ -104,7 +113,7 @@ impl Controller {
                 profile,
                 resource_states,
                 attempt,
-                players,
+                loading::LocalMatch { players, level },
             );
             if result.is_err() {
                 world_hooks.invalidate();

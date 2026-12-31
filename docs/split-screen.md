@@ -1,12 +1,18 @@
 # Split screen
 
-Two local players walk around the Tutorial on one PC. This is a native
+Two local players share a multiplayer map on one PC. This is a native
 stand-in: the original's multiplayer setup, view layout and rules are not
 reconstructed.
 
 ## Starting it
 
 Main Menu, Multiplayer, Split Screen. Escape or Start returns to the menu.
+
+The match plays on Facility. `--versus-level HASH` picks another multiplayer
+level. The session starts through the Tutorial, whose loader is the only one
+reconstructed, and the match map replaces the Tutorial's before anyone moves. If
+the map cannot load, both players stay in the Tutorial without match rules and
+the reason is printed. See `docs/versus-match.md` for the rules.
 
 ## Devices
 

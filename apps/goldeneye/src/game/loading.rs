@@ -61,6 +61,9 @@ pub(super) trait Retained {
     fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
     }
+    fn versus_evidence(&self) -> Option<super::versus::Evidence> {
+        None
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -79,6 +82,9 @@ struct LoadedMission {
     movement: super::live_movement::LiveMovement,
     /// The other local player of a split screen.
     second: Option<super::second::Second>,
+    /// The match on its own map. While present, that map replaces the
+    /// Tutorial's for movement, zones and drawing.
+    versus: Option<super::versus::Versus>,
     frame_input: Option<frame::Request>,
 }
 
@@ -92,7 +98,6 @@ impl Drop for Admission {
 }
 
 impl LoadedMission {
-    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
     pub fn player_pose(&self, slot: usize) -> Option<PlayerPose> {
         match slot {
             0 => self.world.player_pose(),
@@ -101,20 +106,17 @@ impl LoadedMission {
     }
 
     /// Moves a player and clears its motion and pitch.
-    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
     pub fn place_player(&mut self, slot: usize, position: [f32; 3], yaw: f32) -> Result<()> {
         let pose = PlayerPose { position, yaw };
+        let context = stage(&self.context, self.versus.as_ref());
         match (slot, &mut self.second) {
-            (0, _) => self
-                .world
-                .place_player(&self.context, &mut self.movement, pose),
-            (1, Some(second)) => second.place(&self.context, pose),
+            (0, _) => self.world.place_player(context, &mut self.movement, pose),
+            (1, Some(second)) => second.place(context, pose),
             _ => anyhow::bail!("player slot {slot} is not in this session"),
         }
     }
 
     /// A frozen player still falls and collides, but its input is ignored.
-    #[expect(dead_code, reason = "The match rules use these for spawns and deaths.")]
     pub fn set_player_frozen(&mut self, slot: usize, frozen: bool) {
         if slot == 0 {
             self.movement.set_frozen(frozen);
@@ -122,6 +124,55 @@ impl LoadedMission {
             second.movement.set_frozen(frozen);
         }
     }
+
+    /// Puts the first player on the match's map before anyone moves there.
+    /// False until that player exists.
+    fn enter_versus(&mut self) -> Result<bool> {
+        let Some(entrance) = self.versus.as_ref().and_then(|versus| versus.entrance()) else {
+            return Ok(true);
+        };
+        if self.player_pose(0).is_none() {
+            return Ok(false);
+        }
+        self.place_player(0, entrance.position, entrance.yaw)?;
+        if let Some(versus) = &mut self.versus {
+            versus.enter();
+        }
+        Ok(true)
+    }
+
+    /// The match rules, given all of the frame's damage. Spawns are applied
+    /// here.
+    fn versus_pass(&mut self, hits: Vec<ge_core::versus::Damage>, seconds: f32) -> Result<()> {
+        let (Some(first), Some(second)) = (self.player_pose(0), self.player_pose(1)) else {
+            return Ok(());
+        };
+        let Some(versus) = &mut self.versus else {
+            return Ok(());
+        };
+        let events = versus.step(seconds, [first, second], hits)?;
+        for event in events {
+            if let ge_core::versus::Event::Spawned { slot, pose } = event {
+                self.place_player(slot, pose.position, pose.yaw)?;
+            }
+        }
+        for slot in 0..MAX_PLAYERS {
+            let frozen = !self
+                .versus
+                .as_ref()
+                .is_some_and(|versus| versus.can_act(slot));
+            self.set_player_frozen(slot, frozen);
+        }
+        Ok(())
+    }
+}
+
+/// The maps the players are on.
+fn stage<'a>(
+    context: &'a MissionContext,
+    versus: Option<&'a super::versus::Versus>,
+) -> &'a MissionContext {
+    versus.map_or(context, |versus| &versus.map)
 }
 
 impl Retained for LoadedMission {
@@ -146,9 +197,22 @@ impl Retained for LoadedMission {
             },
             aim: self.movement.aim_point(),
             pose: self.world.player_pose(),
+            ..PlayerView::default()
         };
         let second = self.second.as_ref().map(|second| second.view());
-        [first, second.unwrap_or_default()]
+        let mut views = [first, second.unwrap_or_default()];
+        if let Some(versus) = &self.versus {
+            for (slot, view) in views.iter_mut().enumerate() {
+                view.health = versus.health(slot);
+                view.versus = versus.status(slot);
+                if !versus.alive(slot) {
+                    // Nobody sees a dead player's figure or its aim marker.
+                    view.pose = None;
+                    view.aim = None;
+                }
+            }
+        }
+        views
     }
     fn begin_frame(&mut self, request: frame::Request) {
         self.frame_input = Some(request);
@@ -164,20 +228,23 @@ impl Retained for LoadedMission {
         // Source order: the component tick (v19c) precedes the commit, then
         // physics, then the handler update poses the skeleton.
         self.world.player_animation_stage(&input.step)?;
+        if !self.enter_versus()? {
+            return self.world.item_handler_passes();
+        }
+        let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
-        self.world.movement_pass(
-            &self.context,
-            &mut self.movement,
-            players[0],
-            probe,
-            elapsed,
-        )?;
+        self.world
+            .movement_pass(context, &mut self.movement, players[0], probe, elapsed)?;
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
         if let Some(second) = &mut self.second {
-            second.step(&self.context, &mut self.world, players[1], probe, elapsed)?;
+            second.step(context, &mut self.world, players[1], probe, elapsed)?;
         }
-        Ok(())
+        // Shots supply damage here once both players' weapons fire.
+        self.versus_pass(Vec::new(), input.step.seconds_step)
+    }
+    fn versus_evidence(&self) -> Option<super::versus::Evidence> {
+        Some(self.versus.as_ref()?.evidence().clone())
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -223,6 +290,13 @@ pub(super) struct Worker {
     pub handle: JoinHandle<()>,
 }
 
+/// Who plays, and the multiplayer level two players use.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LocalMatch {
+    pub players: usize,
+    pub level: u32,
+}
+
 pub(super) fn spawn(
     path: PathBuf,
     request: NewGameRequest,
@@ -230,7 +304,7 @@ pub(super) fn spawn(
     profile: Option<FreshCampaignProfile>,
     resource_states: super::resource_states::Shared,
     world_hooks: super::world_hooks::Attempt,
-    players: usize,
+    local: LocalMatch,
 ) -> Result<Worker> {
     spawn_with(request, identity, profile, move |request| {
         // The typed NewGame request corresponds to source handoff flag1.
@@ -276,10 +350,28 @@ pub(super) fn spawn(
             world_hooks,
             work,
         )?;
-        let render_world = presentation::World::prepare(&context)?;
-        let movement = super::live_movement::LiveMovement::build(&context)?;
-        let second = (players > 1)
-            .then(|| super::second::Second::build(&context))
+        // Both parts of a match map must load, or the players share the
+        // Tutorial without match rules.
+        let versus = (local.players > 1).then(|| {
+            let versus = super::versus::Versus::load(&mut assets, local.level, identity)?;
+            let scenes = presentation::World::prepare(&versus.map)?;
+            Ok::<_, anyhow::Error>((versus, scenes))
+        });
+        let (versus, render_world) = match versus {
+            Some(Ok((versus, scenes))) => (Some(versus), scenes),
+            Some(Err(error)) => {
+                eprintln!(
+                    "multiplayer level {:08x} is unavailable; using the Tutorial without match rules: {error:#}",
+                    local.level
+                );
+                (None, presentation::World::prepare(&context)?)
+            }
+            None => (None, presentation::World::prepare(&context)?),
+        };
+        let stage = stage(&context, versus.as_ref());
+        let movement = super::live_movement::LiveMovement::build(stage)?;
+        let second = (local.players > 1)
+            .then(|| super::second::Second::build(stage))
             .transpose()?;
         Ok(LoadedMission {
             _assets: assets,
@@ -288,6 +380,7 @@ pub(super) fn spawn(
             render_world: Some(render_world),
             movement,
             second,
+            versus,
             frame_input: None,
         })
     })
@@ -470,6 +563,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.views = retained.views();
     receipt.second_movement = retained.second_movement_evidence();
     receipt.movement = retained.movement_evidence();
+    receipt.versus = retained.versus_evidence();
     receipt.player = retained.player_progress();
     Ok(())
 }

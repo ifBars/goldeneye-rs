@@ -22,7 +22,11 @@ pub(crate) struct PlayerView {
     pub camera: Option<CameraSnapshot>,
     /// Where the player aims in that view.
     pub aim: Option<AimPoint>,
+    /// Where others see the player; `None` while dead.
     pub pose: Option<PlayerPose>,
+    /// Fraction of full health, in a match.
+    pub health: Option<f32>,
+    pub versus: Option<ge_core::versus::VersusStatus>,
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two
