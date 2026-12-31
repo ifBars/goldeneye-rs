@@ -83,6 +83,13 @@ fn a_kill_scores_and_the_victim_returns_after_the_delay() {
 }
 
 #[test]
+fn almost_no_health_is_death() {
+    let mut game = started(rules());
+    assert_eq!(game.apply_hits(&[shot(0, 1, 0.9995)]).unwrap().len(), 1);
+    assert_eq!(game.health(1), Some(0.));
+}
+
+#[test]
 fn simultaneous_kills_both_score_and_can_draw() {
     let mut game = started(Rules {
         target_score: 1,

@@ -14,6 +14,9 @@ use anyhow::{Result, ensure};
 pub use map::VersusMap;
 pub use spawn::Pose;
 
+/// A player at or below this fraction of full health dies, as in the original.
+const DEATH_HEALTH: f32 = 0.001;
+
 /// Match settings. `None` turns the matching rule off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rules {
@@ -256,9 +259,10 @@ impl Match {
             }
             victim.health = (victim.health - hit.amount).max(0.);
             victim.since_damage = 0.;
-            if victim.health > 0. {
+            if victim.health > DEATH_HEALTH {
                 continue;
             }
+            victim.health = 0.;
             victim.deaths += 1;
             victim.respawn = Some(self.rules.respawn_seconds);
             // The original's score is kills minus suicides.
