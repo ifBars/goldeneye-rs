@@ -30,9 +30,9 @@ pub mod code {
     pub const SELECT_LAST: u16 = 0x0c;
     pub const FLAG_10: u16 = 0x10;
     pub const FLAG_11: u16 = 0x11;
-    /// Sets header DISABLED. CommonBe hides its hint; Generic plays variant +20.
+    /// Sets header DISABLED. CommonBe hides its hint; Generic stores digit +20.
     pub const DISABLE: u16 = 0x21;
-    /// Clears header DISABLED. CommonBe shows its hint; Generic plays variant +10.
+    /// Clears header DISABLED. CommonBe shows its hint; Generic stores digit +10.
     pub const ENABLE: u16 = 0x22;
     pub const ATTACHED_CLEAR: u16 = 0x76;
     pub const ATTACHED_SET: u16 = 0x77;

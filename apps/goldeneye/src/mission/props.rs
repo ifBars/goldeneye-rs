@@ -47,6 +47,8 @@ pub(crate) struct Props {
     placed: Vec<Prop>,
     /// Objects this build can't place, such as animated ones.
     skipped: usize,
+    /// What the triggers of a level that runs them have there now.
+    pub solids: super::solids::Solids,
 }
 
 impl Props {
@@ -105,6 +107,7 @@ impl Props {
         request: &ContactRequest,
         contacts: &mut LivePhysicsContacts,
     ) -> Result<()> {
+        self.solids.collect(context, request, contacts)?;
         if self.placed.is_empty() {
             return Ok(());
         }
@@ -160,11 +163,11 @@ impl Props {
         context: &MissionContext,
         line: &LineSnapshot,
     ) -> Result<Option<(f32, [f32; 3])>> {
+        let mut nearest = self.solids.contact(context, line)?;
         if self.placed.is_empty() {
-            return Ok(None);
+            return Ok(nearest);
         }
         let maps = context.trigger_maps()?;
-        let mut nearest: Option<(f32, [f32; 3])> = None;
         for prop in &self.placed {
             let Some(root) = prop.solid else { continue };
             let corner = |[x, y, z, _]: [f32; 4]| [x, y, z];

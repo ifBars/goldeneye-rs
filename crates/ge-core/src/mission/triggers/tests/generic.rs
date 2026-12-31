@@ -215,3 +215,40 @@ fn disabled_or_filtered_generic_never_reads_resource_payload_or_creates_scratch(
     assert!(registry.scratch().is_empty());
     assert!(factory.requests.is_empty());
 }
+
+/// Answers every flag with one value.
+struct Flag(u32);
+
+impl Factory for Flag {
+    fn resource_value(
+        &mut self,
+        request: radius03::Request,
+    ) -> anyhow::Result<actor12::ProviderOutcome<u32>> {
+        assert_eq!((request.resource, request.fallback), (0x4200_0055, 0));
+        Ok(actor12::ProviderOutcome::Ready(self.0))
+    }
+    fn initialize_animator(&mut self, _: AnimatorRequest) -> anyhow::Result<AnimatorId> {
+        panic!("a Generic makes no animator")
+    }
+}
+
+#[test]
+fn a_flag_restores_whether_the_generic_was_enabled_and_its_digit() {
+    for (flag, header, restored, mode) in [
+        (0, 0x101, 0x101, [0, 0]),
+        (13, 0x101, 0x100, [10, 3]),
+        (24, 0x100, 0x101, [20, 4]),
+        (31, 0x100, 0x100, [30, 1]),
+    ] {
+        let mut registry = Registry::new(budget());
+        registry.begin_map(map(1), 1, None).unwrap();
+        let mut payload = common(20);
+        payload.header_flags_raw = header;
+        payload.numeric[1] = 0x4200_0055;
+        let visited = registry.visit(generic_row(0), || Ok(payload), &mut Flag(flag));
+        assert!(!matches!(visited.unwrap(), Slot::Unsupported(_)));
+        let object = registry.trigger(TriggerId::new(1).unwrap()).unwrap();
+        assert_eq!(object.runtime_header_flags_raw(), restored, "{flag}");
+        assert_eq!(object.generic().unwrap().mode_bytes(), Some(mode));
+    }
+}

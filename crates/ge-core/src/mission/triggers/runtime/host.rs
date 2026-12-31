@@ -96,15 +96,15 @@ pub trait Environment {
     ) -> Option<bool>;
     /// Shape gate for triggers whose property mask has a shape selector.
     fn shape_contains(&mut self, trigger: TriggerId, point: [f32; 3]) -> Option<bool>;
-    /// The application byte that suppresses Generic exit sounds.
-    fn sound_muted(&mut self) -> Option<bool>;
-    /// Raw provider value for a sound resource (the variant source).
-    fn sound_variant(&mut self, resource: u32) -> Option<u32>;
+    /// The application byte that stops a trigger's exit from writing its flag.
+    fn flag_writes_muted(&mut self) -> Option<bool>;
+    /// Value of a row's numbered flag (`4200xxxx`), the store scripts use.
+    fn flag_value(&mut self, resource: u32) -> Option<u32>;
 }
 
 /// Side effects requested by trigger rules.
 pub trait Effects {
-    fn play_sound(&mut self, trigger: TriggerId, resource: u32, index: i32) -> Applied;
+    fn store_flag(&mut self, trigger: TriggerId, resource: u32, value: i32) -> Applied;
     fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome;
     /// The follow-up call the original makes after showing a hint when the
     /// local user exists. Its identity is unresolved.

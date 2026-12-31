@@ -68,7 +68,7 @@ impl triggers::Factory for Factory<'_> {
         )))
     }
 
-    fn radius03_resource(
+    fn resource_value(
         &mut self,
         request: triggers::radius03::Request,
     ) -> Result<triggers::actor12::ProviderOutcome<u32>> {

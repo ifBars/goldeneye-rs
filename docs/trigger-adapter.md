@@ -67,12 +67,12 @@ work issued before a halt. None of it has happened.
 
 ### `Environment`
 
-`reference_point`, `room_visible`, `shape_contains`, `sound_muted` and
-`sound_variant`.
+`reference_point`, `room_visible`, `shape_contains`, `flag_writes_muted` and
+`flag_value`.
 
 ### `Effects`
 
-`play_sound`, `show_tutorial_hint`, `after_tutorial_hint`,
+`store_flag`, `show_tutorial_hint`, `after_tutorial_hint`,
 `hide_tutorial_hint` and `attached`.
 
 `start_animator` must look up the script program for the request and return
@@ -188,6 +188,38 @@ the first player just before the trigger of that map row, looking along it,
 `targets_shot`, and `door_stopped_frames` in the movement evidence, show what
 happened.
 
+`--dev-level 0181013f` starts one-player games at Dam, and `--dev-level
+0181013f:ENTRANCE` at another of its start points. A level other than the
+Tutorial runs although some of its rows are of kinds that are not reconstructed.
+Those rows have no trigger, a message to one is reported as a stall, and
+`triggers.gaps` counts them by native type or kind. In the Tutorial such a row
+still stops the load. The wait for input that ends the original's loading
+screen is not reconstructed: evidence keeps naming it for Dam, while play goes on.
+
+For the enemies, `LiveTriggers::cover()` gives the cover, open positions and combat
+zones of the level, and what each character's row links to; `cover_enabled()` says
+which count after a pass, and `zone_contains` where an enemy stands. While
+it is enabled, a zone that characters link to is only theirs; the others use the
+zone they are in. The original finds the two ends of a cover on the level's edge lines
+near the row; both have the row's own position here.
+
+A Generic or Object96 row can place an object, which `game/objects.rs` draws. The
+row's `+0x78` names a model, or a sequence whose opcode-3 commands each show a model
+between two frames; it stands at the row's position and rotation, and is there
+while the trigger is active and its sequence plays. Header bit 0x20 makes it stop
+the players, with the models' own collision. Loading prints how many models were
+read and what was left out, by reason. Not built: models that move or swing (each
+keeps the pose it first appears in), sequences inside a sequence, and damage, so a
+destructible object stays as it is at frame 0. They stop bullets and count as a
+ceiling when a player stands up, by the line test the level uses, which
+passes a model without a shape for lines. Kind 34 places some too, and is not built. A
+match has none of them.
+
+Most levels, Dam among them, start the player with a silenced P99 and 192 spare
+rounds, as their loadout code says. The live weapon holds it. The reconstructed
+inventory still holds only the unarmed entry, and the first-person scripts chosen at creation are
+those of an unarmed player; `publication_reset.host_gun` in the evidence says so.
+
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
 `unread_sequences` each sequence with its reason, `objective_changes` every
@@ -210,12 +242,15 @@ These answers are host choices or inferences, not reconstructed behaviour:
   against it is the host's.
 - The player is the only occupant, and only when the query has bit 0 set.
 - The difficulty is the one New Game asked for.
-- A sequence plays its clock and its messages, without pictures or sound. Only
+- A sequence plays its clock and its messages, without sound. Only
   a record with exactly one message and one selector is accepted.
 - Command `0x16000054` holds a sequence's clock while its resource is zero.
 - Only a Radius03 records that its sequence ended; a Generic just lets go of it.
 - A sequence file the level did not retain is read once at load.
 - Actor12's frame test counts tree passes, and its room test always passes.
+- A Generic that names a numbered flag (numeric1) keeps its state there: tens 10
+  for enabled and 20 for disabled, and a ones digit. It is restored when the
+  level is built. The byte that stops the write on exit is always clear here.
 - A Generic whose sequence cannot be read goes on without it.
 - Scripts are told that the attempt began at New Game's start point, because no
   checkpoint is stored.

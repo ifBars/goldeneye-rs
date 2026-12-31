@@ -2,8 +2,10 @@
 //! call is recorded in order so tests can assert native call ordering.
 mod a3;
 mod actors;
+mod area;
 mod coverage;
 mod exit_path;
+mod place;
 mod radius06;
 mod range;
 mod range27;
@@ -60,6 +62,7 @@ pub(super) struct FakeHost {
     pub actor_reach: Option<ActorReach>,
     pub frame_seconds: Option<f32>,
     pub time_scale: Option<f32>,
+    pub difficulty: Option<u8>,
 }
 
 impl FakeHost {
@@ -172,6 +175,9 @@ impl Host for FakeHost {
     }
     fn time_scale_bits(&mut self) -> Option<u32> {
         self.time_scale.map(f32::to_bits)
+    }
+    fn active_difficulty(&mut self) -> Option<u8> {
+        self.difficulty
     }
 }
 

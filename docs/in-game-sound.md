@@ -55,7 +55,7 @@ four digits shown. All sounds of a set play together.
 | A wall is hit | `113e` and `113f` |
 | Landing | `06fd` after a fall too long to stay on foot; a hard landing adds `15a9` |
 | Notice text appearing | The sound the notice rules name, `0909` |
-| A trigger | The sound it names, at the trigger. A resource that is not a single sound is counted under the triggers' omissions as `sound list` |
+| A trigger | The sound it names, at the trigger. Any other resource is a numbered flag |
 | Match clock | `24d5` once a second in the last 20 seconds, twice a second in the last 5 |
 | Weapon switch, a local player's death | Silent, as in the source |
 

@@ -861,6 +861,7 @@ impl Retained for LoadedMission {
         if self.world.take_crouch() {
             self.movement.lower();
         }
+        self.context.set_solid_objects(self.world.refresh_objects());
         let barriers = self.world.barriers();
         if let Some(second) = &mut self.second {
             second.movement.set_barriers(barriers.clone());
@@ -1150,7 +1151,7 @@ pub(super) fn spawn(
         })?;
         let (mut assets, context, data) = inputs
             .ok_or_else(|| anyhow::anyhow!("mission input callback did not retain its owners"))?;
-        let world = OwnedWorld::build(
+        let mut world = OwnedWorld::build(
             &context,
             data,
             resource_states,
@@ -1179,10 +1180,26 @@ pub(super) fn spawn(
         };
         let mut guns = local.guns.clone();
         if versus.is_none() {
+            render_world
+                .scenes
+                .extend(world.place_objects(&context, &mut assets));
             for gun in world.gun_ids() {
                 if !guns.contains(&gun) {
                     guns.push(gun);
                 }
+            }
+        }
+        let mut weapons: [super::live_weapon::LiveWeapon; MAX_PLAYERS] = Default::default();
+        if versus.is_none() {
+            let level = context.registry().selected_primary();
+            let code = level.map_or(0, |row| row.words_raw()[super::player::LEVEL_LOADOUT_WORD]);
+            let start = super::original_gun::level_start(&mut assets, code)
+                .inspect_err(|error| eprintln!("the level's gun is unavailable: {error:#}"));
+            if let Ok(Some(start)) = start {
+                for weapon in &mut weapons {
+                    weapon.equip(start.clone());
+                }
+                guns.extend(start.guns().iter().map(ge_core::combat::Gun::id));
             }
         }
         load_hands_and_characters(&mut assets, &local, &guns, &mut render_world);
@@ -1216,7 +1233,7 @@ pub(super) fn spawn(
             display: Default::default(),
             frame_input: None,
             visit: None,
-            weapons: Default::default(),
+            weapons,
             grenades: Default::default(),
             pickups: Default::default(),
             duel: Default::default(),

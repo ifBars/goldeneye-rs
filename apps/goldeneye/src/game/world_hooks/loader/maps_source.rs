@@ -458,13 +458,15 @@ impl publication::Source for Source<'_> {
     fn placement_matrix(&mut self, placement: usize) -> Result<[f32; 16]> {
         Ok(self.placement(placement)?.model)
     }
-    fn placement_component(&mut self, _: usize, _: u8) -> Result<Bounds> {
-        anyhow::bail!(
-            "publication component requires a checked published component-target provider"
-        )
+    fn placement_component(&mut self, placement: usize, slot: u8) -> Result<Bounds> {
+        let entity = self.entity_index(placement, false)?;
+        let entity = entity.context("a component's placement has no entity")?;
+        crate::initial_bounds::component(self.edb, entity, slot)
     }
-    fn placement_special(&mut self, _: usize) -> Result<Option<Bounds>> {
-        anyhow::bail!("publication slot-six aggregate requires a checked published target provider")
+    fn placement_special(&mut self, placement: usize) -> Result<Option<Bounds>> {
+        let entity = self.entity_index(placement, false)?;
+        let entity = entity.context("a shape's placement has no entity")?;
+        crate::initial_bounds::shape(self.edb, entity).map(Some)
     }
 }
 

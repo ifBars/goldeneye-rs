@@ -20,6 +20,25 @@ fn spatial_bounds(header: &SpatialHeader) -> Bounds {
     }
 }
 
+/// Bounds of the entity's ordinary component `slot`, which its mask names.
+pub(crate) fn component(edb: &Edb, entity: usize, slot: u8) -> Result<Bounds> {
+    let component = edb
+        .component_spatial_at(entity, slot)?
+        .with_context(|| format!("required ordinary component slot {slot} absent"))?;
+    Ok(spatial_bounds(&component))
+}
+
+/// Bounds of the entity's collision shapes, component slot six.
+pub(crate) fn shape(edb: &Edb, entity: usize) -> Result<Bounds> {
+    let shape = edb
+        .entity_shape_bounds_at(entity)?
+        .context("required slot-six aggregate absent")?;
+    Ok(Bounds {
+        minimum: shape.minimum,
+        maximum: shape.maximum,
+    })
+}
+
 /// Prepare the serialized placement's initial bound. Failed entity resolution
 /// produces the native finite inverted sentinel without inspecting its matrix.
 /// Addressed unknown/corrupt components are errors; an empty shape aggregate is
@@ -38,21 +57,8 @@ pub fn placement(edb: &Edb, p: &Placement) -> Result<Bounds> {
             base: spatial_bounds(&header),
             component_mask: header.components_raw as u8,
         }),
-        |slot| {
-            let component = edb
-                .component_spatial_at(index, slot)?
-                .with_context(|| format!("required ordinary component slot {slot} absent"))?;
-            Ok(spatial_bounds(&component))
-        },
-        || {
-            let shape = edb
-                .entity_shape_bounds_at(index)?
-                .context("required slot-six aggregate absent")?;
-            Ok(Some(Bounds {
-                minimum: shape.minimum,
-                maximum: shape.maximum,
-            }))
-        },
+        |slot| component(edb, index, slot),
+        || shape(edb, index).map(Some),
     )
 }
 

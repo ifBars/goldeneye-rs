@@ -52,7 +52,11 @@ has been measured.
   enable (0x43, 0x40); resource query and notify (0x34, 0x35); objective
   commands through `ObjectiveRegistry` (0xb7 with notices, 0xba silent, 0xb8
   state reads); three player queries and a profile query (0x71, 0x72, 0x7f,
-  0xbb); and the default-weapon strip effect (0x79). Opcodes the original
+  0xbb); the default-weapon strip effect (0x79); the list of files to load
+  ahead (0x60, 0x64, 0x65); and the animation mode, animation bank and path of
+  the trigger's character (0x4f, 0x6f, 0x6b with command 1); its move to a smart
+  object (0x6d); the notice that
+  counts an objective's parts (0xbc); and the difficulty (0xbd). Opcodes the original
   reports as unhandled produce a diagnostic and continue.
 
 Missing host inputs, undecoded opcodes, undecoded custom waits, a restricted
@@ -63,8 +67,9 @@ because the original code has no bound there.
 ### Still unimplemented
 
 - Base opcodes 08, 09, 0c, 0d, 11, 12, 21, 24–28, 2a–2d and 30–33.
-- Trigger opcodes 36–39, 3e, 3f, 41, 42, 47–4b, 4f, 50 and 52–54.
-- Every opcode in 5e–c1 except 71, 72, 79, 7f, b7, b8, ba and bb.
+- Trigger opcodes 36–39, 3e, 3f, 41, 42, 47–4b, 50 and 52–54.
+- Every opcode in 5e–c1 except 60, 64, 65, 6b, 6d, 6f, 71, 72, 79, 7f, b7, b8 and ba–bd.
+- Opcode 6b with any command but 1.
 - Custom waits (negative wait values other than the timed form).
 
 The Tutorial's scripts use none of these.

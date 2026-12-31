@@ -21,14 +21,70 @@ pub use readiness_load::{
     LocalEvent26, Phase19Receipt,
 };
 
+/// Campaign levels a session can load.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CampaignLevel {
+    #[default]
+    Tutorial,
+    /// The first of its three maps names the other two.
+    Dam,
+}
+
+impl CampaignLevel {
+    pub const fn hash(self) -> u32 {
+        match self {
+            Self::Tutorial => 0x0181_016b,
+            Self::Dam => 0x0181_013f,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Tutorial => "Tutorial",
+            Self::Dam => "Dam",
+        }
+    }
+}
+
+impl TryFrom<u32> for CampaignLevel {
+    type Error = anyhow::Error;
+
+    fn try_from(hash: u32) -> Result<Self> {
+        [Self::Tutorial, Self::Dam]
+            .into_iter()
+            .find(|level| level.hash() == hash)
+            .ok_or_else(|| anyhow::anyhow!("level {hash:08x} is not a supported campaign level"))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewGameRequest {
     difficulty: Difficulty,
+    level: CampaignLevel,
+    start_point: u32,
 }
 
 impl NewGameRequest {
     pub const fn new(difficulty: Difficulty) -> Self {
-        Self { difficulty }
+        Self {
+            difficulty,
+            level: CampaignLevel::Tutorial,
+            start_point: 1,
+        }
+    }
+
+    /// The same game at another level's entrance. An entrance the level does
+    /// not have falls back to its start point zero, as in the original.
+    pub const fn at(self, level: CampaignLevel, start_point: u32) -> Self {
+        Self {
+            level,
+            start_point,
+            ..self
+        }
+    }
+
+    pub const fn level(self) -> CampaignLevel {
+        self.level
     }
 
     pub const fn difficulty(self) -> Difficulty {
@@ -36,11 +92,11 @@ impl NewGameRequest {
     }
 
     pub const fn level_hash(self) -> u32 {
-        0x0181_016b
+        self.level.hash()
     }
 
     pub const fn start_point_id(self) -> u32 {
-        1
+        self.start_point
     }
 
     pub const fn local_user_count(self) -> u32 {

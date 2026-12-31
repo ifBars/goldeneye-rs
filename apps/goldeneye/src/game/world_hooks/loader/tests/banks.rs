@@ -105,3 +105,16 @@ fn changed_cached_payload_leaves_backend_command_unacknowledged() {
     assert_eq!(service.banks[&0x2d50_0079].digest, [2; 32]);
     assert!(!service.complete(fields()));
 }
+
+#[test]
+fn a_bank_missing_from_the_common_archive_is_found_in_the_language_one() {
+    let mut asked = Vec::new();
+    let found = locate(|index| {
+        asked.push(index);
+        Ok((index == "File_USA.bin").then(|| origin(7)))
+    });
+    assert_eq!(found.unwrap().index, "File_USA.bin");
+    assert_eq!(asked, ["File_COM.bin", "File_USA.bin"]);
+    assert!(locate(|_| Ok(None)).is_err());
+    assert!(locate(|_| anyhow::bail!("unreadable")).is_err());
+}

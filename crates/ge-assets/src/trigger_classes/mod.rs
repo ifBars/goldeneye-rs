@@ -27,6 +27,13 @@ pub const fn supports(native_type_index: u32) -> bool {
             | 39
             | 40
             | 47
+            | 51
+            | 54
+            | 55
+            | 64
+            | 65
+            | 69
+            | 78
             | 62
             | 63
             | 72

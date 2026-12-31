@@ -6,6 +6,7 @@ pub mod a3;
 pub mod active91;
 pub mod actor12;
 pub mod ad;
+pub mod area;
 pub mod aux_ac;
 pub mod common8a;
 mod common_shape;

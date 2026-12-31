@@ -5,7 +5,8 @@ const IDENTITY: [f32; 16] = [
 fn put(bytes: &mut [u8], at: usize, value: u32) {
     bytes[at..at + 4].copy_from_slice(&value.to_be_bytes());
 }
-fn data() -> Vec<u8> {
+/// A file whose mesh, one flat triangle from the origin, is at 0x100.
+pub(crate) fn data() -> Vec<u8> {
     let mut bytes = vec![0; 0x800];
     for (at, value) in [
         (0, 0x47454f4d),

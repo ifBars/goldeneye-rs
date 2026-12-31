@@ -476,4 +476,4 @@ pub(crate) fn query_physics_contacts(
 
 #[cfg(test)]
 #[path = "tests/mesh_query.rs"]
-mod tests;
+pub(crate) mod tests;

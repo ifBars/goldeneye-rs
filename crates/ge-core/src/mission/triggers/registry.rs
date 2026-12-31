@@ -13,6 +13,7 @@ pub struct Registry {
     membership: Vec<TriggerId>,
     catalog: Vec<TriggerId>,
     catalog_ready: bool,
+    gaps_accepted: bool,
 }
 
 impl Registry {
@@ -25,7 +26,46 @@ impl Registry {
             membership: Vec::new(),
             catalog: Vec::new(),
             catalog_ready: false,
+            gaps_accepted: false,
         }
+    }
+
+    /// Lets a level run although some of its rows are of kinds, or need
+    /// providers, that are not reconstructed. Those rows stay unsupported
+    /// slots and links to them stay blocked: nothing answers for them.
+    pub fn accept_gaps(&mut self) {
+        self.gaps_accepted = true;
+    }
+
+    /// Whether the level can run: [`Self::is_complete`], or every pass ended
+    /// and what is left are gaps the host accepted.
+    pub fn is_usable(&self) -> bool {
+        self.passes_finished() && (self.gaps_accepted || self.is_complete())
+    }
+
+    /// No row, reference or animator start is still to come.
+    fn passes_finished(&self) -> bool {
+        !self.maps.is_empty()
+            && self.maps.iter().all(|map| {
+                map.phase == MapPhase::Initialized && !map.slots.contains(&Slot::Unvisited)
+            })
+            && self.objects.iter().all(|object| {
+                !object.registered
+                    || (object.animator != AnimatorState::Pending
+                        && !object.references.contains(&Reference::Unresolved))
+            })
+    }
+
+    /// Every row that has no trigger because something about it is not
+    /// reconstructed, with its map's place in the load order.
+    pub fn gaps(&self) -> impl Iterator<Item = (usize, usize, Unsupported)> + '_ {
+        self.maps.iter().enumerate().flat_map(|(map, owned)| {
+            let slots = owned.slots.iter().enumerate();
+            slots.filter_map(move |(row, slot)| match slot {
+                Slot::Unsupported(reason) => Some((map, row, *reason)),
+                _ => None,
+            })
+        })
     }
 
     pub fn begin_map(
@@ -487,7 +527,7 @@ impl Registry {
 
     pub fn rebuild_catalog(&mut self) -> Result<()> {
         ensure!(
-            self.is_complete(),
+            self.is_usable(),
             "trigger world has unsupported or unfinished dependencies"
         );
         let candidates: Vec<_> = self
@@ -516,7 +556,7 @@ impl Registry {
         budget: spawn::Budget,
     ) -> Result<SelectedStartPoint> {
         ensure!(
-            self.catalog_ready && self.is_complete(),
+            self.catalog_ready && self.is_usable(),
             "live StartPoint catalog is not initialized"
         );
         ensure!(
@@ -624,6 +664,6 @@ impl Registry {
     }
     /// Constructor/fixup completion does not itself rebuild the live catalog.
     pub fn catalog_ready(&self) -> bool {
-        self.catalog_ready && self.is_complete()
+        self.catalog_ready && self.is_usable()
     }
 }

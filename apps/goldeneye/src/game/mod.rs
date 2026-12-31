@@ -19,6 +19,7 @@ mod live_triggers;
 pub(crate) mod live_weapon;
 mod loading;
 mod match_display;
+mod objects;
 pub(crate) mod original_gun;
 pub(crate) mod pickups;
 mod player;
@@ -44,7 +45,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use ge_core::mission::session::NewGameRequest;
+use ge_core::mission::session::{CampaignLevel, NewGameRequest};
 
 pub use actors::Evidence as ActorDefinitionEvidence;
 pub use evidence::{Evidence, FailureCategory, SessionStage, Snapshot};
@@ -59,6 +60,13 @@ pub use world_hooks::loader::Evidence as LoaderEvidence;
 /// Host budget, not an original provider/thread count. A new attempt is refused
 /// until an old non-interruptible asset read exits when this budget is full.
 const MAX_RETIRED: usize = 2;
+
+/// Where a one-player game begins instead of the Tutorial's start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entrance {
+    pub level: CampaignLevel,
+    pub start_point: u32,
+}
 
 pub struct Controller {
     path: PathBuf,
@@ -77,6 +85,7 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
+    entrance: Option<Entrance>,
     /// Who each player is in a match.
     characters: [crate::character::CharacterSource; 2],
     /// What the split-screen players chose.
@@ -132,6 +141,7 @@ impl Controller {
             match_setup: Default::default(),
             versus_level: None,
             duel_collect: false,
+            entrance: None,
             characters: crate::character::CharacterSource::match_defaults(),
             frame: frame::Evidence::fresh(),
             next_identity: 1,
@@ -153,6 +163,10 @@ impl Controller {
     #[allow(dead_code, reason = "the match setup page will call it")]
     pub fn set_characters(&mut self, characters: [crate::character::CharacterSource; 2]) {
         self.characters = characters;
+    }
+
+    pub fn set_entrance(&mut self, entrance: Option<Entrance>) {
+        self.entrance = entrance;
     }
 
     pub fn set_versus_level(&mut self, level: u32) {
@@ -181,6 +195,10 @@ impl Controller {
             (1..=split::MAX_PLAYERS).contains(&players),
             "unsupported local player count"
         );
+        let request = match self.entrance.filter(|_| players == 1) {
+            Some(entrance) => request.at(entrance.level, entrance.start_point),
+            None => request,
+        };
         ensure!(
             !self.is_active(),
             "a game session attempt is already active"

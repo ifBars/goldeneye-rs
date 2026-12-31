@@ -91,6 +91,34 @@ impl StartingGuns {
     }
 }
 
+const P99: u32 = 0x4b00_0009;
+const SILENCED_P99: u32 = 0x4b00_000e;
+
+/// What a campaign level's loadout code puts in the player's hands: a P99,
+/// silenced in most levels, or nothing.
+pub fn level_start(assets: &mut GameAssets, code: u32) -> Result<Option<Arsenal>> {
+    let Some(row_key) = level_gun(code) else {
+        return Ok(None);
+    };
+    let rack = Rack::load(assets)?;
+    let (inventory_key, mut spec) = rack.gun(row_key, 0)?;
+    // Either form gets the spare rounds of the plain one.
+    spec.reserve = rack.gun(P99, 0)?.1.reserve;
+    let id = GunId {
+        inventory_key,
+        attachments: 0,
+    };
+    Arsenal::new(vec![Gun::full(id, spec)?]).map(Some)
+}
+
+fn level_gun(code: u32) -> Option<u32> {
+    match code {
+        0x4540_0007 => Some(SILENCED_P99),
+        0x4540_0014 => Some(P99),
+        _ => None,
+    }
+}
+
 /// Every gun's numbers.
 pub(crate) struct Rack {
     guns: Edb,

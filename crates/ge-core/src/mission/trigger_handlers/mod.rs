@@ -15,7 +15,9 @@ mod contract;
 pub mod a3;
 pub mod actor12;
 pub mod ad;
+pub mod area;
 pub mod messages;
+pub mod place;
 pub mod radius03;
 pub mod radius06;
 pub mod radius1b;
@@ -53,12 +55,19 @@ pub enum Coverage {
 pub fn coverage(kind: TriggerKind) -> [Coverage; 3] {
     use Coverage::*;
     match kind {
-        TriggerKind::Generic | TriggerKind::CommonBe => [SharedRuntime; 3],
+        TriggerKind::Generic | TriggerKind::Object96 | TriggerKind::CommonBe => [SharedRuntime; 3],
         TriggerKind::A3 | TriggerKind::Radius06 | TriggerKind::Radius74 | TriggerKind::Radius88 => {
             [Here, Here, DefaultReceive]
         }
-        TriggerKind::Shape71 | TriggerKind::AuxAc => [Here, Here, DefaultReceive],
+        TriggerKind::Shape71
+        | TriggerKind::CoverA5
+        | TriggerKind::PositionA9
+        | TriggerKind::ZoneB3
+        | TriggerKind::AuxAc
+        | TriggerKind::Switch9a
+        | TriggerKind::Doorway99 => [Here, Here, DefaultReceive],
         TriggerKind::Active91
+        | TriggerKind::SmartObjectA4
         | TriggerKind::Resource08
         | TriggerKind::Common09
         | TriggerKind::Common8A
@@ -109,6 +118,19 @@ pub fn dispatch<H: Host + ?Sized>(
         (K::Shape71, Slot::InactivePoll) => volumes::shape71_inactive_poll(rt, host),
         (K::AuxAc, Slot::ActiveUpdate) => volumes::aux_ac_active_update(rt, host),
         (K::AuxAc, Slot::InactivePoll) => volumes::aux_ac_inactive_poll(rt, host),
+        (K::Switch9a, Slot::ActiveUpdate) => area::switch_active_update(rt, host),
+        (K::Switch9a, Slot::InactivePoll) => area::switch_inactive_poll(rt, host),
+        (K::Doorway99, Slot::ActiveUpdate) => area::doorway_active_update(rt, host),
+        (K::SmartObjectA4 | K::CoverA5 | K::PositionA9 | K::ZoneB3, Slot::ActiveUpdate) => {
+            Ok(place::active_update(rt, host))
+        }
+        (K::SmartObjectA4 | K::CoverA5 | K::PositionA9 | K::ZoneB3, Slot::InactivePoll) => {
+            Ok(place::inactive_poll(rt))
+        }
+        (K::SmartObjectA4, Slot::ReceiveMessage) => {
+            place::smart_object_receive(rt, host, message()?)
+        }
+        (K::Doorway99, Slot::InactivePoll) => area::doorway_inactive_poll(rt, host),
         (K::Active91 | K::Resource08 | K::Common09 | K::Common8A, Slot::ActiveUpdate) => {
             Ok(relay::constant_active_update())
         }

@@ -18,7 +18,7 @@ use crate::mission::triggers::runtime::{
 use crate::mission::triggers::{TriggerId, TriggerKind};
 
 /// Kinds served by `mission::trigger_handlers`.
-const HANDLED: [TriggerKind; 18] = [
+const HANDLED: [TriggerKind; 24] = [
     TriggerKind::A3,
     TriggerKind::Active91,
     TriggerKind::Actor12,
@@ -26,6 +26,9 @@ const HANDLED: [TriggerKind; 18] = [
     TriggerKind::AuxAc,
     TriggerKind::Common09,
     TriggerKind::Common8A,
+    TriggerKind::CoverA5,
+    TriggerKind::Doorway99,
+    TriggerKind::PositionA9,
     TriggerKind::Radius03,
     TriggerKind::Radius06,
     TriggerKind::Radius1b,
@@ -36,7 +39,10 @@ const HANDLED: [TriggerKind; 18] = [
     TriggerKind::Range82,
     TriggerKind::Resource08,
     TriggerKind::Shape71,
+    TriggerKind::SmartObjectA4,
     TriggerKind::StartPoint,
+    TriggerKind::Switch9a,
+    TriggerKind::ZoneB3,
 ];
 
 struct HandlerKind(TriggerKind);
@@ -244,12 +250,12 @@ impl handlers::Host for Bridge<'_, '_> {
                 TriggerKind::Range0c | TriggerKind::Range27 | TriggerKind::Range82
             )
         {
-            match self.ask(|cx, _| cx.host.sound_muted()) {
+            match self.ask(|cx, _| cx.host.flag_writes_muted()) {
                 Some(false) => {}
                 Some(true) => return,
                 None => {
                     let id = self.id;
-                    self.fail(Halt::unavailable(id, "sound mute byte"));
+                    self.fail(Halt::unavailable(id, "flag mute byte"));
                     return;
                 }
             }
@@ -300,6 +306,7 @@ impl handlers::Host for Bridge<'_, '_> {
             | E::Actor12ActorRemovable
             | E::Actor12Fade
             | E::Radius74Step
+            | E::DoorwayBehind
             | E::PickupTake { .. }
             | E::Radius03Spawn { .. } => self.ask(|cx, id| cx.host.kind_query(id, effect)),
             E::A3Marker { .. }
@@ -381,6 +388,10 @@ impl handlers::Host for Bridge<'_, '_> {
 
     fn time_scale_bits(&mut self) -> Option<u32> {
         self.ask(|cx, _| cx.host.time_scale_bits())
+    }
+
+    fn active_difficulty(&mut self) -> Option<u8> {
+        self.ask(|cx, _| cx.host.active_difficulty())
     }
 }
 

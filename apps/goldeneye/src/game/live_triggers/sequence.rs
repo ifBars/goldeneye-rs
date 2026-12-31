@@ -33,6 +33,15 @@ impl Sequence {
     }
 }
 
+impl Sequence {
+    /// Whether it waits for a player's bullet at some point.
+    pub fn is_target(&self) -> bool {
+        self.commands.iter().any(|command| {
+            matches!(command.action, SequenceAction::Wait(Wait::Shot(mask)) if mask & PLAYER_BULLET != 0)
+        })
+    }
+}
+
 /// Hit type of a bullet a player fired.
 const PLAYER_BULLET: u32 = 4;
 /// Message code of the first segment, and how many codes jump.
@@ -142,6 +151,10 @@ impl Playing {
     /// answers once.
     pub fn take_forgotten(&mut self) -> bool {
         std::mem::take(&mut self.forgotten)
+    }
+
+    pub fn frame(&self) -> f32 {
+        self.frame
     }
 
     pub fn advance(&mut self, seconds: f32) {

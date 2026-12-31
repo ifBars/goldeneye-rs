@@ -8,7 +8,7 @@ mod maps;
 mod maps_source;
 
 use anyhow::{Context, Result, ensure};
-use ge_assets::resource::GameAssets;
+use ge_assets::{edb::Edb, resource::GameAssets};
 use ge_core::mission::{
     loader::{
         checkpoint, outer,
@@ -67,6 +67,8 @@ pub(crate) struct Run {
     readiness: Option<ge_core::mission::session::Phase19Receipt>,
     maps: Option<maps::Owned>,
     late: Option<late::Late>,
+    /// Files of objects that the level names itself.
+    object_files: Vec<Edb>,
 }
 
 impl Attempt {
@@ -119,6 +121,7 @@ impl Attempt {
             readiness: None,
             maps: None,
             late: None,
+            object_files: Vec::new(),
         })
     }
 
@@ -184,6 +187,11 @@ fn resources_complete(
 }
 
 impl Run {
+    /// Hands over the object files that the level names itself.
+    pub fn take_object_files(&mut self) -> Vec<Edb> {
+        std::mem::take(&mut self.object_files)
+    }
+
     pub fn construct_maps(
         &mut self,
         hook: &Attempt,
@@ -300,20 +308,22 @@ impl Run {
         }
         let row = context.registry().selected_primary();
         let word = |offset: usize| row.map_or(0, |row| row.words_raw()[offset / 4]);
-        ensure!(
-            word(0x34) == 0,
-            "case13 level resource provider branch is unsupported"
-        );
-        self.sparse_skips += 1;
+        // The Tutorial names no file here; every other campaign level does.
+        match word(0x34) {
+            0 => self.sparse_skips += 1,
+            token => self.object_files.extend(sources.object_file(token)),
+        }
         self.phase.queue(self.attempt, 14)?;
         self.wait(hook, registry, resources, &mut sources)?;
+        // Case 15 would also copy a sheet of this file for objects that break,
+        // which are not built.
         let special = word(0x14);
-        ensure!(
-            special >> 16 != 0x0109 || special as u16 == 0,
-            "case14/15 resource provider branch is unsupported"
-        );
+        let named = special >> 16 == 0x0109 && special as u16 != 0;
+        if named {
+            self.object_files.extend(sources.object_file(special));
+        }
         for next in [15, 16] {
-            self.sparse_skips += 1;
+            self.sparse_skips += usize::from(!named);
             self.phase.queue(self.attempt, next)?;
             self.wait(hook, registry, resources, &mut sources)?;
         }
@@ -338,7 +348,7 @@ impl Run {
         self.wait(hook, registry, resources, &mut sources)?;
         hook.ensure_current()?;
         ensure!(
-            self.phase.current() == 18 && registry.is_complete(),
+            self.phase.current() == 18 && registry.is_usable(),
             "phase18 live registry is incomplete"
         );
         // This is the actual phase18 operation after the intervening providers

@@ -20,9 +20,13 @@ pub fn prints_unhandled(op: u8) -> bool {
 }
 
 /// Opcodes this module reconstructs.
-pub const IMPLEMENTED: [u8; 12] = [
-    0x34, 0x35, 0x40, 0x43, 0x71, 0x72, 0x79, 0x7f, 0xb7, 0xb8, 0xba, 0xbb,
+pub const IMPLEMENTED: [u8; 21] = [
+    0x34, 0x35, 0x40, 0x43, 0x4f, 0x60, 0x64, 0x65, 0x6b, 0x6d, 0x6f, 0x71, 0x72, 0x79, 0x7f, 0xb7,
+    0xb8, 0xba, 0xbb, 0xbc, 0xbd,
 ];
+
+/// Op 0x6b's command that follows a path. The others are not reconstructed.
+const FOLLOW_PATH: u32 = 1;
 
 impl Vm {
     /// Operand decoder `803b0db0`. Each operand is a literal or a variable
@@ -114,13 +118,42 @@ impl Vm {
                 })?;
                 self.set_var(c, ins.b2, value);
             }
-            0x79 => {
-                let effect = ScriptEffect::StripToDefaultWeapon;
-                host.effect(effect).ok_or(Pending {
-                    missing: Missing::Effect(effect),
-                })?;
+            0x4f | 0x6b | 0x6d | 0x6f => {
+                let [w4, w8, b1, _] = self.operands(c, ins)?;
+                let (key, prefix, effect) = match op {
+                    0x4f => (w4, 0x0900, ScriptEffect::CharacterMode(w4)),
+                    0x6d => (w4, 0x5270, ScriptEffect::CharacterSmartObject(w4)),
+                    0x6f => (w4, 0x5470, ScriptEffect::CharacterBank(w4)),
+                    _ if w4 == FOLLOW_PATH => {
+                        let (path, from) = (w8, b1);
+                        (w8, 0x0b00, ScriptEffect::CharacterPath { path, from })
+                    }
+                    _ => return pending(Missing::UndecodedOp(op)),
+                };
+                if key >> 16 == prefix {
+                    perform(host, effect)?;
+                } else {
+                    host.diagnostic(ScriptDiagnostic::WrongKey { op, key });
+                }
             }
+            0x60 => perform(host, ScriptEffect::PreloadClear)?,
+            0x64 => {
+                let [file, item, ..] = a;
+                perform(host, ScriptEffect::PreloadAdd { file, item })?;
+            }
+            0x65 => perform(host, ScriptEffect::PreloadSend)?,
+            0x79 => perform(host, ScriptEffect::StripToDefaultWeapon)?,
             0xb7 | 0xba => objective_command(host, a[0], a[1], op == 0xb7)?,
+            0xbc => {
+                let [key, count, total, _] = a;
+                perform(host, ScriptEffect::ObjectiveCount { key, count, total })?;
+            }
+            0xbd => {
+                let difficulty = host.active_difficulty().ok_or(Pending {
+                    missing: Missing::ActiveDifficulty,
+                })?;
+                self.set_var(c, ins.b2, u32::from(difficulty));
+            }
             0xb8 => {
                 let registry = host.objectives().ok_or(Pending {
                     missing: Missing::Objectives,
@@ -225,4 +258,10 @@ fn objective_command<H: ScriptHost + ?Sized>(
         host.notice(token);
     }
     Ok(())
+}
+
+fn perform<H: ScriptHost + ?Sized>(host: &mut H, effect: ScriptEffect) -> Result<(), Pending> {
+    host.effect(effect).ok_or(Pending {
+        missing: Missing::Effect(effect),
+    })
 }

@@ -365,6 +365,59 @@ fn place_prototype(
     Ok(())
 }
 
+/// One entity of the file, by its place in the directory, drawn once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelInstance {
+    pub entity: usize,
+    pub model: [f32; 16],
+}
+
+/// A scene of single entities. A batch's `placement_index` is the index of its
+/// instance. Returns the instances whose entity cannot be drawn as well.
+pub(crate) fn read_models(
+    data: &[u8],
+    tables: &[Table],
+    textures: &[Texture],
+    instances: &[ModelInstance],
+) -> Result<(Scene, Vec<usize>)> {
+    let materials = read_material_references(Bytes(data), tables, textures)?;
+    let mut scene = Scene {
+        map_hash: 0,
+        zones: vec![],
+        placements_not_loaded: 0,
+        placements_loaded: 0,
+        render_placements: 0,
+        navigation_placements: 0,
+        nav_meshes: vec![],
+        sky_instances: 0,
+        placements: vec![],
+        geometry: Geometry::new(materials, textures),
+    };
+    let mut cache = BTreeMap::new();
+    let mut left_out = Vec::new();
+    for (index, instance) in instances.iter().enumerate() {
+        if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(instance.entity) {
+            let geometry = crate::edb::read_entity_at(data, tables, instance.entity)
+                .and_then(|entity| {
+                    read_entity_geometry(data, tables, textures, entity.address as usize)
+                })
+                .ok();
+            let prototype = geometry
+                .map(|geometry| append_prototype(&mut scene.geometry, geometry))
+                .transpose()?;
+            slot.insert(prototype);
+        }
+        let Some(prototype) = &cache[&instance.entity] else {
+            left_out.push(index);
+            continue;
+        };
+        place_prototype(&mut scene.geometry, prototype, instance.model, Some(index))?;
+        scene.placements_loaded += 1;
+        scene.render_placements += 1;
+    }
+    Ok((scene, left_out))
+}
+
 struct CachedPrototype {
     batches: Vec<Batch>,
     vertices: std::ops::Range<usize>,
