@@ -3,29 +3,44 @@
 //! `profiles/<id>.json` holds one profile each and `players.json` holds who
 //! plays as each local player. A malformed file is reported and left as it is,
 //! never replaced.
-use crate::{gameplay_input::aim::AimStyle, menu::preferences::write_atomic};
+use crate::{
+    gameplay_input::{aim::AimStyle, bindings::Bindings},
+    menu::preferences::write_atomic,
+};
 use anyhow::{Context, Result, ensure};
 use ge_core::profile::Name;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs,
     io::{ErrorKind, Read},
+    ops::RangeInclusive,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MAX_BYTES: u64 = 4096;
+const MAX_BYTES: u64 = 16 * 1024;
 const SCHEMA_VERSION: u32 = 1;
 /// Host limit on profiles, so the list stays usable.
 const MAX_PROFILES: usize = 64;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Mouse speeds a file may hold; 1 is the ordinary speed.
+const MOUSE_SPEED: RangeInclusive<f64> = 0.01..=100.;
+
+/// How a player controls the game. `None` means not chosen, so later changes to
+/// the defaults still reach the player.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Settings {
+    pub aim_style: Option<AimStyle>,
+    pub mouse_speed: Option<f64>,
+    pub bindings: Option<Bindings>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     /// File name without its extension.
     pub id: String,
     pub name: Name,
-    /// `None` until the player has been asked.
-    pub aim: Option<AimStyle>,
+    pub settings: Settings,
 }
 
 /// Who plays as one local player.
@@ -48,6 +63,10 @@ struct ProfileDocument {
     schema_version: u32,
     name: String,
     aim_style: Option<AimStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mouse_speed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bindings: Option<Bindings>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -119,7 +138,7 @@ impl Store {
         }
     }
 
-    pub fn create(&self, count: usize, name: Name, aim: Option<AimStyle>) -> Result<Profile> {
+    pub fn create(&self, count: usize, name: Name, settings: Settings) -> Result<Profile> {
         ensure!(count < MAX_PROFILES, "there are already {count} profiles");
         let mut stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -130,19 +149,22 @@ impl Store {
         let profile = Profile {
             id: format!("{stamp:016x}"),
             name,
-            aim,
+            settings,
         };
         self.save(&profile)?;
         Ok(profile)
     }
 
     pub fn save(&self, profile: &Profile) -> Result<()> {
+        let settings = profile.settings.clone();
         write(
             &self.path(&profile.id),
             &ProfileDocument {
                 schema_version: SCHEMA_VERSION,
                 name: profile.name.to_string(),
-                aim_style: profile.aim,
+                aim_style: settings.aim_style,
+                mouse_speed: settings.mouse_speed,
+                bindings: settings.bindings,
             },
         )
     }
@@ -215,6 +237,13 @@ fn load_profile(path: &Path) -> Result<Profile> {
         .ok()
         .filter(|name| !name.units().is_empty())
         .with_context(|| format!("invalid name in {}", path.display()))?;
+    ensure!(
+        document
+            .mouse_speed
+            .is_none_or(|speed| MOUSE_SPEED.contains(&speed)),
+        "mouse speed out of range in {}",
+        path.display()
+    );
     let id = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -222,7 +251,11 @@ fn load_profile(path: &Path) -> Result<Profile> {
     Ok(Profile {
         id: id.into(),
         name,
-        aim: document.aim_style,
+        settings: Settings {
+            aim_style: document.aim_style,
+            mouse_speed: document.mouse_speed,
+            bindings: document.bindings,
+        },
     })
 }
 
@@ -246,8 +279,13 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 }
 
 fn write(path: &Path, document: &impl Serialize) -> Result<()> {
-    write_atomic(path, &serde_json::to_vec_pretty(document)?)
-        .with_context(|| format!("saving {}", path.display()))
+    let bytes = serde_json::to_vec_pretty(document)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_BYTES,
+        "{} would exceed {MAX_BYTES} bytes",
+        path.display()
+    );
+    write_atomic(path, &bytes).with_context(|| format!("saving {}", path.display()))
 }
 
 #[cfg(test)]
