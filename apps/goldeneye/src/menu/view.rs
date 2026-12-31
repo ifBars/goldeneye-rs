@@ -1,9 +1,17 @@
 //! Reference-canvas menu composition and matching host hit targets.
-use crate::frontend::{Assets, BLUE, WHITE};
+use super::session::Session;
+use crate::{
+    frontend::{Assets, BLUE, WHITE},
+    profiles::{
+        Profiles,
+        menu::{Menu, VISIBLE_ROWS},
+    },
+};
 use ge_core::frontend::{Action, Screen, State};
 use ge_render::frontend::{Layer, Quad};
 
-pub fn layers(assets: &Assets, state: &State, elapsed: f64) -> Vec<Layer> {
+pub fn layers(assets: &Assets, state: &State, profiles: &Profiles, elapsed: f64) -> Vec<Layer> {
+    let page = profiles.page();
     let mut q = Vec::new();
     sprite(&mut q, 1, [0., 0., 640., 480.], [1.; 4]);
     sprite(&mut q, 0, [0., 0., 640., 480.], [0., 0.03, 0.04, 0.17]);
@@ -22,13 +30,18 @@ pub fn layers(assets: &Assets, state: &State, elapsed: f64) -> Vec<Layer> {
     circle(&mut q, 185., 140., 19., BLUE);
     circle(&mut q, 185., 140., 7., WHITE);
     circle(&mut q, 185., 140., 3., [0.05, 0.10, 0.13, 1.]);
-    assets.text(&mut q, state.title(), 160., 38., 25., WHITE);
+    let title = page.map_or_else(|| state.title().to_owned(), Menu::title);
+    assets.text(&mut q, &title, 160., 38., 25., WHITE);
     assets.text(&mut q, "Profile:", 160., 73., 23., WHITE);
-    assets.text(&mut q, "Guest", 218., 73., 23., BLUE);
-    match state.screen() {
-        Screen::Unavailable(action) => unavailable(assets, &mut q, action),
-        Screen::Credits => credits(assets, &mut q, elapsed),
-        _ => rows(assets, &mut q, state),
+    let player = profiles
+        .name(0)
+        .map_or_else(|| "Guest".to_owned(), ToString::to_string);
+    assets.text(&mut q, &player, 218., 73., 23., BLUE);
+    match (page, state.screen()) {
+        (Some(page), _) => profile_page(assets, &mut q, page),
+        (None, Screen::Unavailable(action)) => unavailable(assets, &mut q, action),
+        (None, Screen::Credits) => credits(assets, &mut q, elapsed),
+        (None, _) => rows(assets, &mut q, state),
     }
     sprite(&mut q, 0x8600002b, [106., 346., 470., 2.], WHITE);
     sprite(&mut q, 0x8600002b, [106., 429., 470., 2.], WHITE);
@@ -39,7 +52,8 @@ pub fn layers(assets: &Assets, state: &State, elapsed: f64) -> Vec<Layer> {
     ) {
         assets.text(&mut q, "R  Reset", 295., 399., 18., WHITE);
         assets.text(&mut q, "<  Adjust  >", 470., 399., 18., WHITE);
-    } else if !matches!(state.screen(), Screen::Credits | Screen::Unavailable(_)) {
+    } else if page.is_some() || !matches!(state.screen(), Screen::Credits | Screen::Unavailable(_))
+    {
         assets.text(&mut q, "Select  Enter", 473., 399., 18., WHITE);
     }
     q
@@ -91,20 +105,47 @@ fn rows(assets: &Assets, out: &mut Vec<Layer>, state: &State) {
             assets.text(out, ">", 570., y + 2., 18., color);
         }
     }
+    description(assets, out, state.description());
+}
+
+/// The text under the rows, shrunk until it fits.
+fn description(assets: &Assets, out: &mut Vec<Layer>, text: &str) {
     let mut height = 17.;
-    while height > 10.
-        && paragraph_rows(assets, state.description(), 470., height) as f32 * (height + 2.) > 38.
-    {
+    while height > 10. && paragraph_rows(assets, text, 470., height) as f32 * (height + 2.) > 38. {
         height -= 0.5;
     }
-    paragraph(
-        assets,
-        out,
-        state.description(),
-        [106., 355., 470.],
-        height,
-        WHITE,
-    );
+    paragraph(assets, out, text, [106., 355., 470.], height, WHITE);
+}
+
+fn profile_page(assets: &Assets, out: &mut Vec<Layer>, page: &Menu) {
+    if let Some(entry) = page.entry() {
+        sprite(out, 0, [213., 165., 370., 40.], [0.98, 0.99, 0.98, 1.]);
+        assets.text(out, &format!("{entry}_"), 224., 170., 30., BLUE);
+    }
+    let first = page.first();
+    let rows = page.rows();
+    for (index, row) in rows.iter().enumerate().skip(first).take(VISIBLE_ROWS) {
+        let y = 110. + (index - first) as f32 * 27.5;
+        let selected = index == page.cursor();
+        let (color, back) = if selected {
+            (BLUE, [0.98, 0.99, 0.98, 1.])
+        } else {
+            (WHITE, [0.27, 0.39, 0.45, 0.72])
+        };
+        sprite(out, 0, [213., y, 370., 25.], back);
+        assets.text(out, &row.label, 220., y + 1., 23., color);
+        if let Some(mark) = &row.mark {
+            let x = 575. - text_width(&assets.font, mark, 18.);
+            assets.text(out, mark, x, y + 3., 18., color);
+        }
+    }
+    if first > 0 {
+        assets.text(out, "More above", 106., 110., 16., WHITE);
+    }
+    if first + VISIBLE_ROWS < rows.len() {
+        assets.text(out, "More below", 106., 280., 16., WHITE);
+    }
+    description(assets, out, &page.description());
 }
 
 fn paragraph_rows(assets: &Assets, text: &str, width: f32, height: f32) -> usize {
@@ -277,13 +318,46 @@ pub enum Hit {
     Confirm,
 }
 /// Letterbox conversion and hit rectangles share this module with row layout.
-pub fn hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
+pub fn hit(position: [f64; 2], size: [u32; 2], menu: &Session) -> Option<Hit> {
+    match menu.profiles.page() {
+        Some(page) => page_hit(position, size, page),
+        None => state_hit(position, size, &menu.state),
+    }
+}
+
+/// Pointer position on the 640x480 reference canvas.
+fn canvas(position: [f64; 2], size: [u32; 2]) -> Option<[f64; 2]> {
     let scale = (f64::from(size[0]) / 640.).min(f64::from(size[1]) / 480.);
     if scale <= 0. || !position.iter().all(|v| v.is_finite()) {
         return None;
     }
-    let x = (position[0] - (f64::from(size[0]) - 640. * scale) * 0.5) / scale;
-    let y = (position[1] - (f64::from(size[1]) - 480. * scale) * 0.5) / scale;
+    Some([
+        (position[0] - (f64::from(size[0]) - 640. * scale) * 0.5) / scale,
+        (position[1] - (f64::from(size[1]) - 480. * scale) * 0.5) / scale,
+    ])
+}
+
+/// The row under the pointer, counted from the top of the page.
+fn row_at([x, y]: [f64; 2]) -> Option<usize> {
+    let inside = (213. ..583.).contains(&x) && (110. ..302.).contains(&y);
+    (inside && (y - 110.) % 27.5 < 25.).then(|| ((y - 110.) / 27.5) as usize)
+}
+
+fn page_hit(position: [f64; 2], size: [u32; 2], page: &Menu) -> Option<Hit> {
+    let point = canvas(position, size)?;
+    if (396. ..424.).contains(&point[1]) {
+        return if (106. ..230.).contains(&point[0]) {
+            Some(Hit::Back)
+        } else {
+            (470. ..586.).contains(&point[0]).then_some(Hit::Confirm)
+        };
+    }
+    let row = row_at(point)? + page.first();
+    (row < page.rows().len()).then_some(Hit::Row(row))
+}
+
+fn state_hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
+    let [x, y] = canvas(position, size)?;
     if (396. ..424.).contains(&y) {
         return if (106. ..230.).contains(&x) {
             Some(Hit::Back)
@@ -310,15 +384,9 @@ pub fn hit(position: [f64; 2], size: [u32; 2], state: &State) -> Option<Hit> {
             None
         };
     }
-    if !(213. ..583.).contains(&x) || !(110. ..302.).contains(&y) {
-        return None;
-    }
-    let row = ((y - 110.) / 27.5) as usize;
+    let row = row_at([x, y])?;
     let items = state.items();
     let item = items.get(row)?;
-    if (y - 110.) % 27.5 >= 25. {
-        return None;
-    }
     if item.value.is_some() && x >= 425. {
         Some(if x < 510. {
             Hit::Decrease(row)

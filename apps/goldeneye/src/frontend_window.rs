@@ -75,7 +75,7 @@ pub struct GameSession {
     pub developer_startpoint_camera: bool,
     pub movement_probe: Option<[f32; 2]>,
     pub aim_mode: u8,
-    pub aim_style: AimStyle,
+    pub aim_style: Option<AimStyle>,
     pub mouse_sensitivity: f64,
     /// Present when phones may join, with an address to use instead of the
     /// detected one.
@@ -115,11 +115,11 @@ pub fn run(
         developer_camera: session.developer_camera,
         developer_startpoint_camera: session.developer_startpoint_camera,
         movement_probe: session.movement_probe,
-        aim_style: session.aim_style,
+        aim_override: [session.aim_style; 2],
         local_players: LocalPlayers::new(
             1,
             session.aim_mode,
-            session.aim_style,
+            session.aim_style.unwrap_or_default(),
             session.mouse_sensitivity,
         ),
         mouse_captured: false,
@@ -539,13 +539,7 @@ impl Native {
         } else if let Some(snapshot) = gameplay.snapshot {
             crate::game::view::layers(assets, snapshot)
         } else {
-            assets.layers(
-                &menu.state,
-                playback.stage(),
-                playback.elapsed(),
-                title,
-                menu.elapsed(),
-            )?
+            assets.layers(playback.stage(), playback.elapsed(), title, menu)?
         };
         for cue in title.take_cues() {
             playback.play_intro_cue(&cue)?;
@@ -697,8 +691,8 @@ struct App<'a> {
     developer_camera: Option<crate::game::presentation::CameraSnapshot>,
     developer_startpoint_camera: bool,
     movement_probe: Option<[f32; 2]>,
-    /// The aiming style chosen for the single player.
-    aim_style: AimStyle,
+    /// `--aim-style`, until the player changes style with a key.
+    aim_override: [Option<AimStyle>; 2],
     /// Each local player's device and aiming style.
     local_players: LocalPlayers,
     /// The window holds and hides the cursor.
@@ -778,7 +772,7 @@ impl App<'_> {
             };
         }
         let effect = self.menu.input(input, &mut self.playback)?;
-        let start = match self.menu.state.take_command() {
+        let start = match self.menu.take_command() {
             Some(Command::NewGame(request)) => Some((request, 1)),
             Some(Command::SplitScreen(request, map)) => {
                 self.game.choose_versus_map(map);
@@ -787,6 +781,7 @@ impl App<'_> {
             None => None,
         };
         if let Some((request, players)) = start {
+            self.game.set_profile_name(self.menu.profiles.name(0));
             self.game.start(request, players)?;
             self.set_players(players);
             self.playback.set_session_suspended(true)?;
@@ -795,12 +790,12 @@ impl App<'_> {
     }
     /// Gives a new session's players their devices. A window cursor cannot
     /// point for one half of a split screen without straying into the other,
-    /// so two players start with centred aim; the single player gets the
-    /// chosen style back.
+    /// so two players start with centred aim whatever they saved.
     fn set_players(&mut self, players: usize) {
         self.local_players.set_count(players);
         for player in 0..players {
-            let style = match self.aim_style {
+            let saved = self.menu.profiles.aim_style(player);
+            let style = match self.aim_override[player].or(saved).unwrap_or_default() {
                 AimStyle::Original if players > 1 => AimStyle::Centred,
                 style => style,
             };
@@ -844,9 +839,8 @@ impl App<'_> {
     fn next_aim_style(&mut self, player: usize) {
         let style = self.local_players.style(player).next();
         self.local_players.set_style(player, style);
-        if self.local_players.count() == 1 {
-            self.aim_style = style;
-        }
+        self.aim_override[player] = None;
+        self.menu.profiles.set_aim_style(player, style);
         self.sync_mouse_capture();
         if let Some(state) = &self.native {
             state.window.set_title(&format!(
@@ -1100,7 +1094,7 @@ impl App<'_> {
                             self.input(Input::Back)?;
                         }
                     } else if let Some(position) = self.last_cursor {
-                        let target = hit([position.x, position.y], size, &self.menu.state);
+                        let target = hit([position.x, position.y], size, &self.menu);
                         match target {
                             Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) => {
                                 if self.menu.select(index, &mut self.playback)? {
@@ -1133,7 +1127,7 @@ impl App<'_> {
                 if self.playback.stage() == Stage::MainMenu
                     && !self.game.is_active()
                     && let Some(Hit::Row(index) | Hit::Decrease(index) | Hit::Increase(index)) =
-                        hit([position.x, position.y], size, &self.menu.state)
+                        hit([position.x, position.y], size, &self.menu)
                 {
                     self.menu.select(index, &mut self.playback)?;
                 }
@@ -1163,6 +1157,30 @@ impl App<'_> {
                     {
                         if !event.repeat {
                             self.next_aim_style(player);
+                        }
+                    } else if !self.game.is_active()
+                        && let Some(page) = self.menu.profiles.page_mut()
+                        && page.entry().is_some()
+                        && let Some(typed) = typed_text(&event.logical_key)
+                    {
+                        // Letters that move the cursor elsewhere are text here.
+                        let font = &self.assets.font.body;
+                        match typed {
+                            Typed::Erase => {
+                                page.erase();
+                            }
+                            Typed::Text(text) => {
+                                for character in text.chars() {
+                                    let mut units = [0; 2];
+                                    if character
+                                        .encode_utf16(&mut units)
+                                        .iter()
+                                        .all(|&unit| font.glyph(unit).is_some())
+                                    {
+                                        page.type_char(character);
+                                    }
+                                }
+                            }
                         }
                     } else if let Some(input) = key_input(&event.logical_key) {
                         if !event.repeat
@@ -1309,6 +1327,22 @@ impl ApplicationHandler for App<'_> {
                 state.window.request_redraw();
             }
         }
+    }
+}
+
+/// A key press while a name is being entered.
+enum Typed<'a> {
+    Text(&'a str),
+    Erase,
+}
+
+/// `None` leaves the key to the menu: Enter, Esc and the arrows.
+fn typed_text(key: &Key) -> Option<Typed<'_>> {
+    match key {
+        Key::Character(text) => Some(Typed::Text(text)),
+        Key::Named(NamedKey::Space) => Some(Typed::Text(" ")),
+        Key::Named(NamedKey::Backspace) => Some(Typed::Erase),
+        _ => None,
     }
 }
 

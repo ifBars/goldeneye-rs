@@ -2,34 +2,43 @@ use super::*;
 #[test]
 fn hits_follow_page_rows_gaps_slider_arrows_and_letterboxing() {
     let mut state = State::new(false);
-    assert_eq!(hit([220., 120.], [640, 480], &state), Some(Hit::Row(0)));
-    assert_eq!(hit([220., 136.], [640, 480], &state), None);
-    assert_eq!(hit([40., 120.], [800, 480], &state), None);
-    assert_eq!(hit([300., 120.], [800, 480], &state), Some(Hit::Row(0)));
+    assert_eq!(
+        state_hit([220., 120.], [640, 480], &state),
+        Some(Hit::Row(0))
+    );
+    assert_eq!(state_hit([220., 136.], [640, 480], &state), None);
+    assert_eq!(state_hit([40., 120.], [800, 480], &state), None);
+    assert_eq!(
+        state_hit([300., 120.], [800, 480], &state),
+        Some(Hit::Row(0))
+    );
     state.select_index(5);
     state.input(ge_core::frontend::Input::Confirm);
-    assert_eq!(hit([220., 203.], [640, 480], &state), None);
+    assert_eq!(state_hit([220., 203.], [640, 480], &state), None);
     state.select_index(2);
     state.input(ge_core::frontend::Input::Confirm);
     assert_eq!(
-        hit([435., 120.], [640, 480], &state),
+        state_hit([435., 120.], [640, 480], &state),
         Some(Hit::Decrease(0))
     );
     assert_eq!(
-        hit([575., 120.], [640, 480], &state),
+        state_hit([575., 120.], [640, 480], &state),
         Some(Hit::Increase(0))
     );
-    assert_eq!(hit([300., 410.], [640, 480], &state), Some(Hit::Reset));
     assert_eq!(
-        hit([480., 410.], [640, 480], &state),
+        state_hit([300., 410.], [640, 480], &state),
+        Some(Hit::Reset)
+    );
+    assert_eq!(
+        state_hit([480., 410.], [640, 480], &state),
         Some(Hit::Decrease(0))
     );
     assert_eq!(
-        hit([575., 410.], [640, 480], &state),
+        state_hit([575., 410.], [640, 480], &state),
         Some(Hit::Increase(0))
     );
-    assert_eq!(hit([0., 0.], [0, 0], &state), None);
-    assert_eq!(hit([f64::NAN, 120.], [640, 480], &state), None);
+    assert_eq!(state_hit([0., 0.], [0, 0], &state), None);
+    assert_eq!(state_hit([f64::NAN, 120.], [640, 480], &state), None);
 }
 #[test]
 fn brightness_changes_rgb_without_geometry_or_alpha_mutation() {
