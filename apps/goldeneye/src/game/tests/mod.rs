@@ -23,6 +23,7 @@ struct NonSendMission {
 impl loading::Retained for NonSendMission {
     fn counts(&self) -> Counts {
         Counts {
+            sound_banks: vec![0x2d50_1234],
             resources: 3,
             maps: 2,
             start_points: 4,

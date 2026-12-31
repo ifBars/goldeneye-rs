@@ -11,6 +11,7 @@ mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
 mod resource_states;
+mod sounds;
 pub mod view;
 mod world;
 mod world_hooks;
@@ -49,6 +50,7 @@ pub struct Controller {
     snapshot: Option<Snapshot>,
     render_world: Option<presentation::World>,
     camera: Option<presentation::CameraSnapshot>,
+    sounds: sounds::Pending,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -70,6 +72,7 @@ impl Controller {
             snapshot: None,
             render_world: None,
             camera: None,
+            sounds: Default::default(),
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -126,6 +129,7 @@ impl Controller {
         );
         self.render_world = None;
         self.camera = None;
+        self.sounds = Default::default();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -181,6 +185,7 @@ impl Controller {
                         snapshot.static_render_scenes =
                             render_world.as_ref().map_or(0, |world| world.scenes.len());
                         snapshot.world_initialization = counts.world;
+                        self.sounds.banks = Some(counts.sound_banks);
                         self.render_world = render_world;
                         self.loaded += 1;
                     } else {
@@ -220,6 +225,7 @@ impl Controller {
                         continue;
                     }
                     self.frame.completed(&receipt);
+                    self.sounds.receive(receipt.sounds);
                     if let Some(camera) = receipt.camera {
                         ensure!(
                             camera.source == presentation::CameraSource::Live,
@@ -274,6 +280,7 @@ impl Controller {
         }
         self.render_world = None;
         self.camera = None;
+        self.sounds = Default::default();
         self.frame.cancelled();
     }
 
@@ -286,6 +293,7 @@ impl Controller {
         self.world_hooks.invalidate();
         self.render_world = None;
         self.camera = None;
+        self.sounds = Default::default();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -348,6 +356,23 @@ impl Controller {
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.camera
+    }
+
+    /// Once per loaded level: the sound banks it names.
+    pub(crate) fn take_sound_banks(&mut self) -> Option<Vec<u32>> {
+        self.sounds.banks.take()
+    }
+
+    pub(crate) fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
+        std::mem::take(&mut self.sounds.events)
+    }
+
+    /// Each local player's ears, from the view they play in.
+    pub(crate) fn listeners(&self) -> Vec<ge_core::sound::Listener> {
+        self.camera
+            .iter()
+            .filter_map(|camera| sounds::listener(0, &camera.view))
+            .collect()
     }
 
     pub fn evidence(&self) -> Evidence {

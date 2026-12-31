@@ -399,3 +399,50 @@ fn primary_reconfiguration_preserves_sfx_and_explicit_clear_discards_everything(
     assert!(audio.play_one_shot(48_000, 1, Arc::from([1]), 1.).is_err());
     assert_eq!(audio.evidence().unwrap().oneshot_started, 1);
 }
+
+/// An output no device drains, for tests that count voices.
+pub(crate) fn silent_output() -> FrontendAudio {
+    FrontendAudio {
+        #[cfg(windows)]
+        stream: None,
+        shared: Arc::new(Shared::new()),
+        output_rate: 48_000,
+        output_channels: 2,
+        device: "authored fixture".into(),
+    }
+}
+
+#[test]
+fn placed_voices_use_their_own_side_gains_and_leave_menu_voices_alone() {
+    let mut mixer = Mixer {
+        sound_gain: 0.5,
+        ..Mixer::default()
+    };
+    assert!(mixer.play_placed(48_000, 1, Arc::from([16384; 2]), [1., 0.5], 7));
+    assert_eq!(mixer.next_frame(48_000), [0.25, 0.125]);
+    assert_eq!((mixer.active(), mixer.started), (0, 0));
+    mixer.stop_placed(Some(8));
+    assert_eq!(mixer.next_frame(48_000), [0.25, 0.125]);
+    assert_eq!(mixer.next_frame(48_000), [0.; 2]);
+}
+
+#[test]
+fn a_full_mixer_gives_up_its_quietest_sound_and_rejects_quieter_ones() {
+    let mut mixer = Mixer::default();
+    let mut play = |gain, sound| {
+        mixer.play_placed(48_000, 1, Arc::from([1; 9]), [gain; 2], sound)
+    };
+    for sound in 0..PLACED_VOICES as u32 {
+        assert!(play(if sound == 5 { 0.2 } else { 0.8 }, sound));
+    }
+    assert!(!play(0.1, 100));
+    assert!(play(0.5, 101));
+    for gain in [f32::NAN, -1., ONE_SHOT_GAIN_MAX + 1.] {
+        assert!(!play(gain, 102));
+    }
+    let playing = |sound| mixer.placed.iter().flatten().any(|v| v.sound == sound);
+    assert!(playing(101) && !playing(5) && !playing(100));
+    assert!(!mixer.play_placed(48_000, 2, Arc::from([1; 3]), [1.; 2], 1));
+    mixer.clear();
+    assert!(mixer.placed.iter().all(Option::is_none));
+}

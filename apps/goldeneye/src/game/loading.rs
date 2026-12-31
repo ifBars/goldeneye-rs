@@ -32,6 +32,8 @@ pub(super) struct Counts {
     pub maps: usize,
     pub start_points: usize,
     pub world: Option<WorldEvidence>,
+    /// The selected level's sound banks.
+    pub sound_banks: Vec<u32>,
 }
 
 pub(super) trait Retained {
@@ -57,6 +59,10 @@ pub(super) trait Retained {
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
     }
+    /// The audible events since the last frame.
+    fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
+        Vec::new()
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -73,6 +79,7 @@ struct LoadedMission {
     world: OwnedWorld,
     render_world: Option<presentation::World>,
     movement: super::live_movement::LiveMovement,
+    sounds: super::sounds::Sounds,
     frame_input: Option<(
         crate::gameplay_input::player::PlayerInput,
         Option<[f32; 2]>,
@@ -96,6 +103,7 @@ impl Retained for LoadedMission {
             maps: self.context.retained_map_count(),
             start_points: self.context.prepared_start_point_count(),
             world: Some(self.world.evidence().clone()),
+            sound_banks: super::sounds::level_banks(&self.context),
         }
     }
     fn take_render_world(&mut self) -> Option<presentation::World> {
@@ -122,6 +130,7 @@ impl Retained for LoadedMission {
             aim_mode,
             Duration::from_secs_f32(input.step.seconds_step),
         )?;
+        self.sounds.movement(0, self.movement.evidence());
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()
     }
@@ -130,6 +139,9 @@ impl Retained for LoadedMission {
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.movement.evidence().clone())
+    }
+    fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
+        self.sounds.queue.take()
     }
     fn in_mission_update_completed(&mut self) -> Result<Option<LateStatus>> {
         self.world.in_mission_update_completed()
@@ -226,6 +238,7 @@ pub(super) fn spawn(
             world,
             render_world: Some(render_world),
             movement,
+            sounds: Default::default(),
             frame_input: None,
         })
     })
@@ -407,6 +420,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     }
     receipt.camera = retained.camera_snapshot();
     receipt.movement = retained.movement_evidence();
+    receipt.sounds = retained.take_sounds();
     receipt.player = retained.player_progress();
     Ok(())
 }

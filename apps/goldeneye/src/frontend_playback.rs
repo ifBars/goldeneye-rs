@@ -30,6 +30,8 @@ pub struct Evidence {
     pub intro_cue_voices: u64,
     pub intro_cue_gain: Option<f32>,
     pub menu_audio: Option<crate::menu::audio::MenuAudioEvidence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_audio: Option<crate::game_audio::Evidence>,
     pub menu_effect_requests: BTreeMap<&'static str, u64>,
     pub scope: &'static str,
 }
@@ -64,7 +66,12 @@ pub struct Playback {
     menu_audio: Option<crate::menu::audio::MenuAudio>,
     menu_effect_requests: BTreeMap<&'static str, u64>,
     settings: ge_core::frontend::Settings,
+    /// In-game sounds; `None` when muted.
+    game_audio: Option<crate::game_audio::GameAudio>,
+    /// Output devices reopened after failing during a game.
+    reopened: u32,
 }
+const DEVICE_REOPENS: u32 = 3;
 impl Playback {
     pub fn new(
         disc: PathBuf,
@@ -154,6 +161,7 @@ impl Playback {
         } else {
             Some(crate::menu::audio::MenuAudio::load(&disc)?)
         };
+        let game_audio = (!muted).then(|| crate::game_audio::GameAudio::new(disc.clone()));
         Ok(Self {
             sequence,
             player: Player::new(disc, catalog.clips)?,
@@ -176,6 +184,8 @@ impl Playback {
             menu_audio,
             menu_effect_requests: BTreeMap::new(),
             settings: ge_core::frontend::Settings::default(),
+            game_audio,
+            reopened: 0,
         })
     }
     pub fn set_settings(&mut self, settings: ge_core::frontend::Settings) -> Result<()> {
@@ -242,7 +252,47 @@ impl Playback {
     /// allowing the accepted menu effect to finish. Focus pause remains separate.
     pub fn set_session_suspended(&mut self, suspended: bool) -> Result<()> {
         self.session_suspended = suspended;
+        if let Some(audio) = &mut self.audio {
+            audio.stop_placed(None);
+        }
         self.apply_gains()
+    }
+    /// Unplugging headphones must not end a match: reopen the output, and play
+    /// on without sound if that keeps failing.
+    fn recover_output(&mut self) {
+        if !self.audio.as_ref().is_some_and(FrontendAudio::failed) {
+            return;
+        }
+        self.audio = None;
+        self.audio_clip = None;
+        if self.reopened < DEVICE_REOPENS {
+            self.reopened += 1;
+            match FrontendAudio::open() {
+                Ok(audio) => self.audio = Some(audio),
+                Err(error) => eprintln!("audio output lost: {error:#}"),
+            }
+        }
+    }
+    pub fn enter_level(&mut self, sound_banks: Vec<u32>) {
+        if let Some(game) = &mut self.game_audio {
+            game.enter_level(sound_banks);
+        }
+    }
+    /// Plays what a mission frame made audible. Never fails the frame.
+    pub fn game_sounds(
+        &mut self,
+        events: &[ge_core::sound::SoundEvent],
+        listeners: &[ge_core::sound::Listener],
+    ) {
+        let (Some(game), Some(audio)) = (&mut self.game_audio, &mut self.audio) else {
+            return;
+        };
+        game.play(events, listeners, audio);
+        if !events.is_empty()
+            && let Err(error) = audio.set_paused(self.paused)
+        {
+            eprintln!("in-game sound not started: {error:#}");
+        }
     }
     pub fn confirm(&mut self) -> Result<bool> {
         let before = self.movie();
@@ -287,12 +337,7 @@ impl Playback {
     pub fn tick(&mut self, elapsed: Duration) -> Result<Option<RgbaImage>> {
         self.apply_gains()?;
         if self.session_suspended {
-            if let Some(audio) = &self.audio {
-                ensure!(
-                    audio.evidence()?.device_errors == 0,
-                    "native frontend audio device failed"
-                );
-            }
+            self.recover_output();
             return Ok(None);
         }
         self.startup_resources
@@ -412,6 +457,7 @@ impl Playback {
             intro_cue_voices: self.intro_cue_voices,
             intro_cue_gain: self.intro_cue_gain,
             menu_audio: self.menu_audio.as_ref().map(|a| a.evidence()),
+            game_audio: self.game_audio.as_ref().map(|a| a.evidence()),
             menu_effect_requests: self.menu_effect_requests.clone(),
             scope: "Native media timeline and PCM submission diagnostics. Audio clock is host output submission, not measured speaker latency; exact original transitions, fades and reference synchronization remain unverified.",
         })

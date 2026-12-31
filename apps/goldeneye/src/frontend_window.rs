@@ -623,6 +623,11 @@ impl App<'_> {
             .player_input(&self.pads, self.keyboard_mouse.sample());
         self.game
             .request_frame(now, input, self.movement_probe, self.aim_mode)?;
+        if let Some(banks) = self.game.take_sound_banks() {
+            self.playback.enter_level(banks);
+        }
+        let sounds = self.game.take_sounds();
+        self.playback.game_sounds(&sounds, &self.game.listeners());
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted

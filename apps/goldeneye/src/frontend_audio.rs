@@ -17,6 +17,7 @@ const ONE_SHOT_SECONDS: usize = 8;
 // Combined retained sample budget, in addition to the primary PCM queue.
 const ONE_SHOT_SAMPLES: usize = 192_000 * 2 * ONE_SHOT_SECONDS;
 const ONE_SHOT_GAIN_MAX: f32 = 16.;
+const PLACED_VOICES: usize = 32;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioEvidence {
@@ -209,8 +210,27 @@ impl OneShot {
     }
 }
 
+/// One in-game sound, placed between the speakers.
+struct PlacedVoice {
+    voice: OneShot,
+    gains: [f32; 2],
+    sound: u32,
+}
+impl PlacedVoice {
+    fn loudness(&self) -> f32 {
+        if self.voice.finished {
+            -1.
+        } else {
+            self.gains[0].max(self.gains[1])
+        }
+    }
+}
+
 struct Mixer {
     primary: Buffer,
+    /// In-game sounds. Separate from the frontend voices, so a firefight never
+    /// takes a menu effect's slot.
+    placed: [Option<PlacedVoice>; PLACED_VOICES],
     voices: [Option<OneShot>; ONE_SHOT_VOICES],
     next_id: u64,
     started: u64,
@@ -224,6 +244,7 @@ impl Default for Mixer {
     fn default() -> Self {
         Self {
             primary: Buffer::default(),
+            placed: std::array::from_fn(|_| None),
             voices: std::array::from_fn(|_| None),
             next_id: 1,
             started: 0,
@@ -312,8 +333,66 @@ impl Mixer {
         self.started = self.started.saturating_add(1);
         Ok(id)
     }
+    /// Plays an in-game sound, giving up the quietest one when all slots are
+    /// busy. Returns false when the new sound is the quietest or is malformed.
+    fn play_placed(
+        &mut self,
+        rate: u32,
+        channels: u16,
+        samples: Arc<[i16]>,
+        gains: [f32; 2],
+        sound: u32,
+    ) -> bool {
+        let whole = matches!(channels, 1 | 2)
+            && !samples.is_empty()
+            && samples.len().is_multiple_of(usize::from(channels));
+        let bounded = gains
+            .iter()
+            .all(|gain| (0. ..=ONE_SHOT_GAIN_MAX).contains(gain));
+        if !whole || !bounded || !(1_000..=192_000).contains(&rate) {
+            return false;
+        }
+        let new = PlacedVoice {
+            voice: OneShot {
+                _id: 0,
+                samples,
+                rate,
+                channels,
+                gain: 1.,
+                frame: 0,
+                phase: 0,
+                finished: false,
+            },
+            gains,
+            sound,
+        };
+        let level = |slot: &Option<PlacedVoice>| slot.as_ref().map_or(-1., PlacedVoice::loudness);
+        let Some(slot) = self
+            .placed
+            .iter_mut()
+            .min_by(|a, b| level(a).total_cmp(&level(b)))
+        else {
+            return false;
+        };
+        if level(slot) > new.loudness() {
+            return false;
+        }
+        *slot = Some(new);
+        true
+    }
+    fn stop_placed(&mut self, sound: Option<u32>) {
+        for slot in &mut self.placed {
+            if slot
+                .as_ref()
+                .is_some_and(|voice| sound.is_none_or(|sound| voice.sound == sound))
+            {
+                *slot = None;
+            }
+        }
+    }
     fn clear(&mut self) {
         self.primary.clear();
+        self.stop_placed(None);
         for slot in &mut self.voices {
             *slot = None;
         }
@@ -337,6 +416,12 @@ impl Mixer {
                 if voice.finished {
                     self.completed = self.completed.saturating_add(1);
                 }
+            }
+        }
+        for placed in self.placed.iter_mut().flatten() {
+            if let Some(frame) = placed.voice.next_frame(output_rate) {
+                sum[0] += frame[0] * placed.gains[0] * self.sound_gain;
+                sum[1] += frame[1] * placed.gains[1] * self.sound_gain;
             }
         }
         sum
@@ -480,6 +565,37 @@ impl FrontendAudio {
             .lock()
             .map_err(|_| anyhow::anyhow!("frontend audio buffer poisoned"))?
             .play_one_shot(rate, channels, samples, gain)
+    }
+    /// Starts an in-game sound with its own left and right gains. A sound that
+    /// cannot play is dropped: gameplay never waits for or fails on audio.
+    pub fn play_placed(
+        &mut self,
+        rate: u32,
+        channels: u16,
+        samples: Arc<[i16]>,
+        gains: [f32; 2],
+        sound: u32,
+    ) -> bool {
+        self.shared
+            .buffer
+            .lock()
+            .is_ok_and(|mut mixer| mixer.play_placed(rate, channels, samples, gains, sound))
+    }
+    /// Stops one in-game sound, or all of them.
+    pub fn stop_placed(&mut self, sound: Option<u32>) {
+        if let Ok(mut mixer) = self.shared.buffer.lock() {
+            mixer.stop_placed(sound);
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn placed_voices(&self) -> usize {
+        self.shared
+            .buffer
+            .lock()
+            .map_or(0, |mixer| mixer.placed.iter().flatten().count())
+    }
+    pub fn failed(&self) -> bool {
+        self.shared.device_errors.load(Ordering::Acquire) != 0
     }
     /// Focus/transport pause. The atomic gate silences callbacks even if the
     /// backend rejects pause; that backend failure is still returned to caller.
@@ -654,4 +770,4 @@ where
 
 #[cfg(test)]
 #[path = "tests/frontend_audio.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -36,6 +36,8 @@ pub(super) struct Receipt {
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    /// What this frame made audible.
+    pub sounds: Vec<ge_core::sound::SoundEvent>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
 }
@@ -103,6 +105,7 @@ impl<C> WorkerLoop<C> {
             camera: None,
             loader: None,
             movement: None,
+            sounds: Vec::new(),
             player: None,
         }
     }
