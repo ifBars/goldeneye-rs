@@ -22,7 +22,7 @@ use ge_core::{
         trigger_handlers::LevelChange,
         trigger_scripts::{Program, Vm},
         triggers::{
-            TriggerId,
+            TriggerId, TriggerKind,
             runtime::{Graph, HaltPolicy, Kinds, Message, PassReport, Runtime},
         },
     },
@@ -90,6 +90,8 @@ impl Shape {
 /// The volume of one trigger, as its constructor derived it.
 #[derive(Debug, Clone)]
 pub(super) struct Volume {
+    /// Row number in the source map.
+    pub row: u16,
     pub position: [f32; 3],
     /// `None` when the constructor's radius is not known.
     pub radius_squared: Option<f32>,
@@ -115,6 +117,8 @@ pub(super) struct Level {
 
 /// Mutable host state the runtime's queries see.
 struct State {
+    /// Tree passes begun; stands in for the application's frame counter.
+    frame: u64,
     objectives: Option<ObjectiveRegistry>,
     hud: Vec<HudRequest>,
     playing: Vec<Playing>,
@@ -145,6 +149,7 @@ impl LiveTriggers {
             runtime,
             level,
             state: State {
+                frame: 0,
                 objectives,
                 hud: Vec::new(),
                 playing: Vec::new(),
@@ -193,6 +198,7 @@ impl LiveTriggers {
             return Vec::new();
         }
         self.passes += 1;
+        self.state.frame = self.passes;
         self.state.prompt_fade = (self.state.prompt_fade - frame.seconds).max(0.0);
         self.drive(frame, resources, |runtime, host| {
             vec![runtime.tree_pass(host)]
@@ -208,7 +214,9 @@ impl LiveTriggers {
         for index in 0..self.state.playing.len() {
             let owner = self.state.playing[index].owner;
             // The sequence is looked up again each time: a delivery can delete it.
-            self.state.playing[index].advance(seconds);
+            self.state.playing[index].advance(seconds, |resource| {
+                resources.read(resource).is_some_and(|value| value > 0)
+            });
             while let Some(due) = self.state.playing[index].next_due() {
                 self.drive(frame, resources, |runtime, host| {
                     vec![runtime.sequence_message(
@@ -222,9 +230,14 @@ impl LiveTriggers {
             if self.state.playing[index].ended() {
                 let item = self.state.playing[index].item;
                 self.drive(frame, resources, |runtime, host| {
-                    let report = runtime.sequence_finished(host, owner);
+                    // The done word is Radius03's; a Generic keeps other data there.
+                    let radius03 = runtime
+                        .graph()
+                        .get(owner)
+                        .is_some_and(|node| node.kind() == TriggerKind::Radius03);
+                    let report = radius03.then(|| runtime.sequence_finished(host, owner));
                     runtime.item_gone(owner, item);
-                    vec![report]
+                    report.into_iter().collect()
                 });
             }
         }
@@ -249,6 +262,8 @@ impl LiveTriggers {
                 resources,
             },
         );
+        let records = self.state.objectives.iter().flat_map(|o| o.records());
+        self.state.tally.objectives(self.passes, records);
         for report in &reports {
             self.state
                 .tally
@@ -282,6 +297,7 @@ impl LiveTriggers {
                 .as_ref()
                 .map_or(0, |objectives| objectives.records().len()),
             objectives_by_state: objectives,
+            objective_changes: self.state.tally.objective_changes.clone(),
             hud_requests: self.hud_requests,
             sequences_playing: self.state.playing.len(),
             sequence_busy: self.state.sequence_busy,
