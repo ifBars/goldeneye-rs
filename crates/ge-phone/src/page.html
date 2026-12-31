@@ -82,7 +82,11 @@ button { cursor: pointer; }
 #leave.held { background-size: 100% 100% !important; transition: background-size .8s linear; }
 #turn { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); width: 80%; text-align: center; color: var(--steel); pointer-events: none; }
 @media (orientation: landscape) { #turn { display: none; } }
-@media (orientation: portrait) { #move { width: 40%; } #look { width: 60%; } }
+@media (orientation: portrait) {
+  #move { width: 40%; }
+  #look { width: 60%; }
+  #detonate { --x: 88px !important; --y: 212px !important; }
+}
 
 /* Settings */
 dialog { border: 2px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ivory); width: min(92vw, 400px); max-height: 92vh; overflow: auto; padding: 18px 20px; }
@@ -119,6 +123,8 @@ dialog button { width: 100%; height: 48px; margin-top: 10px; border: 0; border-r
     <button class="key" data-bit="5" style="--x:168px;--y:76px">Throw</button>
     <button class="key" data-bit="4" style="--x:158px;--y:146px">Melee</button>
     <button class="key" data-bit="8" style="--x:228px;--y:146px">Scores</button>
+    <button class="key" data-bit="14" style="--x:228px;--y:76px">Item</button>
+    <button class="key" id="detonate" data-bit="13" style="--x:266px;--y:0px;--d:66px;font-size:13px">Detonate</button>
     <p id="turn">Turn your phone sideways for more room.</p>
   </div>
   <div id="menu" hidden>
