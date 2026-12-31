@@ -1,238 +1,169 @@
 use crate::combat::{
-    Ammo, Class, DROPPED_REACH, Ground, Gun, Loadout, MAX_GUNS, Reach, Taken, UNLIMITED,
-    random_fill, take_placed,
+    Ammo, Arsenal, Controls, DROPPED_REACH, Ground, Gun, GunId, MAX_GUNS, Reach, STAND_IN_PISTOL,
+    Taken, random_fill, take_placed,
 };
 
 const HERE: [f32; 3] = [10., 2., -4.];
+const FULL_RESERVE: u32 = STAND_IN_PISTOL.reserve;
 
-fn gun(key: u32) -> Gun {
-    Gun {
-        key,
-        class: Class::Gun,
-        attachments: 0,
-        ammo: Ammo {
-            magazine: 5,
-            reserve: 20,
-        },
-        launcher: 0,
-        reserve_limit: 40,
+const fn id(inventory_key: u32, attachments: u32) -> GunId {
+    GunId {
+        inventory_key,
+        attachments,
     }
 }
 
-fn gadget() -> Gun {
-    Gun {
-        class: Class::Other,
-        ..gun(99)
-    }
+fn gun(key: u32, attachments: u32) -> Gun {
+    let ammo = Ammo {
+        magazine: 5,
+        reserve: FULL_RESERVE - 10,
+    };
+    Gun::with_ammo(id(key, attachments), STAND_IN_PISTOL, ammo).unwrap()
+}
+
+fn carrying(keys: impl IntoIterator<Item = u32>) -> Arsenal {
+    Arsenal::new(keys.into_iter().map(|key| gun(key, 0)).collect()).unwrap()
 }
 
 fn reach(use_pressed: bool) -> Reach {
     Reach {
         position: HERE,
         use_pressed,
-        allowed: true,
     }
 }
 
-fn keys(loadout: &Loadout) -> Vec<u32> {
-    loadout.guns().iter().map(|gun| gun.key).collect()
+fn keys(arsenal: &Arsenal) -> Vec<u32> {
+    let key = |gun: &Gun| gun.id().inventory_key;
+    arsenal.guns().iter().map(key).collect()
+}
+
+fn settle(arsenal: &mut Arsenal) {
+    arsenal.step(Controls::default(), 10.);
+    assert!(!arsenal.switching());
 }
 
 #[test]
 fn a_dropped_gun_waits_for_use_and_swaps_with_its_exact_contents() {
     let mut ground = Ground::default();
-    let dropped = Gun {
-        attachments: 6,
-        launcher: 2,
-        ..gun(3)
-    };
-    ground.drop_gun(dropped, HERE);
-    let mut loadout = Loadout::new(vec![gun(1), gun(2)]);
-    // A free slot does not grant it.
-    assert_eq!(
-        ground.reach(&mut loadout, reach(false)),
-        Taken::Prompt { key: 3 }
-    );
-    assert_eq!(
-        ground.reach(&mut loadout, reach(true)),
-        Taken::Swapped { key: 3 }
-    );
-    assert_eq!(keys(&loadout), [3, 2]);
-    assert_eq!(loadout.current(), Some(&dropped));
+    ground.drop_gun(gun(3, 6), HERE);
+    let mut arsenal = carrying([1, 2]);
+    // Room for a third gun does not grant it.
+    let idle = ground.reach(&mut arsenal, reach(false));
+    assert_eq!(idle, Taken::Prompt(id(3, 6)));
+    let used = ground.reach(&mut arsenal, reach(true));
+    assert_eq!(used, Taken::Swapped(id(3, 6)));
+    assert_eq!(keys(&arsenal), [3, 2]);
+    assert_eq!(arsenal.held().unwrap().ammo(), gun(3, 6).ammo());
     assert_eq!(ground.dropped().len(), 1);
-    assert_eq!(ground.dropped()[0].gun, gun(1));
+    assert_eq!(ground.dropped()[0].gun, gun(1, 0));
+    // The switch it started refuses the next one.
+    assert_eq!(ground.reach(&mut arsenal, reach(true)), Taken::Nothing);
 }
 
 #[test]
-fn a_gun_already_owned_gives_its_rounds_up_to_the_limit() {
+fn a_carried_gun_takes_the_rounds_up_to_its_limit() {
     let mut ground = Ground::default();
-    ground.drop_gun(gun(1), HERE);
-    let mut loadout = Loadout::new(vec![gun(2), gun(1)]);
-    assert_eq!(
-        ground.reach(&mut loadout, reach(false)),
-        Taken::Ammo { key: 1 }
-    );
-    assert_eq!(loadout.guns()[1].ammo.reserve, 40, "25 offered, 20 fit");
+    ground.drop_gun(gun(1, 0), HERE);
+    let mut arsenal = carrying([2, 1]);
+    let taken = ground.reach(&mut arsenal, reach(false));
+    assert_eq!(taken, Taken::Ammunition(id(1, 0)));
+    assert_eq!(arsenal.guns()[1].ammo().reserve, FULL_RESERVE);
     assert!(ground.dropped().is_empty());
 
     // Nothing fits any more: it stays, without a prompt.
-    ground.drop_gun(gun(1), HERE);
-    assert_eq!(ground.reach(&mut loadout, reach(true)), Taken::Nothing);
+    ground.drop_gun(gun(1, 0), HERE);
+    assert_eq!(ground.reach(&mut arsenal, reach(true)), Taken::Nothing);
     assert_eq!(ground.dropped().len(), 1);
 }
 
 #[test]
 fn a_dropped_gun_with_other_attachments_stays_for_a_swap() {
     let mut ground = Ground::default();
-    ground.drop_gun(
-        Gun {
-            attachments: 1,
-            ..gun(1)
-        },
-        HERE,
-    );
-    let mut loadout = Loadout::new(vec![gun(1)]);
-    assert_eq!(
-        ground.reach(&mut loadout, reach(false)),
-        Taken::Ammo { key: 1 }
-    );
-    assert_eq!(
-        ground.reach(&mut loadout, reach(false)),
-        Taken::Prompt { key: 1 }
-    );
-    assert_eq!(
-        ground.reach(&mut loadout, reach(true)),
-        Taken::Swapped { key: 1 }
-    );
-    assert_eq!(loadout.current().unwrap().attachments, 1);
+    ground.drop_gun(gun(1, 1), HERE);
+    let mut arsenal = carrying([1]);
+    let mut frame = |use_pressed| ground.reach(&mut arsenal, reach(use_pressed));
+    assert_eq!(frame(false), Taken::Ammunition(id(1, 1)));
+    assert_eq!(frame(false), Taken::Prompt(id(1, 1)));
+    assert_eq!(frame(true), Taken::Swapped(id(1, 1)));
+    assert_eq!(arsenal.held().unwrap().ammo(), Ammo::default());
 }
 
 #[test]
 fn the_nearest_gun_in_reach_wins_and_the_edge_is_outside() {
-    let mut ground = Ground::default();
     let at = |x: f32, y: f32| [HERE[0] + x, HERE[1] + y, HERE[2]];
-    ground.drop_gun(gun(1), at(1., 0.));
-    ground.drop_gun(gun(2), at(-0.5, 0.));
-    ground.drop_gun(gun(3), at(0., DROPPED_REACH));
-    let mut loadout = Loadout::default();
-    assert_eq!(
-        ground.reach(&mut loadout, reach(false)),
-        Taken::Prompt { key: 2 }
-    );
     let mut ground = Ground::default();
-    ground.drop_gun(gun(3), at(0., DROPPED_REACH));
-    ground.drop_gun(gun(4), at(f32::NAN, 0.));
-    assert_eq!(ground.reach(&mut loadout, reach(true)), Taken::Nothing);
+    ground.drop_gun(gun(1, 0), at(1., 0.));
+    ground.drop_gun(gun(2, 0), at(-0.5, 0.));
+    let mut arsenal = Arsenal::default();
+    let prompt = ground.reach(&mut arsenal, reach(false));
+    assert_eq!(prompt, Taken::Prompt(id(2, 0)));
+
+    let mut ground = Ground::default();
+    ground.drop_gun(gun(3, 0), at(0., DROPPED_REACH));
+    ground.drop_gun(gun(4, 0), at(f32::NAN, 0.));
+    assert_eq!(ground.reach(&mut arsenal, reach(true)), Taken::Nothing);
 }
 
 #[test]
 fn only_one_player_gets_a_gun() {
     let mut ground = Ground::default();
-    ground.drop_gun(gun(3), HERE);
-    let mut first = Loadout::default();
-    let mut second = Loadout::default();
-    assert_eq!(
-        ground.reach(&mut first, reach(true)),
-        Taken::Swapped { key: 3 }
-    );
+    ground.drop_gun(gun(3, 0), HERE);
+    let [mut first, mut second] = [Arsenal::default(), Arsenal::default()];
+    let taken = ground.reach(&mut first, reach(true));
+    assert_eq!(taken, Taken::Swapped(id(3, 0)));
     assert_eq!(ground.reach(&mut second, reach(true)), Taken::Nothing);
     assert_eq!((first.guns().len(), second.guns().len()), (1, 0));
 }
 
 #[test]
-fn a_gadget_in_hand_gives_up_the_next_real_gun() {
-    let mut ground = Ground::default();
-    ground.drop_gun(gun(3), HERE);
-    let mut loadout = Loadout::new(vec![gadget(), gun(1), gun(2)]);
-    ground.reach(&mut loadout, reach(true));
-    assert_eq!(keys(&loadout), [99, 3, 2]);
-    assert_eq!(loadout.current().unwrap().key, 3);
-    assert_eq!(ground.dropped()[0].gun.key, 1);
-}
-
-#[test]
 fn a_placed_gun_is_granted_until_three_are_carried() {
     let mut ground = Ground::default();
-    let mut loadout = Loadout::new(vec![gadget()]);
+    let mut arsenal = Arsenal::default();
     for key in 1..=MAX_GUNS as u32 {
-        assert_eq!(
-            take_placed(&mut gun(key), &mut loadout, &mut ground, reach(false)),
-            (Taken::Gun { key }, true)
-        );
+        let (taken, left) = take_placed(gun(key, 0), &mut arsenal, &mut ground, reach(false));
+        assert_eq!((taken, left), (Taken::Added(id(key, 0)), None));
     }
-    assert_eq!(loadout.current().unwrap().key, 99, "the hand is unchanged");
-    let mut placed = gun(7);
     assert_eq!(
-        take_placed(&mut placed, &mut loadout, &mut ground, reach(false)),
-        (Taken::Prompt { key: 7 }, false)
+        arsenal.held().unwrap().id(),
+        id(1, 0),
+        "the hand is unchanged"
     );
-    assert_eq!(
-        take_placed(&mut placed, &mut loadout, &mut ground, reach(true)),
-        (Taken::Swapped { key: 7 }, true)
-    );
-    assert_eq!(keys(&loadout), [99, 7, 2, 3]);
-    assert_eq!(ground.dropped()[0].gun.key, 1);
+    let (taken, left) = take_placed(gun(7, 0), &mut arsenal, &mut ground, reach(false));
+    assert_eq!(taken, Taken::Prompt(id(7, 0)));
+    let (taken, left) = take_placed(left.unwrap(), &mut arsenal, &mut ground, reach(true));
+    assert_eq!((taken, left), (Taken::Swapped(id(7, 0)), None));
+    assert_eq!(keys(&arsenal), [7, 2, 3]);
+    assert_eq!(ground.dropped()[0].gun, gun(1, 0));
 }
 
 #[test]
 fn a_placed_gun_gives_its_rounds_once() {
     let mut ground = Ground::default();
-    let mut loadout = Loadout::new(vec![gun(1), gun(2), gun(3)]);
-    let mut placed = Gun {
-        attachments: 1,
-        ..gun(1)
-    };
+    let mut arsenal = carrying([1, 2, 3]);
+    let mut frame = |gun| take_placed(gun, &mut arsenal, &mut ground, reach(false));
     // Different attachments: the rounds go, the gun stays.
-    assert_eq!(
-        take_placed(&mut placed, &mut loadout, &mut ground, reach(false)),
-        (Taken::Ammo { key: 1 }, false)
-    );
-    assert_eq!((placed.ammo.magazine, placed.ammo.reserve), (0, 0));
-    assert_eq!(
-        take_placed(&mut placed, &mut loadout, &mut ground, reach(false)),
-        (Taken::Prompt { key: 1 }, false)
-    );
+    let (taken, left) = frame(gun(1, 1));
+    assert_eq!(taken, Taken::Ammunition(id(1, 1)));
+    let left = left.unwrap();
+    assert_eq!(left.ammo(), Ammo::default());
+    assert_eq!(frame(left).0, Taken::Prompt(id(1, 1)));
     // The same gun is used up, but only when it topped the player up.
-    let mut same = gun(2);
-    assert_eq!(
-        take_placed(&mut same, &mut loadout, &mut ground, reach(false)),
-        (Taken::Ammo { key: 2 }, true)
-    );
-    assert_eq!(
-        take_placed(&mut gun(2), &mut loadout, &mut ground, reach(false)),
-        (Taken::Nothing, false)
-    );
+    assert_eq!(frame(gun(2, 0)), (Taken::Ammunition(id(2, 0)), None));
+    assert_eq!(frame(gun(2, 0)), (Taken::Nothing, Some(gun(2, 0))));
 }
 
 #[test]
-fn a_refused_pickup_changes_nothing() {
+fn nothing_is_picked_up_during_a_switch() {
     let mut ground = Ground::default();
-    ground.drop_gun(gun(1), HERE);
-    let mut loadout = Loadout::new(vec![gun(1)]);
-    let refused = Reach {
-        allowed: false,
-        ..reach(true)
-    };
-    assert_eq!(ground.reach(&mut loadout, refused), Taken::Nothing);
-    assert_eq!(
-        take_placed(&mut gun(2), &mut loadout, &mut ground, refused),
-        (Taken::Nothing, false)
-    );
-    assert_eq!(loadout, Loadout::new(vec![gun(1)]));
-}
-
-#[test]
-fn unlimited_ammunition_stays_unlimited() {
-    let mut ground = Ground::default();
-    let mut unlimited = gun(1);
-    unlimited.ammo.reserve = UNLIMITED;
-    ground.drop_gun(unlimited, HERE);
-    let mut loadout = Loadout::new(vec![gun(1)]);
-    ground.reach(&mut loadout, reach(false));
-    assert_eq!(loadout.guns()[0].ammo.reserve, UNLIMITED);
-    ground.drop_gun(gun(1), HERE);
-    assert_eq!(ground.reach(&mut loadout, reach(false)), Taken::Nothing);
-    assert_eq!(loadout.guns()[0].ammo.reserve, UNLIMITED);
+    ground.drop_gun(gun(1, 0), HERE);
+    let mut arsenal = carrying([1, 2]);
+    arsenal.switch_next();
+    assert_eq!(ground.reach(&mut arsenal, reach(true)), Taken::Nothing);
+    let placed = take_placed(gun(3, 0), &mut arsenal, &mut ground, reach(true));
+    assert_eq!(placed, (Taken::Nothing, Some(gun(3, 0))));
+    settle(&mut arsenal);
+    let taken = ground.reach(&mut arsenal, reach(false));
+    assert_eq!(taken, Taken::Ammunition(id(1, 0)));
 }
 
 #[test]
@@ -250,8 +181,8 @@ fn a_random_fill_stays_inside_the_weapon_rows_share() {
 fn the_ground_holds_a_bounded_number_of_guns() {
     let mut ground = Ground::default();
     for key in 0..40 {
-        ground.drop_gun(gun(key), HERE);
+        ground.drop_gun(gun(key, 0), HERE);
     }
     assert_eq!(ground.dropped().len(), 32);
-    assert_eq!(ground.dropped()[0].gun.key, 8, "the oldest went first");
+    assert_eq!(ground.dropped()[0].gun, gun(8, 0), "the oldest went first");
 }

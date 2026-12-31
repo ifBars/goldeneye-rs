@@ -3,8 +3,8 @@
 `ge_core::combat` lets players shoot each other before the original weapon code
 is reconstructed. It is a [native extension](native-extensions.md), not evidence
 of parity. The original fire (`8014ce10`) and reload (`8014dae0`) routines have
-not been bound, so the pistol's numbers, the reload timing and the body size are
-authored. The fire and reload buttons follow the original's default presets (see
+not been bound, so the reload timing and the body size are authored. A gun's
+other numbers come from the disc's guns sheet. The fire and reload buttons follow the original's default presets (see
 [player command](player-command.md)). The shape of the damage falloff and the
 head (2.1), torso (1.0) and limb (0.9) multipliers follow its fire routine, but
 the heights that divide the body are authored.
@@ -13,15 +13,22 @@ the heights that divide the body are authored.
 
 - `Weapon` is one player's weapon: magazine, reserve, time between shots and
   reload. An empty magazine reloads on the next trigger pull, and firing never
-  interrupts a reload. `STAND_IN_PISTOL` is the only weapon.
+  interrupts a reload. A burst finishes by
+  itself. `STAND_IN_PISTOL` is an authored weapon for tests and for use without
+  the sheet.
+- `Arsenal` is what one player carries: up to three guns, each with its own
+  ammunition, and one in hand. Walking over a carried gun takes its rounds, a
+  new gun is taken while there is room, and with three it is swapped for the one
+  in hand. These rules follow the original; the half second a switch takes and
+  the switch button (the 1 key, a pad's top face button) are authored. Nothing
+  places or drops guns in the world yet.
 - `resolve_shot` tests one straight ray against the distance to the level and a
   slice of player bodies (upright capsules). The level wins a tie, so nobody is
   hit through a wall. It reports a `Hit` and never changes health.
 
 ## Pickups
 
-`Loadout` is what one player carries, and `Ground` holds the dropped guns every
-player shares. The rules come from a static reading of the original's pickup
+`Ground` holds the dropped guns, which every player shares. The rules come from a static reading of the original's pickup
 routines and are not connected to the mission yet.
 
 - A dropped gun is in reach below 1.5 units of distance and of height; the
@@ -31,14 +38,12 @@ routines and are not connected to the mission yet.
 - A gun placed in a level is granted without a button while fewer than three
   guns are carried. With three, Use swaps. An owned gun gives its rounds once and
   is used up only if its attachments match.
-- With a gadget in hand, the next real gun is the one given up. Gadgets and
-  grenades do not count towards the three.
 - `random_fill` gives the ammunition of placed guns that ask for a random fill.
 
 Chosen here, not read: Use needs a fresh press; an owned dropped gun that has
 nothing to give stays; a dropped gun is granted to an unarmed player on Use; a
-placed copy with other attachments is granted whole while a slot is free;
-launcher rounds are never pooled; and at most 32 guns lie on the ground.
+placed copy with other attachments is granted whole while there is room;
+launcher rounds do not exist yet; and at most 32 guns lie on the ground.
 
 ## In the mission
 
@@ -63,10 +68,21 @@ applies damage, so frame order cannot decide a duel.
 
 The Tutorial player starts with item `02000830`, which has no ammunition, so
 nothing changes in New Game by default. `play --stand-in-weapon` starts it with
-the pistol.
+the P99, and `--stand-in-weapon=sigmus9`, `=ak47` or `=wolfe44` with another gun.
+
+## Numbers from the disc
+
+`weapon_metadata::find_combat` reads a gun's row and `game/original_gun.rs`
+turns it into a `WeaponSpec`: starting mode, rate of fire, magazine, reserve and
+the multiplayer damage by distance. Damage in the sheet counts against a health
+of 100; `ge_core::combat` uses fractions of full health. Range is the bullet's
+speed times its life. The original's bullets take time to fly; these land at
+once.
 
 ## Not done
 
-- The original weapon rows, spread, recoil, damage zones and sounds.
-- Weapon switching and grenades. Pickups have rules but no live connection.
+- Reload times, spread, recoil, bullet flight, damage zones and sounds.
+- Shotguns, whose pellets and single-round loading are not handled, and
+  launchers, which are refused.
+- Pickups in the world, dropped guns and grenades.
 - A weapon model, muzzle flash and the ammunition display.

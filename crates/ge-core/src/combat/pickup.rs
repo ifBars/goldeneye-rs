@@ -4,19 +4,17 @@
 //! with it. `docs/combat.md` lists what was chosen here instead.
 use serde::Serialize;
 
-use super::{Ammo, Gun, Loadout, UNLIMITED};
+use super::{Ammo, Arsenal, Gun, GunId, Pickup};
 
 /// Both the distance and the height difference must be below this.
 pub const DROPPED_REACH: f32 = 1.5;
 /// Host bound: the oldest dropped gun goes when another needs its place.
 const MAX_DROPPED: usize = 32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-pub struct DroppedId(u64);
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Dropped {
-    pub id: DroppedId,
+    /// Never reused, so a view can follow one gun between frames.
+    pub id: u64,
     pub gun: Gun,
     pub position: [f32; 3],
 }
@@ -28,23 +26,21 @@ pub struct Reach {
     /// A fresh press. The original reads the held button, which on its own
     /// would swap back and forth every frame.
     pub use_pressed: bool,
-    /// False while switching weapons or in a melee, which refuse any pickup.
-    pub allowed: bool,
 }
 
-/// What a pickup did for one player, for the HUD, sounds and the held weapon.
+/// What a pickup did for one player, for the HUD and sounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum Taken {
     #[default]
     Nothing,
     /// Use would swap the gun in hand for this one.
-    Prompt { key: u32 },
+    Prompt(GunId),
     /// Rounds went to the carried copy's reserve.
-    Ammo { key: u32 },
-    /// A gun was added without leaving the hand.
-    Gun { key: u32 },
+    Ammunition(GunId),
+    /// A gun was added; the hand is unchanged.
+    Added(GunId),
     /// The gun is now in hand.
-    Swapped { key: u32 },
+    Swapped(GunId),
 }
 
 /// The guns lying in the level, shared by every player.
@@ -63,14 +59,16 @@ impl Ground {
         self.dropped.clear();
     }
 
-    pub fn drop_gun(&mut self, gun: Gun, position: [f32; 3]) -> DroppedId {
+    pub fn drop_gun(&mut self, gun: Gun, position: [f32; 3]) {
         if self.dropped.len() == MAX_DROPPED {
             self.dropped.remove(0);
         }
-        let id = DroppedId(self.next);
+        self.dropped.push(Dropped {
+            id: self.next,
+            gun,
+            position,
+        });
         self.next += 1;
-        self.dropped.push(Dropped { id, gun, position });
-        id
     }
 
     /// The nearest gun in reach. A tie keeps the older one.
@@ -89,112 +87,76 @@ impl Ground {
         best.map(|(index, _)| index)
     }
 
-    /// One player's frame at the dropped guns. A gun they own gives its rounds
-    /// up by itself; any other waits for Use. A free slot changes nothing: no
-    /// automatic grant was found for dropped guns.
-    pub fn reach(&mut self, loadout: &mut Loadout, reach: Reach) -> Taken {
-        let Some(index) = self.nearest(reach.position).filter(|_| reach.allowed) else {
+    /// One player's frame at the dropped guns. A gun they carry gives its
+    /// rounds up by itself; any other waits for Use. Room for another gun
+    /// changes nothing: no automatic grant was found for dropped guns.
+    pub fn reach(&mut self, arsenal: &mut Arsenal, reach: Reach) -> Taken {
+        let Some(index) = self
+            .nearest(reach.position)
+            .filter(|_| !arsenal.switching())
+        else {
             return Taken::Nothing;
         };
         let gun = &mut self.dropped[index].gun;
-        let key = gun.key;
-        if let Some(own) = loadout.owned_mut(gun) {
-            let topped_up = take_rounds(own, &mut gun.ammo);
-            if own.same_kind(gun) {
-                if topped_up {
-                    self.dropped.remove(index);
-                    return Taken::Ammo { key };
-                }
-                return Taken::Nothing;
+        let id = gun.id();
+        let same = arsenal.guns().iter().any(|own| own.id() == id);
+        if arsenal.take_rounds(gun) > 0 {
+            if same {
+                self.dropped.remove(index);
             }
-            if topped_up {
-                return Taken::Ammo { key };
-            }
-        }
-        if !reach.use_pressed {
-            return Taken::Prompt { key };
-        }
-        let taken = self.dropped.remove(index).gun;
-        if let Some(old) = loadout.swap(taken) {
-            self.drop_gun(old, reach.position);
-        }
-        Taken::Swapped { key }
-    }
-}
-
-/// Moves a pickup's magazine and reserve into `own`'s reserve and says whether
-/// any fitted.
-fn take_rounds(own: &mut Gun, from: &mut Ammo) -> bool {
-    let before = *from;
-    from.reserve = own.stock(from.reserve);
-    from.magazine = own.stock(from.magazine);
-    *from != before
-}
-
-/// One player inside the reach of a gun placed in a level. `gun` is what is
-/// left of it. Returns what happened and whether the pickup is used up; the
-/// gun a swap replaces goes to `ground`.
-pub fn take_placed(
-    gun: &mut Gun,
-    loadout: &mut Loadout,
-    ground: &mut Ground,
-    reach: Reach,
-) -> (Taken, bool) {
-    if !reach.allowed {
-        return (Taken::Nothing, false);
-    }
-    let key = gun.key;
-    let full = loadout.full();
-    if let Some(own) = loadout.owned_mut(gun)
-        && (own.same_kind(gun) || full)
-    {
-        let same = own.same_kind(gun);
-        if take_rounds(own, &mut gun.ammo) {
-            // It gives its rounds once, whether or not they all fitted.
-            gun.ammo = Ammo {
-                magazine: 0,
-                reserve: 0,
-            };
-            return (Taken::Ammo { key }, same);
+            return Taken::Ammunition(id);
         }
         if same {
-            return (Taken::Nothing, false);
+            return Taken::Nothing;
+        }
+        if !reach.use_pressed {
+            return Taken::Prompt(id);
+        }
+        let gun = self.dropped.remove(index).gun;
+        if let Some(old) = arsenal.swap(gun) {
+            self.drop_gun(old, reach.position);
+        }
+        Taken::Swapped(id)
+    }
+}
+
+/// One player inside the reach of a gun placed in a level. Returns what
+/// happened and what is left of the gun, `None` once it is used up. The gun a
+/// swap replaces goes to `ground`.
+pub fn take_placed(
+    gun: Gun,
+    arsenal: &mut Arsenal,
+    ground: &mut Ground,
+    reach: Reach,
+) -> (Taken, Option<Gun>) {
+    if arsenal.switching() {
+        return (Taken::Nothing, Some(gun));
+    }
+    let id = gun.id();
+    match arsenal.pick_up(gun) {
+        Pickup::Added => (Taken::Added(id), None),
+        Pickup::Ammunition { rounds: 0, left } => (Taken::Nothing, left),
+        Pickup::Ammunition { left, .. } => (Taken::Ammunition(id), left),
+        Pickup::NoRoom(gun) if !reach.use_pressed => (Taken::Prompt(id), Some(gun)),
+        Pickup::NoRoom(gun) => {
+            if let Some(old) = arsenal.swap(gun) {
+                ground.drop_gun(old, reach.position);
+            }
+            (Taken::Swapped(id), None)
         }
     }
-    if !full {
-        loadout.grant(*gun);
-        return (Taken::Gun { key }, true);
-    }
-    if !reach.use_pressed {
-        return (Taken::Prompt { key }, false);
-    }
-    if let Some(old) = loadout.swap(*gun) {
-        ground.drop_gun(old, reach.position);
-    }
-    (Taken::Swapped { key }, true)
 }
 
 /// The ammunition of a placed gun that asks for a random fill. `rolls` are two
 /// uniform numbers in `0..=1`; `share` is the weapon row's pair, 0.25 to 0.5
 /// for ordinary guns.
-pub fn random_fill(
-    magazine_size: u32,
-    reserve_limit: u32,
-    share: [f32; 2],
-    rolls: [f32; 2],
-) -> Ammo {
-    if reserve_limit == UNLIMITED {
-        return Ammo {
-            magazine: magazine_size,
-            reserve: UNLIMITED,
-        };
-    }
-    let between = |low: f32, high: f32, roll: f32| low + (high - low) * roll.clamp(0., 1.);
-    let magazine = (magazine_size as f32 * between(0.25, 0.5, rolls[0])) as u32;
-    let capacity = magazine_size.saturating_add(reserve_limit);
-    let total = (capacity as f32 * between(share[0], share[1], rolls[1])) as u32;
+pub fn random_fill(magazine: u32, reserve: u32, share: [f32; 2], rolls: [f32; 2]) -> Ammo {
+    let between = |[low, high]: [f32; 2], roll: f32| low + (high - low) * roll.clamp(0., 1.);
+    let loaded = (magazine as f32 * between([0.25, 0.5], rolls[0])) as u32;
+    let capacity = magazine.saturating_add(reserve);
+    let total = (capacity as f32 * between(share, rolls[1])) as u32;
     Ammo {
-        magazine,
-        reserve: total.saturating_sub(magazine).min(reserve_limit),
+        magazine: loaded,
+        reserve: total.saturating_sub(loaded).min(reserve),
     }
 }

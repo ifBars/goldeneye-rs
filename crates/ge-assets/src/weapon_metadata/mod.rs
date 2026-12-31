@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 mod combat;
 mod default;
-pub use combat::{CombatRow, Damage, find_combat};
+pub use combat::{CombatRow, Damage, Mode, find_combat};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
 
 pub const RESOURCE: u32 = 0x0109_000f;
