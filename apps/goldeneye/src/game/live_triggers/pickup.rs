@@ -34,6 +34,8 @@ pub(in crate::game) struct Hands<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::game) struct Placed {
     pub inventory_key: u32,
+    /// What the trigger is authored with.
+    pub attachments: u32,
     pub spec: WeaponSpec,
 }
 

@@ -83,16 +83,7 @@ fn scene_materials(
             .texture_bindings
             .get(binding)
             .context("static-world texture binding is absent")?;
-        let tpl = edb.texture_tpl(texture_hash, 0)?;
-        let image = tpl.decode(0, 0)?;
-        materials.insert(
-            binding,
-            MaterialImage {
-                image,
-                wrap_s: tpl.images[0].wrap_s,
-                wrap_t: tpl.images[0].wrap_t,
-            },
-        );
+        materials.insert(binding, MaterialImage::read(edb, texture_hash)?);
     }
     Ok(materials)
 }
@@ -223,8 +214,14 @@ impl CameraSnapshot {
     }
 
     /// The same view for half of a split screen.
-    pub(crate) fn for_split(mut self) -> Self {
-        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees);
+    pub(crate) fn for_split(mut self, layout: ge_core::versus::SplitLayout) -> Self {
+        self.view.fov_degrees = super::split::split_fov(self.view.fov_degrees, layout);
+        self
+    }
+
+    /// Undoes [`CameraSnapshot::for_split`].
+    pub(crate) fn for_whole(mut self, layout: ge_core::versus::SplitLayout) -> Self {
+        self.view.fov_degrees = super::split::whole_fov(self.view.fov_degrees, layout);
         self
     }
 

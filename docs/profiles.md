@@ -23,8 +23,7 @@ through letters to enter a name.
 Select Profile creates, renames and deletes profiles, changes a profile's
 [controls](#controls), and chooses who plays as player 1 and player 2. A profile belongs to one
 player at a time. F6 and F7 change a player's style in a mission and save it, for
-guests too. `--aim-style` overrides the saved styles until then. With two players
-the original pointer still starts as centred; the saved choice is not changed.
+guests too. `--aim-style` overrides the saved styles until then.
 
 Player 1's name replaces the
 [fresh campaign profile name](player-creation.md#fresh-campaign-profile-name) in

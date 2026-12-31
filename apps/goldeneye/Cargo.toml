@@ -14,6 +14,7 @@ ge-core = { path = "../../crates/ge-core" }
 serde_json.workspace = true
 sha2.workspace = true
 png.workspace = true
+ge-phone = { path = "../../crates/ge-phone" }
 ge-render={path="../../crates/ge-render"}
 pollster.workspace=true
 wgpu.workspace = true

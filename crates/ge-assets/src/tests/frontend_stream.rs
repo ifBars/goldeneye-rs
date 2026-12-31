@@ -192,7 +192,8 @@ fn bank_fixture(channels: usize, frames: u32) -> Vec<u8> {
     for channel in 0..channels {
         let at = 0x1000 + stride * channel;
         bytes[at..at + 4].copy_from_slice(b"NGCA");
-        beput(&mut bytes, at + 8, channels as u32);
+        // A play position, whatever the channel count.
+        beput(&mut bytes, at + 8, 2);
     }
     bytes
 }
@@ -340,4 +341,54 @@ fn bank_rejects_external_layer_bad_wave_reference_and_unconfirmed_history() {
             "{at:x}"
         );
     }
+}
+
+fn resident(bytes: &[u8]) -> (crate::sound_bank::View<'_>, crate::sound_bank::Wave<'_>) {
+    let budget = crate::sound_bank::Budget::default();
+    let bank = crate::sound_bank::Bank::read(bytes, 0x2d500017, budget).unwrap();
+    (bank, bank.wave(0).unwrap())
+}
+
+#[test]
+fn resident_waves_must_start_with_the_block_their_header_describes() {
+    let mut bytes = bank_fixture(2, 14);
+    let (bank, wave) = resident(&bytes);
+    assert_eq!(read_resident_wave(wave, bank, 1).unwrap().channels, 2);
+    bytes[0x1040] = 0x15;
+    let (bank, wave) = resident(&bytes);
+    assert!(read_resident_wave(wave, bank, 1).is_err());
+    bytes[0x102f] = 0x15;
+    let (bank, wave) = resident(&bytes);
+    assert!(read_resident_wave(wave, bank, 1).is_ok());
+}
+
+fn plain_fixture(samples: [i16; 14], swapped: bool) -> Vec<u8> {
+    // Mono, 14 samples padded to 32 bytes within the fixture's 0x48.
+    let mut bytes = bank_fixture(1, 14);
+    bytes[0x98e] = 0x17;
+    beput(&mut bytes, 0x994, 32);
+    for (index, sample) in samples.into_iter().enumerate() {
+        let sample = if swapped { sample.swap_bytes() } else { sample };
+        let at = 0x1000 + index * 2;
+        bytes[at..at + 2].copy_from_slice(&sample.to_be_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn plain_waves_are_big_endian_and_refused_when_they_do_not_fit() {
+    let samples = std::array::from_fn(|index| index as i16 * 100 - 600);
+    let mut bytes = plain_fixture(samples, false);
+    let (bank, wave) = resident(&bytes);
+    assert!(is_pcm_wave(wave) && read_resident_wave(wave, bank, 1).is_err());
+    let plain = read_pcm_wave(wave, bank).unwrap();
+    assert_eq!((plain.sample_rate, plain.channels), (31999, 1));
+    assert_eq!(plain.samples, samples);
+
+    let swapped = plain_fixture(samples, true);
+    let (bank, wave) = resident(&swapped);
+    assert!(read_pcm_wave(wave, bank).is_err());
+    beput(&mut bytes, 0x978, 40);
+    let (bank, wave) = resident(&bytes);
+    assert!(read_pcm_wave(wave, bank).is_err());
 }

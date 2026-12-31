@@ -103,6 +103,18 @@ fn a_moved_player_forgets_the_fall() {
 }
 
 #[test]
+fn only_a_real_fall_lands_and_a_deep_one_lands_hard() {
+    let mut fall = LiveFall::default();
+    drop(&mut fall, 1.);
+    assert_eq!(fall.take_landing(), None);
+    drop(&mut fall, 1.5);
+    assert_eq!(fall.take_landing(), Some(Landing { hard: false }));
+    drop(&mut fall, 4.);
+    assert_eq!(fall.take_landing(), Some(Landing { hard: true }));
+    assert_eq!(fall.take_landing(), None);
+}
+
+#[test]
 fn a_slope_without_ground_contact_is_not_a_fall() {
     let mut fall = LiveFall::default();
     // Climbing, then held in place, while the vertical speed runs away.

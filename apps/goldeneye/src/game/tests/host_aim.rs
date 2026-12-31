@@ -1,20 +1,6 @@
 use super::*;
-use crate::gameplay_input::aim::AimStyle;
 
 const DT: f32 = 1. / 60.;
-
-fn aim(style: AimStyle) -> AimInput {
-    AimInput {
-        style,
-        ..Default::default()
-    }
-}
-
-#[test]
-fn the_original_style_never_turns_here() {
-    let drive = Drive::Mouse([1.; 2]);
-    assert_eq!(turn(aim(AimStyle::Original), drive, 0., DT), None);
-}
 
 #[test]
 fn skipped_requests_do_not_lose_mouse_motion() {
@@ -28,26 +14,14 @@ fn skipped_requests_do_not_lose_mouse_motion() {
 #[test]
 fn a_centred_mouse_turns_the_view_by_its_motion() {
     // Right and up: positive yaw, negative stored pitch.
-    let drive = Drive::Mouse([0.1, 0.05]);
-    let (yaw, pitch) = turn(aim(AimStyle::Centred), drive, 0., DT).unwrap();
+    let (yaw, pitch) = turn([0.1, 0.05], 0., DT).unwrap();
     assert!((yaw * DT - 0.1).abs() < 1e-6);
     assert!((pitch + 0.05).abs() < 1e-6);
-}
-
-#[test]
-fn a_centred_stick_keeps_the_original_turn_rate() {
-    let drive = Drive::Stick {
-        look: [0.5, 0.],
-        rates: [0.3, 0.15],
-    };
-    let (yaw, pitch) = turn(aim(AimStyle::Centred), drive, 0.25, DT).unwrap();
-    assert!((yaw - 0.5 * LOOK_GAIN * 0.3).abs() < 1e-5);
-    assert_eq!(pitch, 0.25);
+    assert_eq!(turn([0.1, 0.05], 0., 0.), None);
 }
 
 #[test]
 fn pitch_stops_at_the_original_limit() {
-    let drive = Drive::Mouse([0., 3.]);
-    let (_, pitch) = turn(aim(AimStyle::Centred), drive, 0., DT).unwrap();
+    let (_, pitch) = turn([0., 3.], 0., DT).unwrap();
     assert!((pitch + FRAC_PI_4).abs() < 1e-6);
 }

@@ -1,7 +1,11 @@
 //! Persistent GPU resources shared by offscreen capture and native presentation.
 use super::*;
 use crate::surface::{self, SortedMesh, Surface};
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Instant;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SceneStats {
@@ -88,6 +92,123 @@ impl CameraSlots {
     }
 }
 
+struct Material {
+    /// One group per texture frame.
+    frames: Vec<wgpu::BindGroup>,
+    shown: AtomicUsize,
+    offset: wgpu::Buffer,
+    scroll: [f32; 2],
+    frames_per_second: f32,
+}
+
+impl Material {
+    fn upload(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        material: &MaterialImage,
+    ) -> Result<Self> {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wrap(material.wrap_s)?,
+            address_mode_v: wrap(material.wrap_t)?,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let offset = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Texture scroll"),
+            contents: &[0; 16],
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let frames = std::iter::once(&material.image)
+            .chain(&material.motion.later_frames)
+            .map(|image| {
+                let view = texture(device, queue, image).create_view(&Default::default());
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Map material"),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: offset.as_entire_binding(),
+                        },
+                    ],
+                })
+            })
+            .collect();
+        Ok(Self {
+            frames,
+            shown: AtomicUsize::new(0),
+            offset,
+            scroll: material.motion.scroll,
+            frames_per_second: material.motion.frames_per_second,
+        })
+    }
+
+    fn advance(&self, queue: &wgpu::Queue, seconds: f64) {
+        if self.scroll != [0.; 2] {
+            let [x, y] = scrolled(self.scroll, seconds);
+            let bytes = [x, y, 0., 0.].map(f32::to_ne_bytes).concat();
+            queue.write_buffer(&self.offset, 0, &bytes);
+        }
+        let frame = shown_frame(self.frames_per_second, self.frames.len(), seconds);
+        self.shown.store(frame, Ordering::Relaxed);
+    }
+
+    fn group(&self) -> &wgpu::BindGroup {
+        &self.frames[self.shown.load(Ordering::Relaxed)]
+    }
+}
+
+fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &RgbaImage) -> wgpu::Texture {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("User-supplied decoded TPL"),
+        size: wgpu::Extent3d {
+            width: image.width,
+            height: image.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        // Decoded asset bytes are RGBA regardless of the presentation format.
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &image.pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(image.width * 4),
+            rows_per_image: Some(image.height),
+        },
+        texture.size(),
+    );
+    texture
+}
+
+/// A model whose X and Z are relative to each view's camera.
+struct Follower {
+    model: [f32; 16],
+    /// One uniform per view, like [`CameraSlots`].
+    buffers: Vec<wgpu::Buffer>,
+}
+
 struct Draw {
     indices: std::ops::Range<u32>,
     material: usize,
@@ -100,8 +221,12 @@ pub struct GpuScene {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     cameras: CameraSlots,
-    model_groups: Vec<wgpu::BindGroup>,
-    materials: BTreeMap<usize, wgpu::BindGroup>,
+    /// One group per model, or one per view for a model that follows the camera.
+    model_groups: Vec<Vec<wgpu::BindGroup>>,
+    followers: Vec<Follower>,
+    materials: BTreeMap<usize, Material>,
+    /// Textures move with the time since the upload.
+    started: Instant,
     /// Drawn in stored order, before every sorted mesh.
     opaque: Vec<usize>,
     sorted: Vec<SortedMesh>,
@@ -142,7 +267,14 @@ impl GpuScene {
         let mut pipelines = Vec::new();
         for surface in scene.geometry.batches.iter().filter_map(surface::surface) {
             pipeline_lookup.entry(surface).or_insert_with(|| {
-                pipelines.push(surface_pipeline(device, &layouts, &shader, format, surface));
+                pipelines.push(surface_pipeline(
+                    device,
+                    &layouts,
+                    &shader,
+                    format,
+                    surface,
+                    scene.fog(),
+                ));
                 pipelines.len() - 1
             });
         }
@@ -165,30 +297,42 @@ impl GpuScene {
         });
         let mut model_lookup = BTreeMap::new();
         let mut model_groups = Vec::new();
+        let mut followers = Vec::new();
         let mut batch_models = Vec::new();
         for batch in &scene.geometry.batches {
-            let key = batch.model.map(f32::to_bits);
+            let key = (batch.model.map(f32::to_bits), batch.follows_camera);
             let group_index = if let Some(&index) = model_lookup.get(&key) {
                 index
             } else {
-                let bytes = batch
-                    .model
-                    .into_iter()
-                    .flat_map(f32::to_ne_bytes)
+                let copies = if batch.follows_camera { MAX_VIEWS } else { 1 };
+                let buffers = (0..copies)
+                    .map(|_| {
+                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("Model matrix"),
+                            contents: &matrix_bytes(&batch.model),
+                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        })
+                    })
                     .collect::<Vec<_>>();
-                let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Model matrix"),
-                    contents: &bytes,
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Model transform"),
-                    layout: &layouts.model,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    }],
-                });
+                let group = buffers
+                    .iter()
+                    .map(|uniform| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("Model transform"),
+                            layout: &layouts.model,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: uniform.as_entire_binding(),
+                            }],
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                if batch.follows_camera {
+                    followers.push(Follower {
+                        model: batch.model,
+                        buffers,
+                    });
+                }
                 let index = model_groups.len();
                 model_groups.push(group);
                 model_lookup.insert(key, index);
@@ -198,60 +342,10 @@ impl GpuScene {
         }
         let mut groups = BTreeMap::new();
         for (&binding, material) in materials {
-            let image = &material.image;
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("User-supplied decoded TPL"),
-                size: wgpu::Extent3d {
-                    width: image.width,
-                    height: image.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                // Decoded asset bytes are RGBA regardless of the presentation format.
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &image.pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(image.width * 4),
-                    rows_per_image: Some(image.height),
-                },
-                texture.size(),
+            groups.insert(
+                binding,
+                Material::upload(device, queue, &layouts.material, material)?,
             );
-            let view = texture.create_view(&Default::default());
-            let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-                address_mode_u: wrap(material.wrap_s)?,
-                address_mode_v: wrap(material.wrap_t)?,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            });
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Map material"),
-                layout: &layouts.material,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            });
-            groups.insert(binding, group);
         }
 
         let cameras = CameraSlots::new(device, &layouts.camera);
@@ -289,7 +383,9 @@ impl GpuScene {
             indices,
             cameras,
             model_groups,
+            followers,
             materials: groups,
+            started: Instant::now(),
             opaque,
             sorted,
             views: Mutex::new([[0.; 16]; MAX_VIEWS]),
@@ -312,6 +408,22 @@ impl GpuScene {
         self.views
             .lock()
             .map_err(|_| anyhow::anyhow!("view matrices are poisoned"))?[view] = matrix;
+        // Every view of a frame shows the same moment.
+        if view == 0 {
+            let seconds = self.started.elapsed().as_secs_f64();
+            for material in self.materials.values() {
+                material.advance(queue, seconds);
+            }
+        }
+        if !self.followers.is_empty() {
+            let eye = surface::eye(&matrix).context("view projection has no viewer")?;
+            for follower in &self.followers {
+                let mut model = follower.model;
+                let position = [model[12], model[13], model[14]];
+                model[12..15].copy_from_slice(&surface::follow(position, true, eye));
+                queue.write_buffer(&follower.buffers[view], 0, &matrix_bytes(&model));
+            }
+        }
         Ok(())
     }
     /// Replace every vertex of a posed model. Indices, draws and materials
@@ -431,11 +543,16 @@ impl GpuScene {
                 pass.set_pipeline(&self.pipelines[draw.pipeline]);
                 current = Some(draw.pipeline);
             }
-            pass.set_bind_group(1, &self.materials[&draw.material], &[]);
-            pass.set_bind_group(2, &self.model_groups[draw.model], &[]);
+            pass.set_bind_group(1, self.materials[&draw.material].group(), &[]);
+            let groups = &self.model_groups[draw.model];
+            pass.set_bind_group(2, groups.get(index).unwrap_or(&groups[0]), &[]);
             pass.draw_indexed(draw.indices.clone(), 0, 0..1);
         }
     }
+}
+
+fn matrix_bytes(matrix: &[f32; 16]) -> Vec<u8> {
+    matrix.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 
 /// Shared by every surface pipeline, so one bind group fits all of them.
@@ -481,6 +598,16 @@ impl BindLayouts {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         Self {
@@ -497,6 +624,7 @@ fn surface_pipeline(
     shader: &wgpu::ShaderModule,
     format: wgpu::TextureFormat,
     surface: Surface,
+    fog: Option<ge_assets::scene::Fog>,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Map surface"),
@@ -524,7 +652,7 @@ fn surface_pipeline(
             module: shader,
             entry_point: Some("fs_main"),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("ALPHA_ABOVE", f64::from(surface.alpha_above))],
+                constants: &surface.constants(fog),
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {

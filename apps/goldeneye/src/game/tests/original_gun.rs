@@ -83,6 +83,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
         attachment_flags,
     };
     let loadout = Loadout {
+        label: 0,
         main: gun(20, 0x10),
         sidearm: Some(gun(10, 0)),
     };
@@ -107,8 +108,41 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
     assert_eq!(ids, [id(21, 0x10), id(11, 0)]);
     assert_eq!(guns.held().unwrap().id(), id(21, 0x10));
     let missing = Loadout {
+        label: 0,
         main: gun(0, 0),
         sidearm: None,
     };
     assert!(arsenal(missing, find, handling).is_err());
+}
+
+#[test]
+fn a_loadout_is_offered_only_when_all_its_guns_play_right() {
+    let gun = |row_key, attachment_flags| LoadoutGun {
+        row_key,
+        attachment_flags,
+    };
+    let loadout = |main, sidearm| Loadout {
+        label: 0,
+        main,
+        sidearm,
+    };
+    let (sigmus, wolfe) = (gun(0x4b00_002f, 0), gun(0x4b00_001e, 0));
+    assert!(offered(&loadout(sigmus, Some(wolfe))));
+    assert!(offered(&loadout(sigmus, None)));
+    assert!(offered(&loadout(gun(0x4b00_0010, 0x10), Some(wolfe))));
+    assert!(!offered(&loadout(gun(0x4b00_002f, 0x100), Some(wolfe))));
+    assert!(!offered(&loadout(sigmus, Some(gun(0x4b00_ffff, 0)))));
+}
+
+#[test]
+fn silenced_guns_stay_off_the_radar() {
+    let gun = |inventory_key, attachments| {
+        silenced(GunId {
+            inventory_key,
+            attachments,
+        })
+    };
+    assert!(gun(0x4b00_0022, 0) && gun(0x4b00_0048, 0));
+    assert!(gun(0x4b00_0009, 0x18));
+    assert!(!gun(0x4b00_0009, 0) && !gun(0x4b00_0009, 0x10));
 }

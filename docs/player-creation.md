@@ -21,6 +21,10 @@ These operations live under `ge-core/src/mission/session/player_load` and
 Persistent operation/configuration/reset inputs stay in
 `game/world_hooks/player`. Cancellation invalidates the generation and releases
 worker-owned state; already-reached persistent writes are retained.
+`Controller::start` nevertheless gives each session its own fresh set of these
+owners. The original destroys its players when a session ends, which is not
+reconstructed. With the earlier player kept, a second session never finished
+creating its own.
 
 The next constructor stage now acquires three actual allocations in a persistent
 controller owner: 63,680 native-layout bytes, with 98 entry-constructor no-ops.

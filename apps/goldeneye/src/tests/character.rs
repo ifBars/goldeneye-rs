@@ -452,6 +452,7 @@ fn square() -> Model {
         model: std::array::from_fn(|i| if i % 5 == 0 { 1. } else { 0. }),
         sort_priority: 0,
         placement_index: None,
+        follows_camera: false,
         entity_address: 0,
         entity_flags: 0,
         index_format_raw: 0,
@@ -475,6 +476,7 @@ fn square() -> Model {
             },
             wrap_s: 0,
             wrap_t: 0,
+            motion: Default::default(),
         },
     );
     model
