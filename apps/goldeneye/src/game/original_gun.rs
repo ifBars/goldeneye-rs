@@ -1,5 +1,5 @@
 //! The guns a player starts with, read from the disc.
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use ge_assets::{
     edb::Edb,
     resource::GameAssets,
@@ -35,6 +35,16 @@ const SCOPED: [u32; 2] = [0x0200_048b, 0x0200_0939];
 /// A silencer swaps the gun's row for a weaker one: the Anova DP3's and the
 /// WA2000's.
 const SILENCED: [(u32, u32); 2] = [(0x4b00_001d, 0x4b00_0022), (0x4b00_001c, 0x4b00_0048)];
+/// The rows of the launchers under four rifles: the AK-47, the Kallos-TT9, the
+/// Anova DP3 and the Terralite III.
+const LAUNCHERS: [(u32, u32); 4] = [
+    (0x4b00_000d, 0x4b00_0024),
+    (0x4b00_0036, 0x4b00_004a),
+    (0x4b00_001d, 0x4b00_0025),
+    (0x4b00_0012, 0x4b00_004b),
+];
+/// How fast a launched grenade falls, in units per second squared.
+const LAUNCHER_DROP: f32 = 9.81;
 /// Both sights on a gun raise its accuracy and lower the loss by this.
 const SIGHT_ACCURACY: f32 = 1.03;
 /// Health in the sheet's damage unit; `ge_core::combat` counts in fractions.
@@ -86,10 +96,10 @@ impl StartingGuns {
         };
         let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
         let arms = arms(assets);
-        let handling = |id: GunId, shells: bool| {
+        let handling = |id: GunId, loading: Loading| {
             arms.as_ref()
                 .map_err(|error| anyhow!("{error:#}"))
-                .and_then(|arms| arms.handling(id, shells))
+                .and_then(|arms| arms.handling(id, loading))
                 .unwrap_or_else(|error| {
                     eprintln!(
                         "Gun {:#010x} reloads and switches at made-up speeds: {error:#}",
@@ -103,6 +113,25 @@ impl StartingGuns {
             |row_key| weapon_metadata::find_combat_row(&guns, row_key, ROW_LIMIT),
             handling,
         )
+    }
+}
+
+/// What a gun's arms do to load it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Loading {
+    Magazine,
+    Shells,
+    /// A grenade into the launcher under a rifle.
+    Launcher,
+}
+
+impl Loading {
+    fn of(row: &CombatRow) -> Self {
+        if row.loads_single_rounds {
+            Self::Shells
+        } else {
+            Self::Magazine
+        }
     }
 }
 
@@ -124,12 +153,21 @@ fn arms(assets: &mut GameAssets) -> Result<Arms> {
 }
 
 impl Arms {
-    fn handling(&self, gun: GunId, shells: bool) -> Result<Handling> {
+    fn handling(&self, gun: GunId, loading: Loading) -> Result<Handling> {
         let launcher = gun.attachments & LAUNCHER != 0;
-        let times = self
-            .tables
-            .arm_times(&self.animations, gun.inventory_key, launcher, shells)?;
-        let (load, reload, shells) = match times.reload {
+        let times = self.tables.arm_times(
+            &self.animations,
+            gun.inventory_key,
+            launcher,
+            loading == Loading::Shells,
+        )?;
+        let reload = if loading == Loading::Launcher {
+            self.tables
+                .launcher_reload(&self.animations, gun.inventory_key)?
+        } else {
+            times.reload
+        };
+        let (load, reload, shells) = match reload {
             ReloadTimes::Magazine { loaded, finished } => (loaded, finished, None),
             ReloadTimes::Shells(shell) => (
                 shell.started + shell.loaded,
@@ -164,30 +202,40 @@ pub fn stand_in() -> Result<Arsenal> {
 fn arsenal(
     loadout: Loadout,
     find: impl Fn(u32) -> Result<Option<CombatRow>>,
-    handling: impl Fn(GunId, bool) -> Handling,
+    handling: impl Fn(GunId, Loading) -> Handling,
 ) -> Result<Arsenal> {
     let guns = std::iter::once(loadout.main)
         .chain(loadout.sidearm)
         .map(|gun| {
             let sight = Sight::of(gun.attachment_flags);
-            let row_key = if gun.attachment_flags & SILENCER != 0 {
-                SILENCED
-                    .iter()
+            let other = |rows: &[(u32, u32)], what: &str| {
+                rows.iter()
                     .find(|(plain, _)| *plain == gun.row_key)
-                    .with_context(|| format!("gun {:#010x} has no silenced row", gun.row_key))?
-                    .1
+                    .map(|(_, other)| *other)
+                    .with_context(|| format!("gun {:#010x} has no {what} row", gun.row_key))
+            };
+            let read = |row_key: u32| {
+                find(row_key)?.with_context(|| format!("the guns sheet has no row {row_key:#010x}"))
+            };
+            let row = read(if gun.attachment_flags & SILENCER != 0 {
+                other(&SILENCED, "silenced")?
             } else {
                 gun.row_key
-            };
-            let row = find(row_key)?
-                .with_context(|| format!("the guns sheet has no row {row_key:#010x}"))?;
+            })?;
             let id = GunId {
                 inventory_key: row.inventory_key,
                 attachments: gun.attachment_flags,
             };
-            let spec = spec(&row, handling(id, row.loads_single_rounds))
+            let spec = spec(&row, handling(id, Loading::of(&row)))
                 .with_context(|| format!("gun {:#010x} is unusable", gun.row_key))?;
-            Gun::full(id, sight.map_or(spec, |sight| sight.applied(spec)))
+            let launcher = (gun.attachment_flags & LAUNCHER != 0)
+                .then(|| {
+                    let row = read(other(&LAUNCHERS, "launcher")?)?;
+                    launcher(&row, handling(id, Loading::Launcher))
+                })
+                .transpose()?;
+            Gun::full(id, sight.map_or(spec, |sight| sight.applied(spec)))?
+                .with_modes(modes(&row)?, launcher)
         })
         .collect::<Result<_>>()?;
     Arsenal::new(guns)
@@ -236,15 +284,39 @@ pub fn scoped(gun: GunId) -> bool {
     SCOPED.contains(&gun.inventory_key) || gun.attachments & THERMAL != 0
 }
 
+/// The gun's own firing modes. The launcher mode needs the attachment.
+fn modes(row: &CombatRow) -> Result<Vec<FireMode>> {
+    let modes = row.modes()?.into_iter().filter_map(|mode| match mode {
+        Mode::Semi => Some(FireMode::Semi),
+        Mode::Automatic => Some(FireMode::Automatic),
+        Mode::Burst(rounds) => Some(FireMode::Burst(rounds.into())),
+        Mode::Launcher => None,
+    });
+    Ok(modes.collect())
+}
+
+/// The numbers of a launcher's own row.
+fn launcher(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
+    let flight = Flight {
+        speed: row.projectile_speed,
+        drop: LAUNCHER_DROP,
+        life: row.projectile_life,
+    };
+    Ok(WeaponSpec {
+        flight: Some(flight),
+        pellets: Pellets::ONE,
+        ..numbers(row, FireMode::Semi, handling)?
+    })
+}
+
 /// The row's multiplayer numbers.
 fn spec(row: &CombatRow, handling: Handling) -> Result<WeaponSpec> {
+    let mode = *modes(row)?.first().context("weapon has no firing mode")?;
+    numbers(row, mode, handling)
+}
+
+fn numbers(row: &CombatRow, mode: FireMode, handling: Handling) -> Result<WeaponSpec> {
     ensure!(row.rounds_per_second > 0., "weapon has no rate of fire");
-    let mode = match row.first_mode()?.context("weapon has no firing mode")? {
-        Mode::Semi => FireMode::Semi,
-        Mode::Automatic => FireMode::Automatic,
-        Mode::Burst(rounds) => FireMode::Burst(rounds.into()),
-        Mode::Launcher => bail!("launchers are not supported"),
-    };
     let damage = row.multiplayer;
     Ok(WeaponSpec {
         damage: Falloff {

@@ -181,3 +181,38 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
     };
     assert!(arsenal(missing, find, handling).is_err());
 }
+
+#[test]
+fn a_launcher_is_the_rifles_last_mode_with_its_own_row() {
+    let loadout = |attachment_flags| Loadout {
+        main: LoadoutGun {
+            row_key: LAUNCHERS[3].0,
+            attachment_flags,
+        },
+        sidearm: None,
+    };
+    let find = |key: u32| {
+        Ok(Some(if key == LAUNCHERS[3].1 {
+            CombatRow {
+                magazine: 1,
+                reserve_magazines: 2,
+                modes_raw: [0x4b10_0005, u32::MAX, u32::MAX, u32::MAX],
+                ..row()
+            }
+        } else {
+            CombatRow {
+                modes_raw: [0x4b10_0002, 0x4b10_0001, 0x4b10_0005, u32::MAX],
+                ..row()
+            }
+        }))
+    };
+    let mut guns = arsenal(loadout(LAUNCHER), find, |_, _| HANDLING).unwrap();
+    assert!(guns.next_mode() && guns.next_mode());
+    let gun = guns.held().unwrap();
+    assert!(gun.launching());
+    assert_eq!((gun.ammo().magazine, gun.ammo().reserve), (1, 2));
+    assert_eq!(gun.spec().flight.unwrap().drop, LAUNCHER_DROP);
+    let mut plain = arsenal(loadout(0), find, |_, _| HANDLING).unwrap();
+    assert!(plain.next_mode() && plain.next_mode());
+    assert!(!plain.held().unwrap().launching());
+}

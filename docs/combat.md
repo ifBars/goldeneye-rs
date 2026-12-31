@@ -150,8 +150,12 @@ and it goes off on the first thing it touches, or vanishes at the end of its
 life. A direct hit does the row's damage and the blast adds to it. The blast is
 the frag grenade's, but whole only within 2 units.
 
+The fire-mode button (V, or D-pad up) goes through a row's modes. The Grenade
+Launcher attachment adds a last one, which fires and reloads by the numbers of
+the launcher's own row, from its own rounds. Its grenades fall as they fly and
+burst like the rocket.
+
 ## Not done
 
 - Recoil, bullet flight and sounds.
-- Grenade launchers under a rifle: a launcher row is refused.
 - A weapon model and muzzle flash.

@@ -19,6 +19,8 @@ use super::{
 };
 use crate::{gameplay_input::aim::Raised, mission::MissionContext};
 
+/// Changes the fire mode in the fresh profile's preset for every device.
+const MODE_BUTTON: Buttons = Buttons::DPAD_UP;
 /// Seconds an impact mark stays on screen.
 const IMPACT_SECONDS: f32 = 0.6;
 const MAX_IMPACTS: usize = 8;
@@ -317,6 +319,10 @@ impl LiveWeapon {
         self.swing(held, dt);
         if switch_buttons(held).any(|button| self.presses.pressed(held, button)) {
             self.guns.switch_next();
+        }
+        let changes_mode = held.is_some_and(|_| self.presses.pressed(held, MODE_BUTTON));
+        if changes_mode && self.guns.next_mode() {
+            self.spray = None;
         }
         self.presses.end_frame(held);
         // Without an aim point the trigger does nothing, but a reload runs on.

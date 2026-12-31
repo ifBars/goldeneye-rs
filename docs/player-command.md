@@ -179,6 +179,7 @@ pressed and held together. `0x8` switches to the item in slot `+0xc99` and
 | Reload | Minus | Y | B |
 | Throw grenade (`0x8`) | Plus | R | Y |
 | Next weapon | D-pad down | D-pad right | D-pad right |
+| Change fire mode (`0x80`) | D-pad up | D-pad up | D-pad up |
 | Melee (`0x1000`) | second gesture | L | Z+B |
 
 The GameCube face buttons count only while Z is up. `ACTION_IDENTITIES` keeps its

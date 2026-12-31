@@ -11,6 +11,8 @@ use anyhow::{Context, Result, ensure};
 pub const ARMS_RESOURCE: u32 = 0x0102_0016;
 
 const RELOAD: u32 = 0x0900_05db;
+/// The grenade launcher under a rifle.
+const LAUNCHER_RELOAD: u32 = 0x0900_0c3d;
 const RAISE: u32 = 0x0900_0769;
 const LOWER: u32 = 0x0900_076d;
 /// Loading one round, for guns that do so, and putting the arms back.
@@ -95,6 +97,16 @@ impl WeaponTables {
             reload,
             lowered: seconds(LOWER, LOWERED)?,
             raised: seconds(RAISE, DONE)?,
+        })
+    }
+
+    /// Seconds until a grenade is in the launcher under `gun`, and until the
+    /// arms are free.
+    pub fn launcher_reload(&self, arms: &Edb, gun: u32) -> Result<ReloadTimes> {
+        let seconds = |event| self.arm_seconds(arms, gun, true, LAUNCHER_RELOAD, event);
+        Ok(ReloadTimes::Magazine {
+            loaded: seconds(LOADED)?,
+            finished: seconds(DONE)?,
         })
     }
 

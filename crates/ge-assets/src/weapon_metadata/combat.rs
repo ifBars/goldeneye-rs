@@ -78,17 +78,22 @@ pub enum Mode {
 }
 
 impl CombatRow {
-    /// The mode the weapon starts in; `None` if it has none.
-    pub fn first_mode(&self) -> Result<Option<Mode>> {
-        Ok(Some(match self.modes_raw[0] {
-            u32::MAX => return Ok(None),
-            0x4b10_0001 => Mode::Semi,
-            0x4b10_0002 => Mode::Automatic,
-            0x4b10_0003 => Mode::Burst(3),
-            0x4b10_0004 => Mode::Burst(5),
-            0x4b10_0005 => Mode::Launcher,
-            raw => bail!("unknown weapon firing mode {raw:#010x}"),
-        }))
+    /// The modes in the order the fire-mode button takes, starting mode first.
+    pub fn modes(&self) -> Result<Vec<Mode>> {
+        self.modes_raw
+            .into_iter()
+            .take_while(|raw| !matches!(*raw, 0 | u32::MAX))
+            .map(|raw| {
+                Ok(match raw {
+                    0x4b10_0001 => Mode::Semi,
+                    0x4b10_0002 => Mode::Automatic,
+                    0x4b10_0003 => Mode::Burst(3),
+                    0x4b10_0004 => Mode::Burst(5),
+                    0x4b10_0005 => Mode::Launcher,
+                    raw => bail!("unknown weapon firing mode {raw:#010x}"),
+                })
+            })
+            .collect()
     }
 }
 

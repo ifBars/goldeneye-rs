@@ -304,6 +304,15 @@ impl Weapon {
         self.burst = 0;
     }
 
+    /// A shot is not over, so nothing may change about the weapon.
+    pub(super) fn firing(&self) -> bool {
+        self.burst > 0 || self.cooldown > ROUNDING
+    }
+
+    pub(super) fn set_mode(&mut self, mode: FireMode) {
+        self.spec.mode = mode;
+    }
+
     pub fn reloading(&self) -> bool {
         self.reload.is_some()
     }

@@ -1,5 +1,5 @@
 //! The guns one player carries, one of them in hand.
-use super::{Ammo, Controls, StepEvents, Weapon, WeaponSpec};
+use super::{Ammo, Controls, FireMode, StepEvents, Weapon, WeaponSpec};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
@@ -18,6 +18,12 @@ pub struct GunId {
 pub struct Gun {
     id: GunId,
     weapon: Weapon,
+    /// What the fire-mode button goes through besides the launcher.
+    modes: Vec<FireMode>,
+    mode: usize,
+    /// A grenade launcher under the barrel, with its own numbers and rounds.
+    launcher: Option<Weapon>,
+    launching: bool,
 }
 
 impl Gun {
@@ -26,7 +32,69 @@ impl Gun {
         Ok(Self {
             id,
             weapon: Weapon::new(spec)?,
+            modes: vec![spec.mode],
+            mode: 0,
+            launcher: None,
+            launching: false,
         })
+    }
+
+    /// Adds the other firing modes and a loaded launcher. The gun keeps the
+    /// mode of its numbers.
+    pub fn with_modes(
+        mut self,
+        others: impl IntoIterator<Item = FireMode>,
+        launcher: Option<WeaponSpec>,
+    ) -> Result<Self> {
+        for mode in others {
+            ensure!(mode != FireMode::Burst(0), "weapon burst holds no rounds");
+            if !self.modes.contains(&mode) {
+                self.modes.push(mode);
+            }
+        }
+        self.launcher = launcher.map(Weapon::new).transpose()?;
+        Ok(self)
+    }
+
+    /// Goes to the next firing mode, with the launcher last. Returns whether
+    /// anything changed.
+    fn next_mode(&mut self) -> bool {
+        let count = self.modes.len() + usize::from(self.launcher.is_some());
+        if count < 2 || self.active().firing() {
+            return false;
+        }
+        self.active_mut().stow();
+        let at = if self.launching {
+            self.modes.len()
+        } else {
+            self.mode
+        };
+        let next = (at + 1) % count;
+        self.launching = next == self.modes.len();
+        if let Some(mode) = self.modes.get(next) {
+            self.mode = next;
+            self.weapon.set_mode(*mode);
+        }
+        true
+    }
+
+    /// The launcher is what fires now.
+    pub fn launching(&self) -> bool {
+        self.launching
+    }
+
+    fn active(&self) -> &Weapon {
+        self.launcher
+            .as_ref()
+            .filter(|_| self.launching)
+            .unwrap_or(&self.weapon)
+    }
+
+    fn active_mut(&mut self) -> &mut Weapon {
+        self.launcher
+            .as_mut()
+            .filter(|_| self.launching)
+            .unwrap_or(&mut self.weapon)
     }
 
     /// A gun with the ammunition it was found or dropped with.
@@ -40,12 +108,14 @@ impl Gun {
         self.id
     }
 
+    /// The numbers of what fires now.
     pub fn spec(&self) -> &WeaponSpec {
-        self.weapon.spec()
+        self.active().spec()
     }
 
+    /// The rounds of what fires now.
     pub fn ammo(&self) -> Ammo {
-        self.weapon.ammo()
+        self.active().ammo()
     }
 }
 
@@ -107,7 +177,7 @@ impl Arsenal {
 
     /// A gun is in hand and neither reloading nor being switched.
     pub fn ready(&self) -> bool {
-        !self.switching() && self.held().is_some_and(|gun| !gun.weapon.reloading())
+        !self.switching() && self.held().is_some_and(|gun| !gun.active().reloading())
     }
 
     pub fn switching(&self) -> bool {
@@ -144,7 +214,7 @@ impl Arsenal {
         }
         self.guns
             .get_mut(self.held)
-            .map(|gun| gun.weapon.step(controls, dt))
+            .map(|gun| gun.active_mut().step(controls, dt))
             .unwrap_or_default()
     }
 
@@ -162,7 +232,7 @@ impl Arsenal {
                 next: (next + 1) % count,
             }
         } else {
-            let weapon = &mut self.guns[self.held].weapon;
+            let weapon = self.guns[self.held].active_mut();
             weapon.stow();
             Switch::Lowering {
                 left: weapon.spec().handling.lower,
@@ -172,11 +242,17 @@ impl Arsenal {
         true
     }
 
+    /// Changes the firing mode of the gun in hand. Refused during a shot or a
+    /// switch; a running reload is lost.
+    pub fn next_mode(&mut self) -> bool {
+        !self.switching() && self.guns.get_mut(self.held).is_some_and(Gun::next_mode)
+    }
+
     /// Takes the gun out of use for a grenade or a melee, dropping any reload
     /// or switch.
     pub fn put_away(&mut self) {
         if let Some(gun) = self.guns.get_mut(self.held) {
-            gun.weapon.stow();
+            gun.active_mut().stow();
         }
         self.switch = Switch::Away;
     }
@@ -225,7 +301,9 @@ impl Arsenal {
         let find = |same: &dyn Fn(&Gun) -> bool| self.guns.iter().position(same);
         let like = find(&|own| own.id == gun.id)
             .or_else(|| find(&|own| own.id.inventory_key == gun.id.inventory_key));
-        let rounds = like.map_or(0, |at| self.guns[at].weapon.add_reserve(gun.ammo().total()));
+        let rounds = like.map_or(0, |at| {
+            self.guns[at].weapon.add_reserve(gun.weapon.ammo().total())
+        });
         if rounds > 0 {
             gun.weapon.set_ammo(Ammo::default());
         }
@@ -238,7 +316,7 @@ impl Arsenal {
         let dropped = match self.guns.get_mut(self.held) {
             Some(held) => {
                 let mut dropped = std::mem::replace(held, gun);
-                dropped.weapon.stow();
+                dropped.active_mut().stow();
                 Some(dropped)
             }
             None => {
@@ -255,7 +333,7 @@ impl Arsenal {
     pub fn die(&mut self) -> Option<Gun> {
         let Self { mut guns, held, .. } = std::mem::take(self);
         let mut dropped = (held < guns.len()).then(|| guns.swap_remove(held))?;
-        dropped.weapon.stow();
+        dropped.active_mut().stow();
         Some(dropped)
     }
 }
