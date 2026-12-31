@@ -132,7 +132,9 @@ pub(in crate::game) fn build(
             TriggerKind::Radius03 | TriggerKind::Generic => {
                 let file = seed.kind == TriggerKind::Radius03
                     || seed.property_mask & property::WORD74 != 0;
-                let token = if file { seed.word74 } else { 0 };
+                // An index is into the row's own file.
+                let own = seed.kind == TriggerKind::Generic && seed.word78 >> 31 != 0;
+                let token = if file && !own { seed.word74 } else { 0 };
                 let named = seed.word78 & 0x7f00_0000 == 0x0400_0000 && token >> 24 == 0x01;
                 let source = if !named {
                     Some(map.source)

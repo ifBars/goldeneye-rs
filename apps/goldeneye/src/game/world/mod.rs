@@ -40,6 +40,7 @@ pub(super) struct OwnedWorld {
     /// The view the latest reconstructed camera update committed.
     camera: Option<super::presentation::CameraSnapshot>,
     triggers: Result<super::live_triggers::LiveTriggers, &'static str>,
+    objects: super::objects::Objects,
 }
 
 /// Trigger access to the attempt's retained resource values.
@@ -168,6 +169,34 @@ impl OwnedWorld {
     pub fn take_crouch(&mut self) -> bool {
         let triggers = self.triggers.as_mut().ok();
         triggers.is_some_and(|triggers| triggers.take_crouch())
+    }
+
+    /// Reads the objects the level's triggers place and returns what draws them.
+    pub fn place_objects(
+        &mut self,
+        context: &crate::mission::MissionContext,
+        assets: &mut ge_assets::resource::GameAssets,
+    ) -> Vec<super::presentation::ScenePayload> {
+        match super::objects::Objects::read(context, assets, &self.registry) {
+            Ok((objects, scenes)) => {
+                self.objects = objects;
+                scenes
+            }
+            Err(error) => {
+                eprintln!("the objects of the level's triggers are unavailable: {error:#}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Shows the objects that are there after the last trigger pass. Returns
+    /// the solid ones.
+    pub fn refresh_objects(&mut self) -> super::objects::Solids {
+        let Ok(triggers) = &self.triggers else {
+            return Default::default();
+        };
+        self.objects
+            .refresh(|trigger| triggers.object_frame(trigger))
     }
 
     /// The level's closed doors.
@@ -477,6 +506,7 @@ impl OwnedWorld {
             evidence,
             shapes,
             definitions,
+            objects: Default::default(),
             _resource_states: resource_states,
             navigation,
             post_trigger_resources,

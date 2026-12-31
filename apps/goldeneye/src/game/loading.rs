@@ -468,11 +468,14 @@ impl Retained for LoadedMission {
         if self.world.take_crouch() {
             self.movement.lower();
         }
+        let solids = self.world.refresh_objects();
         let barriers = self.world.barriers();
         if let Some(second) = &mut self.second {
             second.movement.set_barriers(barriers.clone());
+            second.movement.set_solids(solids.clone());
         }
         self.movement.set_barriers(barriers);
+        self.movement.set_solids(solids);
         let request = self
             .frame_input
             .as_ref()
@@ -663,7 +666,7 @@ pub(super) fn spawn(
         })?;
         let (mut assets, context, data) = inputs
             .ok_or_else(|| anyhow::anyhow!("mission input callback did not retain its owners"))?;
-        let world = OwnedWorld::build(
+        let mut world = OwnedWorld::build(
             &context,
             data,
             resource_states,
@@ -689,6 +692,11 @@ pub(super) fn spawn(
             }
             None => (None, presentation::World::prepare(&context)?),
         };
+        if versus.is_none() {
+            render_world
+                .scenes
+                .extend(world.place_objects(&context, &mut assets));
+        }
         // Only another player's view shows a player's character.
         if local.players > 1 {
             render_world.character = crate::character::Model::load(&mut assets)

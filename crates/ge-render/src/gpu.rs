@@ -93,7 +93,12 @@ struct Draw {
     material: usize,
     model: usize,
     pipeline: usize,
+    /// Its batch's `placement_index`.
+    placement: Option<usize>,
 }
+
+/// Which placements of a scene are drawn now, by `placement_index`.
+pub type Switches = std::sync::Arc<[std::sync::atomic::AtomicBool]>;
 
 pub struct GpuScene {
     pipelines: Vec<wgpu::RenderPipeline>,
@@ -108,6 +113,7 @@ pub struct GpuScene {
     /// The matrix last uploaded for each view, for ordering sorted meshes.
     views: Mutex<[[f32; 16]; MAX_VIEWS]>,
     draws: Vec<Draw>,
+    switches: Option<Switches>,
     pub stats: SceneStats,
 }
 /// Position, UV and normalized color, matching the pipeline's 36-byte stride.
@@ -272,6 +278,7 @@ impl GpuScene {
                 material: batch.binding_index,
                 model: batch_models[index],
                 pipeline: pipeline_lookup[&surface],
+                placement: batch.placement_index,
             });
         }
         let sorted = surface::sorted_meshes(scene, sorted);
@@ -294,8 +301,22 @@ impl GpuScene {
             sorted,
             views: Mutex::new([[0.; 16]; MAX_VIEWS]),
             draws,
+            switches: None,
             stats,
         })
+    }
+    /// Draws a placement only while its switch is on. The map's own meshes,
+    /// which belong to no placement, are always drawn.
+    pub fn switched(mut self, switches: Switches) -> Self {
+        self.switches = Some(switches);
+        self
+    }
+    fn draws_now(&self, draw: &Draw) -> bool {
+        let Some((switches, placement)) = self.switches.as_ref().zip(draw.placement) else {
+            return true;
+        };
+        let switch = switches.get(placement);
+        switch.is_some_and(|switch| switch.load(std::sync::atomic::Ordering::Relaxed))
     }
     pub fn update_camera(&self, queue: &wgpu::Queue, camera: Camera, aspect: f32) -> Result<()> {
         self.update_view_projection(queue, camera.matrix(aspect)?)
@@ -427,6 +448,9 @@ impl GpuScene {
         let mut current = None;
         for draw in self.opaque.iter().chain(&sorted) {
             let draw = &self.draws[*draw];
+            if !self.draws_now(draw) {
+                continue;
+            }
             if current != Some(draw.pipeline) {
                 pass.set_pipeline(&self.pipelines[draw.pipeline]);
                 current = Some(draw.pipeline);

@@ -195,6 +195,17 @@ Those rows have no trigger, a message to one is reported as a stall, and
 still stops the load. The wait for input that ends the original's loading
 screen is not reconstructed: evidence keeps naming it for Dam, while play goes on.
 
+A Generic or Object96 row can place an object, which `game/objects.rs` draws. The
+row's `+0x78` names a model, or a sequence whose opcode-3 commands each show a model
+between two frames; it stands at the row's position and rotation, and is there
+while the trigger is active and its sequence plays. Header bit 0x20 makes it stop
+the players, with the models' own collision. Loading prints how many models were
+read and what was left out, by reason. Not built: models that move or swing (each
+keeps the pose it first appears in), sequences inside a sequence, and damage, so a
+destructible object stays as it is at frame 0. Bullets and the check for room to
+stand up do not see these objects. Kind 34 places some too, and is not built. A
+match has none of them.
+
 The session evidence's `triggers` table shows where a chain stops. `stalls` names
 the kind, slot and missing input, `unanswered` the question behind it,
 `unread_sequences` each sequence with its reason, `objective_changes` every
@@ -217,7 +228,7 @@ These answers are host choices or inferences, not reconstructed behaviour:
   against it is the host's.
 - The player is the only occupant, and only when the query has bit 0 set.
 - The difficulty is the one New Game asked for.
-- A sequence plays its clock and its messages, without pictures or sound. Only
+- A sequence plays its clock and its messages, without sound. Only
   a record with exactly one message and one selector is accepted.
 - Command `0x16000054` holds a sequence's clock while its resource is zero.
 - Only a Radius03 records that its sequence ended; a Generic just lets go of it.

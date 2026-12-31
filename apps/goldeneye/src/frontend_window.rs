@@ -477,13 +477,17 @@ impl Native {
     fn upload_gameplay_world(&mut self, world: crate::game::presentation::World) -> Result<usize> {
         let mut scenes = Vec::with_capacity(world.scenes.len());
         for payload in world.scenes {
-            scenes.push(GpuScene::upload(
+            let scene = GpuScene::upload(
                 &self.device,
                 &self.queue,
                 &payload.scene,
                 &payload.materials,
                 self.config.format,
-            )?);
+            )?;
+            scenes.push(match payload.switches {
+                Some(switches) => scene.switched(switches),
+                None => scene,
+            });
         }
         ensure!(!scenes.is_empty(), "gameplay render payload is empty");
         let count = scenes.len();

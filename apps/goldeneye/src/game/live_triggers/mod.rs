@@ -444,6 +444,20 @@ impl LiveTriggers {
             .collect()
     }
 
+    /// The frame of the object a trigger placed, or `None` while there is none.
+    /// Doors, covers and boards are drawn on their own.
+    pub fn object_frame(&self, trigger: TriggerId) -> Option<f32> {
+        let node = self.runtime.graph().get(trigger)?;
+        if !node.is_active() || self.level.doors.contains_key(&trigger) {
+            return None;
+        }
+        let Some(sequence) = self.level.sequences.get(&trigger) else {
+            return Some(0.);
+        };
+        let playing = self.state.playing.iter().find(|p| p.owner == trigger)?;
+        (!sequence.is_target()).then_some(playing.frame())
+    }
+
     /// A player's bullet met the board of this trigger.
     pub fn shot(&mut self, trigger: TriggerId) {
         let playing = self.state.playing.iter_mut();

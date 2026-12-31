@@ -16,6 +16,8 @@ use crate::mission::MissionContext;
 pub(crate) struct ScenePayload {
     pub scene: Scene,
     pub materials: BTreeMap<usize, MaterialImage>,
+    /// Which placements show now. `None` shows all.
+    pub switches: Option<ge_render::Switches>,
 }
 
 pub(crate) struct World {
@@ -41,7 +43,11 @@ impl World {
                 continue;
             };
             let materials = scene_materials(map.source, &scene)?;
-            scenes.push(ScenePayload { scene, materials });
+            scenes.push(ScenePayload {
+                scene,
+                materials,
+                switches: None,
+            });
         }
         ensure!(
             !scenes.is_empty(),
@@ -62,7 +68,7 @@ impl World {
     }
 }
 
-fn scene_materials(
+pub(super) fn scene_materials(
     edb: &ge_assets::edb::Edb,
     scene: &Scene,
 ) -> Result<BTreeMap<usize, MaterialImage>> {

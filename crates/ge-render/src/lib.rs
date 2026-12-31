@@ -7,7 +7,7 @@ mod surface;
 use anyhow::{Context, Result, ensure};
 use camera::Camera;
 use ge_assets::{scene::Scene, tpl::RgbaImage};
-pub use gpu::{Clear, GpuScene, MAX_VIEWS, SceneStats, ViewTarget, depth_texture};
+pub use gpu::{Clear, GpuScene, MAX_VIEWS, SceneStats, Switches, ViewTarget, depth_texture};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::mpsc, time::Duration};
 use wgpu::util::DeviceExt;

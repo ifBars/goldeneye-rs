@@ -119,6 +119,8 @@ pub(crate) struct Evidence {
 /// EDB owners stay in `MissionContext`; queries validate this list before use.
 struct StaticCollisionWorld {
     maps: Vec<(u32, u32, usize)>,
+    /// Solid objects that triggers placed.
+    solids: super::objects::Solids,
 }
 
 impl StaticCollisionWorld {
@@ -135,7 +137,10 @@ impl StaticCollisionWorld {
             })
             .collect::<Vec<_>>();
         ensure!(!maps.is_empty(), "live collision world has no loaded maps");
-        Ok(Self { maps })
+        Ok(Self {
+            maps,
+            solids: Default::default(),
+        })
     }
 
     fn validate(&self, context: &crate::mission::MissionContext) -> Result<()> {
@@ -191,15 +196,16 @@ impl StaticCollisionWorld {
                     maximum: bits[1].map(f32::from_bits),
                 })
             })?;
-        let Some(index) = selected else {
-            return Ok(crate::mesh_query::LivePhysicsContacts::empty());
+        let mut contacts = match selected.map(|index| &maps[index]) {
+            Some(map) => crate::world_query::live_static_contacts(
+                map.source,
+                map.data.descriptor.stored_hash,
+                request,
+            )?,
+            None => crate::mesh_query::LivePhysicsContacts::empty(),
         };
-        let map = &maps[index];
-        crate::world_query::live_static_contacts(
-            map.source,
-            map.data.descriptor.stored_hash,
-            request,
-        )
+        self.solids.collect(context, request, &mut contacts)?;
+        Ok(contacts)
     }
 }
 
@@ -320,6 +326,11 @@ impl LiveMovement {
             barriers: Vec::new(),
             collision,
         })
+    }
+
+    /// The placed objects the next steps cannot pass.
+    pub fn set_solids(&mut self, solids: super::objects::Solids) {
+        self.collision.solids = solids;
     }
 
     /// The closed doors the next steps cannot pass.

@@ -810,6 +810,13 @@ impl Edb {
             policy,
         )
     }
+    /// Entities drawn where the caller puts them. See [`crate::scene::ModelInstance`].
+    pub fn models_scene(
+        &self,
+        instances: &[crate::scene::ModelInstance],
+    ) -> Result<(crate::scene::Scene, Vec<usize>)> {
+        crate::scene::read_models(&self.data, &self.tables, &self.textures, instances)
+    }
     pub fn map_placements(&self, hash: u32) -> Result<Vec<crate::scene::Placement>> {
         crate::scene::read_placements(&self.data, &self.tables, hash)
     }
@@ -1105,7 +1112,7 @@ pub(crate) fn read_entities(data: &[u8], tables: &[Table]) -> Result<Vec<Entity>
         .map(|i| read_entity_at(data, tables, i))
         .collect()
 }
-fn read_entity_at(data: &[u8], tables: &[Table], index: usize) -> Result<Entity> {
+pub(crate) fn read_entity_at(data: &[u8], tables: &[Table], index: usize) -> Result<Entity> {
     let b = Bytes(data);
     let table = tables.get(2).context("missing entity directory")?;
     ensure!(

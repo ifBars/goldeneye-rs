@@ -325,6 +325,31 @@ pub(crate) struct LivePhysicsContacts {
 }
 
 impl LivePhysicsContacts {
+    /// Adds the contacts of another collection, up to `capacity` in all. Its
+    /// record keys move up so that they do not meet the ones already here.
+    pub(crate) fn extend(&mut self, other: Self, capacity: usize) -> Result<()> {
+        const NEXT: u32 = 1 << 16;
+        let keys = self
+            .records
+            .iter()
+            .map(|record| record.collected_record_key);
+        let base = (keys.max().unwrap_or(0) / NEXT + 1) * NEXT;
+        let room = capacity.saturating_sub(self.records.len());
+        for mut record in other.records.into_iter().take(room) {
+            ensure!(
+                record.collected_record_key < NEXT,
+                "too many contact records"
+            );
+            record.collected_record_key += base;
+            self.records.push(record);
+        }
+        let triangles = other.triangles.triangles.into_iter();
+        let moved = triangles
+            .map(|((key, corners, first), triangle)| ((key + base, corners, first), triangle));
+        self.triangles.triangles.extend(moved);
+        Ok(())
+    }
+
     pub(crate) fn empty() -> Self {
         Self {
             records: Vec::new(),
@@ -454,4 +479,4 @@ pub(crate) fn query_physics_contacts(
 
 #[cfg(test)]
 #[path = "tests/mesh_query.rs"]
-mod tests;
+pub(crate) mod tests;
