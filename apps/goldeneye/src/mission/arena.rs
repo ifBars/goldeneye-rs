@@ -109,6 +109,8 @@ struct Report {
     level: String,
     error: Option<String>,
     maps: Vec<MapReport>,
+    /// Scenes whose geometry and textures all decode for drawing.
+    drawable_scenes: Option<usize>,
     spawns: Option<SpawnReport>,
 }
 
@@ -123,6 +125,7 @@ pub fn run(options: Options) -> Result<()> {
             level: format!("{level:08x}"),
             error: Some(format!("{error:#}")),
             maps: Vec::new(),
+            drawable_scenes: None,
             spawns: None,
         }));
     }
@@ -154,10 +157,15 @@ fn report(context: &MissionContext, level: u32, spawn_type: u32) -> Result<Repor
             error,
         });
     }
+    let (drawable_scenes, error) = match crate::game::presentation::World::prepare(context) {
+        Ok(world) => (Some(world.scenes.len()), None),
+        Err(error) => (None, Some(format!("{error:#}"))),
+    };
     Ok(Report {
         level: format!("{level:08x}"),
-        error: None,
+        error,
         maps,
+        drawable_scenes,
         spawns: Some(spawn_report(context, spawn_type)?),
     })
 }

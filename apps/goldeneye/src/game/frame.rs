@@ -40,6 +40,7 @@ pub(super) struct Receipt {
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
     pub second_movement: Option<super::live_movement::Evidence>,
+    pub versus: Option<super::versus::Evidence>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
 }
@@ -106,6 +107,7 @@ impl<C> WorkerLoop<C> {
             iteration,
             views: Default::default(),
             second_movement: None,
+            versus: None,
             loader: None,
             movement: None,
             player: None,
@@ -134,6 +136,9 @@ pub struct Evidence {
     /// The split-screen guest's movement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub second_movement: Option<super::live_movement::Evidence>,
+    /// The split-screen match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub versus: Option<super::versus::Evidence>,
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub scope: &'static str,
@@ -163,6 +168,9 @@ impl Evidence {
         }
         if receipt.second_movement.is_some() {
             self.second_movement = receipt.second_movement.clone();
+        }
+        if receipt.versus.is_some() {
+            self.versus = receipt.versus.clone();
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

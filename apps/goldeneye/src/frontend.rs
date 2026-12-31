@@ -86,9 +86,12 @@ pub struct PlayOptions {
     /// mission.
     #[arg(long, value_enum, default_value_t)]
     pub aim_style: crate::gameplay_input::aim::AimStyle,
-    /// Mouse speed for the centred and free styles.
-    #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
-    pub mouse_sensitivity: f64,
+    /// Mouse speed for the centred and free styles; 1 by default.
+    #[arg(long, value_name = "SCALE", value_parser = mouse_sensitivity)]
+    pub mouse_sensitivity: Option<f64>,
+    /// Multiplayer level resource the split screen plays on; Facility by default.
+    #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
+    pub versus_level: Option<u32>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -395,12 +398,18 @@ pub fn run(options: PlayOptions) -> Result<()> {
             movement_probe,
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
-            mouse_sensitivity: options.mouse_sensitivity,
+            mouse_sensitivity: options.mouse_sensitivity.unwrap_or(1.),
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,
             menu: session,
-            game: crate::game::Controller::new(path, profile),
+            game: {
+                let mut game = crate::game::Controller::new(path, profile);
+                if let Some(level) = options.versus_level {
+                    game.set_versus_level(level);
+                }
+                game
+            },
         },
     )?;
     if let (Some(path), Some(image)) = (&options.window.capture, &result.image) {

@@ -15,4 +15,4 @@ pub use context::MissionContext;
 
 #[cfg(test)]
 #[path = "tests/fixtures.rs"]
-mod fixtures;
+pub(crate) mod fixtures;

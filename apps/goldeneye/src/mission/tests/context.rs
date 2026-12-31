@@ -222,7 +222,7 @@ fn maps_only_context_keeps_its_maps_and_refuses_player_queries() {
 
 impl MissionContext {
     /// A level whose row names no character, like the multiplayer rows.
-    pub(in crate::mission) fn maps_from_resource(mission: Edb) -> Self {
+    pub(crate) fn maps_from_resource(mission: Edb) -> Self {
         let mut row = [0; 45];
         row[0] = mission.header.hash;
         let mut registry = LevelRegistry::new(
