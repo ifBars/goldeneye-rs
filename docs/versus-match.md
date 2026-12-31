@@ -5,11 +5,11 @@ respawn, score, a time limit and the end of the match. It lets two people play
 before the original's multiplayer flow is reconstructed. It adds nothing to the
 parity estimate.
 
-Two rules follow the original, from static reading only: the 4.5 second respawn
-and the free-for-all spawn choice in `versus/spawn.rs`. The other values in
-`Rules::STAND_IN` are authored: 10 kills to win, 10 minutes, 1.5 seconds of
-protection after a spawn, and health that returns 5 seconds after the last
-damage.
+These follow the original's default mode, from static reading only: 10 points or
+10 minutes, a score of kills minus suicides, the 4.5 second respawn and the
+free-for-all spawn choice in `versus/spawn.rs`. These are authored: a tie is a
+draw, 1.5 seconds of protection after a spawn, and health that returns 5 seconds
+after the last damage.
 
 The caller owns everything outside the rules:
 
@@ -20,8 +20,8 @@ The caller owns everything outside the rules:
 3. Apply the returned events. A spawn places the player and gives a fresh weapon.
 4. Ignore a player's actions while `Match::can_act` is false.
 
-A kill counts for the attacker. Killing yourself or dying to the world counts for
-nobody. A tie at the end is a draw.
+A kill gives the attacker a point. Killing yourself or dying to the world costs
+one.
 
 ## Maps
 
@@ -46,6 +46,6 @@ free-for-all level is `01a2000d`.
 `game/versus.rs` holds the map and the match for a split-screen session.
 `LoadedMission` puts the first player on a spawn point before the first movement
 step, then runs the rules at the end of each frame. A player who falls 30 m below
-the lowest spawn dies without a score. The result stays up for 10 seconds, and
+the lowest spawn dies and loses a point. The result stays up for 10 seconds, and
 then a new match starts. Both numbers are authored. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
