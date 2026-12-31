@@ -198,3 +198,47 @@ fn the_mouse_aims_for_one_wii_remote_at_most() {
         });
     assert_eq!(valid, [1, 0]);
 }
+
+fn dragged(total: f64, pressed: bool) -> ChannelFrame {
+    let mut frame = pump(&[(3, 0x8000_0000, pressed)]);
+    frame.motion[3] = Some([total, 0.]);
+    frame
+}
+
+#[test]
+fn a_dragged_touch_controller_turns_its_own_player() {
+    let mut local = LocalPlayers::new(2, 0, AimStyle::Original, 1.);
+    let start = dragged(4., true);
+    local.update(&start, Activity::None);
+    let mut aims = |frame: &ChannelFrame| {
+        local
+            .inputs(frame, mouse([0.; 2]), [0.; 2], LEFT_RIGHT)
+            .map(|input| input.unwrap().aim)
+    };
+    let [keyboard, phone] = aims(&start);
+    assert!(!keyboard.drag && phone.drag);
+    assert_eq!(phone.motion, [0.; 2], "the first total is a baseline");
+    assert_eq!(
+        phone.style,
+        AimStyle::Centred,
+        "original cannot follow a drag"
+    );
+    assert_eq!(aims(&dragged(4.5, false))[1].motion, [0.5, 0.]);
+    let [keyboard, phone] = aims(&dragged(4.25, false));
+    assert_eq!(phone.motion, [0.25, 0.]);
+    assert_eq!(keyboard.motion, [0.; 2]);
+    assert_eq!(local.style(1), AimStyle::Original, "their choice stays");
+}
+
+#[test]
+fn a_replaced_touch_controller_does_not_jump_the_view() {
+    let mut local = players(1);
+    let start = dragged(4., true);
+    local.update(&start, Activity::None);
+    local.inputs(&start, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
+    let mut other = dragged(90., true);
+    other.instances[3] = Some(0x8000_0001);
+    local.update(&other, Activity::None);
+    let [input, _] = local.inputs(&other, mouse([0.; 2]), [0.; 2], LEFT_RIGHT);
+    assert_eq!(input.unwrap().aim.motion, [0.; 2]);
+}

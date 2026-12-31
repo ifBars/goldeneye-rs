@@ -19,6 +19,9 @@ is ring, under Apache-2.0 and ISC. The native executable does not link this
 crate yet; the generated notices list it because they cover the workspace.
 `ge-net` itself has no dependencies.
 
+`ge-phone` adds tungstenite and httparse (MIT and/or Apache-2.0), getrandom (MIT
+and/or Apache-2.0) and qrcodegen (MIT). The native executable links them.
+
 `cargo xtask notices` collects license and notice texts for the current Rust
 build host into THIRD_PARTY_NOTICES.md. `cargo xtask package` regenerates and
 includes that file with the executable. The generated document stays out of Git

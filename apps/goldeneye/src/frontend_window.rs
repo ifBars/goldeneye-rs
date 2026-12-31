@@ -74,6 +74,9 @@ pub struct GameSession {
     pub aim_mode: u8,
     pub aim_style: AimStyle,
     pub mouse_sensitivity: f64,
+    /// Present when phones may join, with an address to use instead of the
+    /// detected one.
+    pub phones: Option<Option<std::net::Ipv4Addr>>,
     pub gameplay_input: crate::gameplay_input::script::Script,
     pub menu: Session,
     pub game: crate::game::Controller,
@@ -135,6 +138,9 @@ pub fn run(
         retry_at: None,
         #[cfg(windows)]
         gamepads: start_gamepads(options),
+        phones: session
+            .phones
+            .and_then(|address| start_phones(options, address)),
         pads: Default::default(),
         menu_pad: Default::default(),
         last_pump: Instant::now(),
@@ -246,6 +252,8 @@ struct GameplayGpu {
 struct GameplayPresentation<'a> {
     snapshot: Option<&'a crate::game::Snapshot>,
     camera: Option<crate::game::presentation::CameraSnapshot>,
+    /// Drawn above everything else, menus included.
+    overlay: Vec<Layer>,
     /// Where to draw the aim marker; `None` draws nothing.
     aim: Option<crate::game::presentation::AimPoint>,
 }
@@ -395,6 +403,7 @@ impl Native {
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let color = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let overlay = gameplay.overlay;
         let present_gameplay =
             gameplay.snapshot.is_some() && self.gameplay.is_some() && gameplay.camera.is_some();
         let mut layers = if present_gameplay {
@@ -478,6 +487,15 @@ impl Native {
                 &layers,
             )?;
         }
+        if !overlay.is_empty() {
+            self.gpu.encode_layers_overlay(
+                &self.device,
+                &mut encoder,
+                &color,
+                [self.config.width, self.config.height],
+                &overlay,
+            )?;
+        }
         self.queue.submit(Some(encoder.finish()));
         if capture {
             self.capture = Some(ge_render::readback(
@@ -531,6 +549,8 @@ struct App<'a> {
     /// means no gamepad input.
     #[cfg(windows)]
     gamepads: Option<crate::gameplay_input::sdl::SdlInput>,
+    /// Phones as controllers; `None` unless the player turned them on.
+    phones: Option<crate::phone_join::PhoneJoin>,
     /// The latest pumped gamepad frame; empty without a backend.
     pads: crate::gameplay_input::devices::ChannelFrame,
     menu_pad: crate::gameplay_input::player::MenuPad,
@@ -544,6 +564,20 @@ fn aim_style_key(key: PhysicalKey) -> Option<usize> {
         PhysicalKey::Code(KeyCode::F7) => Some(1),
         _ => None,
     }
+}
+
+/// Bounded and hidden probes never open the network. A server that cannot start
+/// is reported, and the game runs without phones.
+fn start_phones(
+    options: &Options,
+    address: Option<std::net::Ipv4Addr>,
+) -> Option<crate::phone_join::PhoneJoin> {
+    if options.hidden || options.frames.is_some() {
+        return None;
+    }
+    crate::phone_join::PhoneJoin::start(address)
+        .inspect_err(|error| eprintln!("phones cannot join: {error:#}"))
+        .ok()
 }
 
 /// Bounded and hidden probes must not depend on host devices, so they never
@@ -753,6 +787,10 @@ impl App<'_> {
         {
             return Ok(());
         }
+        let overlay = match &self.phones {
+            Some(phones) if self.playback.stage() == Stage::MainMenu => phones.layers(self.assets),
+            _ => Vec::new(),
+        };
         let presented = self.active
             && state.draw(
                 self.assets,
@@ -763,6 +801,7 @@ impl App<'_> {
                 GameplayPresentation {
                     snapshot: self.game.snapshot(),
                     camera: gameplay_camera,
+                    overlay,
                     aim: self
                         .game
                         .aim_point()
@@ -897,6 +936,12 @@ impl App<'_> {
                         title_confirmation = true;
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
+                    } else if event.physical_key == PhysicalKey::Code(KeyCode::F8)
+                        && let Some(phones) = &mut self.phones
+                    {
+                        if !event.repeat {
+                            phones.toggle();
+                        }
                     } else if let Some(player) =
                         aim_style_key(event.physical_key).filter(|&player| {
                             self.game.is_active() && player < self.local_players.count()
@@ -999,6 +1044,13 @@ impl ApplicationHandler for App<'_> {
         #[cfg(windows)]
         if let Some(gamepads) = &mut self.gamepads {
             self.pads = gamepads.pump(self.active).clone();
+        }
+        #[cfg(not(windows))]
+        {
+            self.pads = Default::default();
+        }
+        if let Some(phones) = &mut self.phones {
+            phones.pump(&mut self.pads, self.active, self.game.is_active());
         }
         if let Err(error) = self.gamepad_frame() {
             self.fail(event_loop, error);

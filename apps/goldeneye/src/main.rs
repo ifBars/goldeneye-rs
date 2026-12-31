@@ -31,6 +31,7 @@ mod mesh_query;
 mod mission;
 mod navigation;
 mod path;
+mod phone_join;
 mod placement_audit;
 mod portal_audit;
 mod request;

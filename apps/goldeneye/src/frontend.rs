@@ -89,6 +89,14 @@ pub struct PlayOptions {
     /// Mouse speed for the centred and free styles.
     #[arg(long, value_name = "SCALE", default_value_t = 1., value_parser = mouse_sensitivity)]
     pub mouse_sensitivity: f64,
+    /// Let phones on the home network join as touch controllers. The game then
+    /// accepts connections on this computer's local address; the main menu
+    /// shows how to join.
+    #[arg(long)]
+    pub phones: bool,
+    /// The local address phones connect to, if the detected one is wrong.
+    #[arg(long, value_name = "ADDRESS", requires = "phones")]
+    pub phone_address: Option<std::net::Ipv4Addr>,
     #[command(flatten)]
     pub window: crate::viewer::Options,
 }
@@ -396,6 +404,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
             mouse_sensitivity: options.mouse_sensitivity,
+            phones: options.phones.then_some(options.phone_address),
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,

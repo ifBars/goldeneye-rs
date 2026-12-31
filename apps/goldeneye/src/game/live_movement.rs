@@ -415,7 +415,7 @@ impl LiveMovement {
         self.locomotion.approached_magnitude = velocity.approached_magnitude;
         let mut pitch = reset_word(0xc64)?;
         if tuning.is_some() {
-            let drive = if dual {
+            let drive = if dual && !aim.drag {
                 Drive::Stick { look: turn, rates }
             } else {
                 Drive::Mouse(motion)

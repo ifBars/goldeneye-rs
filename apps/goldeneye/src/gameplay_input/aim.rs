@@ -59,4 +59,7 @@ pub struct AimInput {
     /// Mouse motion since the window opened, in radians, x right and y up. A
     /// running total, because the worker skips some frame requests.
     pub motion: [f64; 2],
+    /// The device drags the view, so `motion` turns it whatever the device's
+    /// class; a touch controller is otherwise a dual-analog pad.
+    pub drag: bool,
 }
