@@ -9,6 +9,7 @@ files are local output and are not committed.
 | Work | Command | Evidence |
 | --- | --- | --- |
 | Normal change | `cargo xtask check` | Format, Clippy, authored tests, native release build |
+| One workspace package | `cargo xtask check-fast -p ge-net` | Local iteration only (see below) |
 | Fast authored tests | `cargo test --workspace --locked` | No game image or graphics adapter required |
 | Coverage | `cargo xtask coverage` | Production LLVM line/function totals and local HTML; 50% line floor |
 | Refresh progress | `cargo xtask report` | Current source freshness, declared scope, observed history |
@@ -99,3 +100,17 @@ The acceptance inventory can grow, so its denominator and declared implementatio
 percentage may change. [Frontend reference comparisons](reference-parity.md)
 verify only their declared visual cases. They do not promote broad roadmap
 criteria or measure whole-game completion.
+
+## Scoped validation
+
+Set the job limit as above and run one command at a time. For example,
+`cargo xtask check-fast -p xtask` checks one exact workspace package name
+against locked Cargo metadata, runs locked all-target Clippy with dependency
+linting disabled and warnings denied, then runs that package's locked default
+test suite (including applicable integration and doc tests). Dependencies may
+still build. A failed step stops the command.
+
+This skips workspace formatting, other packages' checks, native release
+packaging/build verification, coverage, image checks and reference comparison.
+It writes no receipt. Keep running `cargo xtask check` for full validation
+and retain both host CI jobs.
