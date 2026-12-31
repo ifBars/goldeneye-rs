@@ -13,7 +13,7 @@ fn state() -> FallState {
         recovering: false,
         recovery_timer: 0.,
         fall_distance: 0.,
-        field_564: 1.,
+        field_564: 0.,
         damage_scale: 10.,
     }
 }
@@ -125,7 +125,7 @@ fn recovery_timer_counts_down() {
     let mut s = state();
     s.recovering = true;
     s.recovery_timer = 5.;
-    s.field_564 = 0.;
+    s.field_564 = 1.;
     assert_eq!(
         update(&mut s, &b, ON),
         FallOutcome::Recovering {

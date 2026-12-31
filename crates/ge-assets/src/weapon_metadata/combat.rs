@@ -19,6 +19,16 @@ pub struct Damage {
     pub far: f32,
 }
 
+/// Accuracy numbers of one stance, in percent and seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AccuracyRow {
+    pub still: f32,
+    pub moving: f32,
+    pub kick: f32,
+    pub recovery_seconds: f32,
+    pub settle_seconds: f32,
+}
+
 /// Field names give runtime row offsets, single player before multiplayer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CombatRow {
@@ -40,6 +50,14 @@ pub struct CombatRow {
     pub single_player: Damage,
     /// `+0xc4..=+0xd0`.
     pub multiplayer: Damage,
+    /// `+0xd4..=+0xe4`: accuracy from the hip in multiplayer.
+    pub multiplayer_hip: AccuracyRow,
+    /// `+0xe8..=+0xf8`: accuracy while aiming in multiplayer.
+    pub multiplayer_aimed: AccuracyRow,
+    /// `+0xfc`: multiplies the still and moving accuracy of a crouched player.
+    pub multiplayer_crouched_accuracy: f32,
+    /// `+0x10c`: view angle while aiming in multiplayer, in degrees.
+    pub multiplayer_aimed_view: f32,
     /// `+0x188` and `+0x18c`: the ammunition items' inventory keys.
     pub reserve_key: u32,
     pub magazine_key: u32,
@@ -71,9 +89,19 @@ impl CombatRow {
 
 /// The first registered row for an inventory key.
 pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
-    let Some(inventory) = find_inventory(edb, key, maximum_rows)? else {
-        return Ok(None);
-    };
+    find_inventory(edb, key, maximum_rows)?
+        .map(|inventory| read(edb, &inventory, maximum_rows))
+        .transpose()
+}
+
+/// The registered row with this primary key (`4bxxxxxx`).
+pub fn find_combat_row(edb: &Edb, row_key: u32, maximum_rows: usize) -> Result<Option<CombatRow>> {
+    find_registered(edb, maximum_rows, |primary_key, _| primary_key == row_key)?
+        .map(|inventory| read(edb, &inventory, maximum_rows))
+        .transpose()
+}
+
+fn read(edb: &Edb, inventory: &InventoryMetadata, maximum_rows: usize) -> Result<CombatRow> {
     let sheet = edb
         .spreadsheet(SHEET)?
         .context("weapon combat sheet absent")?;
@@ -87,7 +115,7 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
         .group(0, 0x44, budget)?
         .context("weapon combat primary group absent")?;
     let words = primary.words::<17>(index)?;
-    let damage = |group: usize| -> Result<Damage> {
+    let normal = |group: usize| -> Result<[u32; NORMAL_BYTES / 4]> {
         let rows = sheet
             .group(group, NORMAL_BYTES, budget)?
             .with_context(|| format!("weapon combat group {group} absent"))?;
@@ -100,14 +128,31 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
             row[0] == inventory.primary_key,
             "weapon combat group {group} row belongs to another weapon"
         );
+        Ok(row)
+    };
+    let damage = |row: &[u32]| {
         let [near, near_distance, far_distance, far] =
             [1, 2, 3, 4].map(|at| f32::from_bits(row[at]));
-        Ok(Damage {
+        Damage {
             near,
             near_distance,
             far_distance,
             far,
-        })
+        }
+    };
+    let multiplayer = normal(2)?;
+    // Runtime `+0xc4` is the first word after the group's key.
+    let at = |offset: usize| f32::from_bits(multiplayer[1 + (offset - 0xc4) / 4]);
+    let accuracy = |first: usize| {
+        let [still, moving, kick, recovery_seconds, settle_seconds] =
+            std::array::from_fn(|i| at(first + i * 4));
+        AccuracyRow {
+            still,
+            moving,
+            kick,
+            recovery_seconds,
+            settle_seconds,
+        }
     };
     let row = CombatRow {
         inventory_key: inventory.inventory_key,
@@ -117,8 +162,12 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
         projectile_speed: f32::from_bits(words[0x14 / 4]),
         projectile_life: f32::from_bits(words[0x40 / 4]),
         modes_raw: std::array::from_fn(|at| words[0x28 / 4 + at]),
-        single_player: damage(1)?,
-        multiplayer: damage(2)?,
+        single_player: damage(&normal(1)?),
+        multiplayer: damage(&multiplayer),
+        multiplayer_hip: accuracy(0xd4),
+        multiplayer_aimed: accuracy(0xe8),
+        multiplayer_crouched_accuracy: at(0xfc),
+        multiplayer_aimed_view: at(0x10c),
         reserve_key: inventory.ammunition_raw[0],
         magazine_key: inventory.ammunition_raw[1],
     };
@@ -127,7 +176,9 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
         [
             row.rounds_per_second,
             row.projectile_speed,
-            row.projectile_life
+            row.projectile_life,
+            row.multiplayer_aimed_view,
+            row.multiplayer_crouched_accuracy
         ]
         .into_iter()
         .chain(sets.into_iter().flat_map(|set| [
@@ -136,10 +187,21 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
             set.far_distance,
             set.far
         ]))
+        .chain(
+            [row.multiplayer_hip, row.multiplayer_aimed]
+                .into_iter()
+                .flat_map(|set| [
+                    set.still,
+                    set.moving,
+                    set.kick,
+                    set.recovery_seconds,
+                    set.settle_seconds,
+                ])
+        )
         .all(|value| value.is_finite() && value >= 0.),
         "weapon combat row holds unusable numbers"
     );
-    Ok(Some(row))
+    Ok(row)
 }
 
 #[cfg(test)]

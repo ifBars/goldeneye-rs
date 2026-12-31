@@ -25,6 +25,8 @@ pub(crate) struct PlayerView {
     pub aim: Option<AimPoint>,
     /// Where others see the player; `None` while dead.
     pub pose: Option<PlayerPose>,
+    /// 0 standing, 1 fully crouched.
+    pub crouch: f32,
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,

@@ -100,3 +100,20 @@ fn a_shot_direction_lands_back_on_the_aim_point() {
         assert!((0..3).all(|i| (centre[i] - angles[i]).abs() < 1e-3));
     }
 }
+
+#[test]
+fn zoom_scales_the_view_and_leaves_an_unzoomed_one_alone() {
+    let camera = CameraSnapshot::developer_probe(&[0., 0., 0., 0., 0., 1., 49.])
+        .unwrap()
+        .unwrap();
+    assert_eq!(camera.zoomed(1.), camera);
+    let low = camera.lowered(0.5).view;
+    assert_eq!((low.eye[1], low.target[1]), (-0.5, -0.5));
+    let half = |degrees: f32| (degrees.to_radians() * 0.5).tan();
+    let zoom = half(30.) / half(49.);
+    assert!((camera.zoomed(zoom).view.fov_degrees - 30.).abs() < 1e-3);
+    // Zooming half of a split screen keeps the same ratio.
+    let split = camera.for_split(ge_core::versus::SplitLayout::TopBottom);
+    let ratio = half(split.zoomed(zoom).view.fov_degrees) / half(split.view.fov_degrees);
+    assert!((ratio - zoom).abs() < 1e-5);
+}

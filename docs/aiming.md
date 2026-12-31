@@ -36,6 +36,14 @@ tried and removed: the maintainer did not like how it felt.
   [reticle](tutorial-hud.md#reticle-ammunition-and-health) marks it in every
   style; it is not the original art.
 
+## Aiming down the sights
+
+While the gun is raised, every style turns slower by the ratio of the narrowed
+view to the ordinary one (`AimInput::sights`), so a target crosses the screen at
+the same speed. This is a native stand-in: the original has its own set of aimed
+turn rates, which is not bound. The original pointer keeps its position; only
+the turning it causes is scaled.
+
 ## Two players
 
 `gameplay_input::local_players` gives each local player a device, an aiming style
@@ -52,8 +60,6 @@ still asks for one player until split screen is connected.
 
 ## Not done
 
-- Holding aim. When aim is bound, the intended behaviour is to
-  shrink the zone to zero, so aimed shots are centred.
 - Turning the first-person weapon towards the aim point.
 - Aim assist for sticks. The original rule is in `ge_core::input::assist`.
 - A settings-menu entry for mouse speed, and saved or per-device sensitivity.

@@ -100,18 +100,20 @@ pub struct PlayOptions {
     /// Multiplayer level resource the split screen plays on, in place of the menu's choice.
     #[arg(long, value_name = "HASH", value_parser = crate::parse_hash)]
     pub versus_level: Option<u32>,
-    /// Start missions with a gun, the P99 unless another is named. Its numbers
-    /// come from the disc, except the reload time. Left mouse or the right
-    /// trigger fires; R or the left face button reloads.
+    /// Start missions with a gun, the P99 unless another is named, or with the
+    /// default multiplayer loadout's two. Their numbers come from the disc,
+    /// except the reload time. Left mouse or the right trigger fires; R or the
+    /// left face button reloads; 1 or the top face button switches. A split
+    /// screen uses the loadout unless told otherwise.
     #[arg(
         long,
         value_enum,
-        value_name = "GUN",
+        value_name = "GUNS",
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "p99"
     )]
-    pub stand_in_weapon: Option<crate::game::original_gun::Gun>,
+    pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
     #[command(flatten)]
     pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
@@ -162,6 +164,8 @@ pub struct Assets {
     pub credits: crate::menu::credits::Credits,
     pub credits_font: FrontendFont,
     pub credits_texture: u32,
+    /// What the match display draws with.
+    pub match_kit: crate::hud::MatchKit,
 }
 impl Assets {
     pub fn load(assets: &mut GameAssets) -> Result<Self> {
@@ -206,12 +210,8 @@ impl Assets {
             credits_texture,
             fonts.decode_texture(credits_texture, 0, 0)?,
         );
-        // The in-mission HUD draws with these atlases on the same device. Its
-        // absence must not stop the menus; the mission reports the HUD fault.
-        match crate::hud::font_images(&fonts) {
-            Ok(hud) => images.extend(hud),
-            Err(error) => eprintln!("mission HUD fonts unavailable: {error:#}"),
-        }
+        // The in-mission HUD draws with these on the same device.
+        let match_kit = crate::hud::MatchKit::load(assets, &fonts, &mut images);
         images.insert(
             0,
             RgbaImage {
@@ -237,13 +237,8 @@ impl Assets {
             credits,
             credits_font,
             credits_texture,
+            match_kit,
         })
-    }
-    pub(crate) fn text_width(&self, text: &str, height: f32) -> f32 {
-        text.encode_utf16()
-            .filter_map(|code| self.font.body.glyph(code))
-            .map(|g| f32::from(g.width) * height / f32::from(g.height.max(1)))
-            .sum()
     }
     pub(crate) fn text(
         &self,
@@ -428,14 +423,15 @@ pub fn run(options: PlayOptions) -> Result<()> {
     };
     let weapon = options
         .stand_in_weapon
-        .map(|gun| gun.load(&mut source))
+        .map(|guns| guns.load(&mut source))
         .transpose()?;
-    let versus_weapon = crate::game::original_gun::Gun::Sigmus9
-        .load(&mut source)
-        .unwrap_or_else(|error| {
+    let versus_guns = match crate::game::original_gun::StartingGuns::Loadout.load(&mut source) {
+        Ok(guns) => guns,
+        Err(error) => {
             eprintln!("the split screen uses a made-up pistol: {error:#}");
-            ge_core::combat::STAND_IN_PISTOL
-        });
+            crate::game::original_gun::stand_in()?
+        }
+    };
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -447,7 +443,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
     playback.set_settings(*session.state.settings())?;
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
-    game.arm_versus(versus_weapon);
+    game.arm_versus(versus_guns);
     game.set_duel_probe(options.dev_versus_duel);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);

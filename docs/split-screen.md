@@ -63,8 +63,8 @@ rules. Movement, zones and scenes only read the `MissionContext` they are given.
 
 ## Shooting
 
-Each spawn hands out a full gun: the Sigmus 9, or the one `--stand-in-weapon`
-names. After both players have moved, `LoadedMission::weapon_pass` steps both
+Each spawn hands out full guns: the default multiplayer loadout's main gun and
+sidearm, or the ones `--stand-in-weapon` names. After both players have moved, `LoadedMission::weapon_pass` steps both
 weapons, tests every shot against the match map and the same two bodies, and
 passes the frame's damage to the match at once. A dead player neither shoots nor
 gets hit. Fire is left mouse or the right trigger; reload is R or the left face
@@ -80,8 +80,9 @@ count hits, deaths, spawns and scores.
 `game/split.rs` divides the window into two equal halves with a two-pixel gap.
 In a top and bottom split the vertical field of view narrows and the horizontal
 one widens by the same factor; left and right does the reverse. The original's
-own angles are not known. The frame receipt carries one `PlayerView` per player: camera, aim point,
-pose, shot marks and the health, ammunition and score its half shows. The other player is drawn as a plain box figure
+own angles are not known. The frame receipt
+carries one `PlayerView` per player: camera, aim point, pose, shot marks and what its
+half shows ([match display](match-display.md)). The other player is drawn as a plain box figure
 (`ge-render/src/figure.rs`) until characters can be drawn.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second

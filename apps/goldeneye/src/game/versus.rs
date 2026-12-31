@@ -27,6 +27,7 @@ pub(crate) struct Evidence {
     pub lowest_health: [Option<f32>; MAX_PLAYERS],
     pub matches_ended: u32,
     pub scores: [i32; MAX_PLAYERS],
+    pub display: super::match_display::Evidence,
 }
 
 pub(super) struct Versus {
@@ -35,8 +36,14 @@ pub(super) struct Versus {
     first_spawn: Pose,
     lowest_spawn: f32,
     entered: bool,
-    ended_seconds: f32,
     evidence: Evidence,
+}
+
+fn pose(player: PlayerPose) -> Pose {
+    Pose {
+        position: player.position,
+        yaw: player.yaw,
+    }
 }
 
 impl Versus {
@@ -75,7 +82,6 @@ impl Versus {
             first_spawn,
             lowest_spawn,
             entered: false,
-            ended_seconds: 0.,
         })
     }
 
@@ -99,11 +105,10 @@ impl Versus {
         mut hits: Vec<Damage>,
     ) -> Result<Vec<Event>> {
         if self.game.is_over() {
-            self.ended_seconds += seconds;
-            if self.ended_seconds < RESTART_SECONDS {
+            self.game.step(seconds, &poses.map(pose))?;
+            if self.game.ended_seconds() < RESTART_SECONDS {
                 return Ok(Vec::new());
             }
-            self.ended_seconds = 0.;
             self.game.restart();
         }
         for (victim, pose) in poses.iter().enumerate() {
@@ -124,11 +129,7 @@ impl Versus {
                 (old, new) => old.or(new),
             };
         }
-        let poses = poses.map(|pose| Pose {
-            position: pose.position,
-            yaw: pose.yaw,
-        });
-        events.extend(self.game.step(seconds, &poses)?);
+        events.extend(self.game.step(seconds, &poses.map(pose))?);
         for event in &events {
             match event {
                 Event::Spawned { .. } => self.evidence.spawns += 1,
