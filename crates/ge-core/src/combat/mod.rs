@@ -12,7 +12,7 @@ mod sights;
 mod weapon;
 
 pub use accuracy::{Accuracy, Steadiness, scatter};
-pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
+pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup, SwitchProgress};
 pub use assist_target::{NoTarget, assist_target};
 pub use pickup::{DROPPED_REACH, Dropped, Ground, Reach, Taken, random_fill, take_placed};
 pub use shot::{

@@ -169,10 +169,12 @@ impl LiveWeapon {
     /// How the gun in hand looks this frame.
     pub fn grip(&self) -> Grip {
         Grip {
+            gun: self.guns.held().map(Gun::id),
             raised: self.sights.amount(),
             shots: self.evidence.shots,
-            lowered: self.guns.lowered(),
-            reload: self.guns.reload(),
+            switch: self.guns.switch_progress(),
+            reload: self.guns.reload_seconds(),
+            empty: self.ammo().is_some_and(|ammo| ammo.magazine == 0),
         }
     }
 

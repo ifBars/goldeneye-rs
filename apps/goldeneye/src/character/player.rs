@@ -4,10 +4,14 @@
 //! the disc's animation tables. The rules that choose and mix them here are a
 //! native stand-in: the original does it through its script and layer system,
 //! which does not run for drawn characters yet.
-use super::{Clip, PISTOL, Rig, blend, load_clip, select};
-use anyhow::Result;
+use super::{
+    Clip, Fade, Ground, Rig, SkinSource,
+    guns::{self, BodyPlan, Grip, GunFiles, Shots},
+    load_clip, select_all,
+};
+use anyhow::{Context, Result};
 use ge_assets::{resource::GameAssets, scene::Vertex};
-use ge_core::animation::skeleton::LocalPose;
+use ge_core::{animation::skeleton::LocalPose, combat::GunId};
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 /// Where a model stands: its position between the feet, and its yaw in
@@ -54,10 +58,16 @@ impl Gait {
     }
 }
 
-pub struct Model {
+/// The body with one gun. Each clip comes standing and crouched.
+pub struct BodySet {
     pub rig: Rig,
-    /// Standing and crouched with a pistol.
     pub(super) poses: [Clip; 2],
+    pub(super) fire: [Clip; 2],
+    pub(super) reload: [Clip; 2],
+}
+
+pub struct Model {
+    pub(super) guns: Vec<(GunId, BodySet)>,
     pub(super) die: Clip,
     /// Legs leaving the ground, falling and landing.
     pub(super) air: [Clip; 3],
@@ -65,11 +75,6 @@ pub struct Model {
     pub(super) steps: Vec<[Clip; 4]>,
 }
 
-/// Davis, one of the multiplayer characters.
-const RESOURCE: u32 = 0x010a_003e;
-const SKIN: u32 = 0x0d00_025d;
-const ANIMATIONS: u32 = 0x0102_0017;
-const POSES: [u32; 2] = [0x8300_004b, 0x8300_0068];
 const DIE: u32 = 0x8300_0118;
 const AIR: [u32; 3] = [0x8300_00d6, 0x8300_00d5, 0x8300_00d4];
 /// The original leaves the first of those after five frames.
@@ -92,15 +97,37 @@ fn moves(bone: usize) -> bool {
 }
 
 impl Model {
-    pub fn load(assets: &mut GameAssets) -> Result<Self> {
-        let edb = assets.load_edb(&format!("0x{RESOURCE:08x}"))?;
-        let owner = assets.load_edb(&format!("0x{ANIMATIONS:08x}"))?;
-        let skin = select(&edb, SKIN)?;
-        let clip = |reference| load_clip(&edb, &skin, &owner, reference);
-        let [stand, crouch] = POSES.map(clip);
+    pub fn load(
+        assets: &mut GameAssets,
+        files: &GunFiles,
+        guns: &[GunId],
+        body: &SkinSource,
+    ) -> Result<Self> {
+        let edb = assets.load_edb(&format!("0x{:08x}", body.resource))?;
+        let skins = select_all(&edb, body)?;
+        let (skin, _) = skins.first().context("character has no skins")?;
+        let clip = |reference| load_clip(&edb, skin, &files.body, reference);
+        let both = |[standing, crouched]: [u32; 2]| {
+            Ok::<_, anyhow::Error>([clip(standing)?, clip(crouched)?])
+        };
+        let load = |gun, plan: BodyPlan| {
+            Ok(BodySet {
+                poses: both(plan.poses)?,
+                fire: both(plan.fire)?,
+                reload: both(plan.reload)?,
+                rig: Rig::load(assets, &edb, &skins, &files.guns, files.look(gun))?,
+            })
+        };
+        let guns = guns::each(
+            guns,
+            "on the other player",
+            |gun| files.body_plan(gun),
+            guns::fallback_body,
+            load,
+        )?;
         let [leave, fall, land] = AIR.map(clip);
         Ok(Self {
-            poses: [stand?, crouch?],
+            guns,
             die: clip(DIE)?,
             air: [leave?, fall?, land?],
             steps: STEPS
@@ -110,33 +137,45 @@ impl Model {
                     Ok([run?, walk?, fast?, slow?])
                 })
                 .collect::<Result<_>>()?,
-            rig: Rig::load(assets, &edb, &skin, PISTOL)?,
         })
     }
 
-    /// The model's corners in the world.
-    fn corners(&self, locals: &[LocalPose], placement: Placement) -> Result<Vec<Vertex>> {
-        let (sin, cos) = placement.yaw.sin_cos();
-        let [px, py, pz] = placement.position;
-        self.rig.corners(&self.rig.palette(locals)?, |[x, y, z]| {
-            [px + x * cos + z * sin, py + y, pz - x * sin + z * cos]
-        })
+    pub(super) fn held(&self, gun: Option<GunId>) -> Result<usize> {
+        guns::held(&self.guns, gun)
     }
+}
+
+/// The rig's corners in the world.
+fn corners(
+    rig: &Rig,
+    locals: &[LocalPose],
+    gun: &[Option<[f32; 16]>],
+    placement: Placement,
+) -> Result<Vec<Vertex>> {
+    let (sin, cos) = placement.yaw.sin_cos();
+    let [px, py, pz] = placement.position;
+    rig.corners(&rig.palette(locals)?, gun, |[x, y, z]| {
+        [px + x * cos + z * sin, py + y, pz - x * sin + z * cos]
+    })
 }
 
 /// Speed above which a character's legs move, in units per second.
 const MOVING_SPEED: f32 = 0.4;
-/// How fast the smoothed velocity follows the real one, per second.
-const SMOOTHING: f32 = 12.;
 /// Seconds a change of clip takes.
 const FADE_SECONDS: f32 = 0.15;
-/// A longer gap between two positions than this is a spawn, not a step.
-const STEP_LIMIT: f32 = 2.;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hands {
+    Holding,
+    Firing,
+    Reloading,
+}
 
 /// What a character does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Action {
     pub stance: Stance,
+    pub hands: Hands,
     /// The direction, as a place in [`Model::steps`], and the gait.
     pub step: Option<(usize, Gait)>,
 }
@@ -152,12 +191,10 @@ pub struct Animator {
     /// How far through a step the legs are, from 0 to 1. A change of direction
     /// or gait keeps it.
     phase: f32,
-    /// The pose a change of clip fades from, and the seconds since it began.
-    fade: Option<(Vec<LocalPose>, f32)>,
-    last: Option<[f32; 3]>,
-    /// Ground velocity in the world, smoothed because a view can be drawn more
-    /// often than players move.
-    velocity: [f32; 2],
+    fade: Fade,
+    ground: Ground,
+    shots: Shots,
+    grip: Grip,
 }
 
 impl Default for Animator {
@@ -165,14 +202,16 @@ impl Default for Animator {
         Self {
             action: Action {
                 stance: Stance::Standing,
+                hands: Hands::Holding,
                 step: None,
             },
             seconds: 0.,
             landed: false,
             phase: 0.,
-            fade: None,
-            last: None,
-            velocity: [0.; 2],
+            fade: Fade::default(),
+            ground: Ground::default(),
+            shots: Shots::default(),
+            grip: Grip::default(),
         }
     }
 }
@@ -184,13 +223,30 @@ impl Animator {
         model: &Model,
         placement: Placement,
         stance: Stance,
+        grip: Grip,
         seconds: f32,
     ) -> Result<Vec<Vertex>> {
+        // The dead keep what they held.
+        let grip = if stance == Stance::Dead {
+            self.grip
+        } else {
+            grip
+        };
+        let gun = model.held(grip.gun)?;
+        let set = &model.guns[gun].1;
         if seconds > 0. {
-            self.follow(placement.position, seconds);
-            let action = self.choose(placement.yaw, stance);
+            let before = self.clone();
+            self.grip = grip;
+            self.shots.step(&grip, seconds);
+            self.ground.follow(placement.position, seconds);
+            let action = self.choose(set, placement.yaw, stance);
             if action != self.action {
-                self.fade = Some((self.locals(model), 0.));
+                // A shot shows at once.
+                if action.hands != Hands::Firing || self.action.hands == Hands::Firing {
+                    self.fade.begin(before.locals(model, set));
+                } else {
+                    self.fade = Fade::default();
+                }
                 if action.stance != self.action.stance {
                     self.landed = self.action.stance == Stance::Falling;
                     self.seconds = 0.;
@@ -205,35 +261,26 @@ impl Animator {
             // Feet follow the ground: slower steps when slow.
             if let Some((direction, gait)) = action.step {
                 let clip = &model.steps[direction][gait as usize];
-                let pace = self.velocity[0].hypot(self.velocity[1]) / gait.speed();
+                let pace = self.ground.speed() / gait.speed();
                 self.phase =
                     (self.phase + seconds * pace / clip.seconds().max(0.01)).rem_euclid(1.);
             }
-            self.fade = self
-                .fade
-                .take()
-                .map(|(from, time)| (from, time + seconds))
-                .filter(|(_, time)| *time < FADE_SECONDS);
+            self.fade.step(seconds, FADE_SECONDS);
         }
-        model.corners(&self.locals(model), placement)
+        // The corners are this gun's, even when no time has passed.
+        self.grip.gun = grip.gun;
+        let gun = set.rig.gun.places(&self.grip, &self.shots)?;
+        corners(&set.rig, &self.locals(model, set), &gun, placement)
     }
 
-    fn follow(&mut self, position: [f32; 3], seconds: f32) {
-        let last = self.last.replace(position).unwrap_or(position);
-        let moved = [position[0] - last[0], position[2] - last[2]];
-        if moved[0].hypot(moved[1]) > STEP_LIMIT {
-            self.velocity = [0.; 2];
-            return;
-        }
-        let follow = (seconds * SMOOTHING).min(1.);
-        for (velocity, moved) in self.velocity.iter_mut().zip(moved) {
-            *velocity += (moved / seconds - *velocity) * follow;
-        }
+    /// The gun the character holds.
+    pub(super) fn gun(&self) -> Option<GunId> {
+        self.grip.gun
     }
 
-    fn choose(&self, yaw: f32, stance: Stance) -> Action {
-        let [x, z] = self.velocity;
-        let speed = x.hypot(z);
+    fn choose(&self, set: &BodySet, yaw: f32, stance: Stance) -> Action {
+        let [x, z] = self.ground.velocity;
+        let speed = self.ground.speed();
         let step = (!matches!(stance, Stance::Dead | Stance::Falling) && speed > MOVING_SPEED)
             .then(|| {
                 let (sin, cos) = yaw.sin_cos();
@@ -249,7 +296,18 @@ impl Animator {
                     kept.unwrap_or_else(|| (angle / FRAC_PI_4).round().rem_euclid(8.) as usize);
                 (direction, Gait::of(stance == Stance::Crouched, speed))
             });
-        Action { stance, step }
+        let fire = set.fire[usize::from(stance == Stance::Crouched)].seconds();
+        let hands = match (self.grip.reload, self.shots.since) {
+            _ if stance == Stance::Dead => Hands::Holding,
+            (Some(_), _) => Hands::Reloading,
+            (_, Some(since)) if since < fire => Hands::Firing,
+            _ => Hands::Holding,
+        };
+        Action {
+            stance,
+            hands,
+            step,
+        }
     }
 
     /// The movement clip the legs play now, if any.
@@ -271,11 +329,15 @@ impl Animator {
         }
     }
 
-    fn locals(&self, model: &Model) -> Vec<LocalPose> {
-        let mut locals = match self.action.stance {
-            Stance::Standing | Stance::Falling => model.poses[0].at(self.seconds, true),
-            Stance::Crouched => model.poses[1].at(self.seconds, true),
-            Stance::Dead => model.die.at(self.seconds, false),
+    fn locals(&self, model: &Model, set: &BodySet) -> Vec<LocalPose> {
+        let posture = usize::from(self.action.stance == Stance::Crouched);
+        let mut locals = match (self.action.stance, self.action.hands) {
+            (Stance::Dead, _) => model.die.at(self.seconds, false),
+            (_, Hands::Holding) => set.poses[posture].at(self.seconds, true),
+            (_, Hands::Firing) => set.fire[posture].at(self.shots.since.unwrap_or_default(), false),
+            (_, Hands::Reloading) => {
+                set.reload[posture].at(self.grip.reload.unwrap_or_default(), false)
+            }
         };
         if let Some(mut legs) = self.legs(model) {
             // Most of these clips carry the character along; the game's own
@@ -288,9 +350,6 @@ impl Animator {
                 }
             }
         }
-        match &self.fade {
-            Some((from, time)) => blend(from, &locals, time / FADE_SECONDS),
-            None => locals,
-        }
+        self.fade.mix(locals, FADE_SECONDS)
     }
 }

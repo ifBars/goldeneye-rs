@@ -71,6 +71,8 @@ pub struct Controller {
     views: [split::PlayerView; split::MAX_PLAYERS],
     /// Local players in the current or latest session.
     players: usize,
+    /// Who each player is in a match.
+    characters: [crate::character::CharacterSource; 2],
     /// What the split-screen players chose.
     match_setup: ge_core::versus::MatchSetup,
     /// The multiplayer level the command line put in place of the chosen map.
@@ -118,6 +120,7 @@ impl Controller {
             match_setup: Default::default(),
             versus_level: None,
             duel_collect: false,
+            characters: crate::character::CharacterSource::match_defaults(),
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -132,6 +135,12 @@ impl Controller {
     pub(crate) fn with_hud_probe(mut self, probe: live_hud::probe::Script) -> Self {
         self.hud_probe = probe;
         self
+    }
+
+    /// Who each player is in the next match.
+    #[allow(dead_code, reason = "the match setup page will call it")]
+    pub fn set_characters(&mut self, characters: [crate::character::CharacterSource; 2]) {
+        self.characters = characters;
     }
 
     pub fn set_versus_level(&mut self, level: u32) {
@@ -173,6 +182,8 @@ impl Controller {
             level: self.versus_level.unwrap_or(setup.level()),
             rules: setup.rules(),
             layout: setup.split,
+            guns: self.starting_ids(players),
+            characters: self.characters.clone(),
         };
         let result = self.start_recovering(request, move |path, request, identity| {
             let attempt = world_hooks.begin(identity)?;
@@ -474,7 +485,7 @@ impl Controller {
             requested_at,
             players,
             movement_probe,
-            guns: self.starting_guns(),
+            guns: self.starting_guns(self.players),
             duel_probe: self.duel_probe,
             duel_collect: self.duel_collect,
             hud_event,
@@ -557,12 +568,26 @@ impl Controller {
             .collect();
     }
 
+    /// Every gun the players start with. Any of them can end up with any.
+    fn starting_ids(&self, players: usize) -> Vec<ge_core::combat::GunId> {
+        let mut ids = Vec::new();
+        for guns in self.starting_guns(players).iter().flatten() {
+            for id in guns.guns().iter().map(ge_core::combat::Gun::id) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
+    }
+
     fn starting_guns(
         &self,
+        players: usize,
     ) -> [Option<std::sync::Arc<ge_core::combat::Arsenal>>; split::MAX_PLAYERS] {
         self.match_setup.loadouts.map(|key| {
             let chosen = || self.loadouts.get(&key).or(self.versus_guns.as_ref());
-            let versus = (self.players > 1).then(chosen).flatten();
+            let versus = (players > 1).then(chosen).flatten();
             self.guns.as_ref().or(versus).cloned()
         })
     }

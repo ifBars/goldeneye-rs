@@ -218,6 +218,17 @@ impl Edb {
         reference: u32,
         budget: crate::skeletal_animation::Budget,
     ) -> Result<Option<crate::skeletal_animation::Animation>> {
+        self.skeletal_animation_in(reference, crate::skeletal_animation::Sections::Base, budget)
+    }
+
+    /// Like [`Self::skeletal_animation`], choosing which sections may be read.
+    /// Most first-person clips live outside the base section.
+    pub fn skeletal_animation_in(
+        &self,
+        reference: u32,
+        sections: crate::skeletal_animation::Sections,
+        budget: crate::skeletal_animation::Budget,
+    ) -> Result<Option<crate::skeletal_animation::Animation>> {
         ensure!(
             self.header.version == 263,
             "skeletal animation requires supported EDB version"
@@ -228,6 +239,7 @@ impl Edb {
             self.header.hash,
             self.header.payload_bytes,
             reference,
+            sections,
             budget,
         )
     }

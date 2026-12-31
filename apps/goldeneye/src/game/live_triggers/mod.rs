@@ -14,7 +14,7 @@ mod sequence;
 mod target;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
@@ -177,6 +177,20 @@ pub(super) struct LiveTriggers {
 }
 
 impl LiveTriggers {
+    /// Each gun a trigger can give, in a steady order.
+    pub fn gun_ids(&self) -> Vec<ge_core::combat::GunId> {
+        let guns = self.level.guns.values();
+        let ids: BTreeSet<_> = guns
+            .map(|gun| (gun.inventory_key, gun.attachments))
+            .collect();
+        ids.into_iter()
+            .map(|(inventory_key, attachments)| ge_core::combat::GunId {
+                inventory_key,
+                attachments,
+            })
+            .collect()
+    }
+
     pub fn new(graph: Graph, level: Level, objectives: Option<ObjectiveRegistry>) -> Self {
         let mut runtime = Runtime::new(graph, Kinds::tutorial());
         runtime.set_halt_policy(HaltPolicy::Continue);

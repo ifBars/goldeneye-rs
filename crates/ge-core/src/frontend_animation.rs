@@ -948,7 +948,7 @@ fn apply_tracks(
     Ok(())
 }
 
-fn multiply(a: &[f32; 16], b: &[f32; 16]) -> Result<[f32; 16]> {
+pub fn multiply(a: &[f32; 16], b: &[f32; 16]) -> Result<[f32; 16]> {
     let value = std::array::from_fn(|index| {
         let row = index % 4;
         let col = index / 4 * 4;
