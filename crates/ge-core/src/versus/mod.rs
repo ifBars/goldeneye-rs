@@ -37,6 +37,8 @@ pub enum Radar {
 /// Match settings. `None` turns the matching rule off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rules {
+    /// Golden Gun has no rules of its own yet and plays like Conflict.
+    pub mode: Mode,
     pub players: usize,
     /// First player whose score reaches this wins. Unused while `lives` is set.
     pub target_score: i32,
@@ -63,6 +65,7 @@ impl Rules {
     /// Two-player defaults: the original's values, with an authored spawn
     /// protection.
     pub const DEFAULT: Self = Self {
+        mode: Mode::Conflict,
         players: 2,
         target_score: 10,
         lives: None,

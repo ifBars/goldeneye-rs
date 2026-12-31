@@ -6,21 +6,24 @@
 use super::{Radar, Rules, VersusMap};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
+    #[default]
     Conflict,
+    GoldenGun,
     YouOnlyLiveTwice,
 }
 
 impl Mode {
-    /// Golden Gun belongs between these two; its rules are not built yet. The
-    /// original skips Team Conflict for two players.
+    /// The modes on offer. Golden Gun belongs between these two once its rules
+    /// exist. The original skips Team Conflict for two players.
     pub const ALL: [Self; 2] = [Self::Conflict, Self::YouOnlyLiveTwice];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Conflict => "Conflict",
+            Self::GoldenGun => "Golden Gun",
             Self::YouOnlyLiveTwice => "You Only Live Twice",
         }
     }
@@ -133,9 +136,12 @@ impl Default for MatchSetup {
 }
 
 impl MatchSetup {
-    /// Replaces any number the menu does not offer with its default.
+    /// Replaces a mode or number the menu does not offer with its default.
     pub fn repaired(mut self) -> Self {
         let default = Self::default();
+        if !Mode::ALL.contains(&self.mode) {
+            self.mode = default.mode;
+        }
         if !score_limits().contains(&self.score_limit) {
             self.score_limit = default.score_limit;
         }
@@ -153,12 +159,14 @@ impl MatchSetup {
     pub const fn level(&self) -> u32 {
         match (self.map, self.mode) {
             (VersusMap::Archives, Mode::Conflict) => 0x01a2_0023,
+            (map, Mode::GoldenGun) => map.golden_gun_level(),
             (map, _) => map.level(),
         }
     }
 
     pub fn rules(&self) -> Rules {
         Rules {
+            mode: self.mode,
             target_score: i32::from(self.score_limit),
             lives: (self.mode == Mode::YouOnlyLiveTwice).then(|| u32::from(self.lives)),
             time_limit_seconds: self

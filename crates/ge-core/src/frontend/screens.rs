@@ -51,7 +51,7 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
 /// The characters row needs a list to choose from.
 pub(super) fn split_screen_setup(mode: Mode, characters: bool) -> Vec<Action> {
     let limit = match mode {
-        Mode::Conflict => Choice::ScoreLimit,
+        Mode::Conflict | Mode::GoldenGun => Choice::ScoreLimit,
         Mode::YouOnlyLiveTwice => Choice::Lives,
     };
     let choices = [

@@ -77,3 +77,17 @@ fn only_conflict_on_archives_loads_the_two_player_level() {
     setup.mode = Mode::YouOnlyLiveTwice;
     assert_eq!(setup.level(), 0x01a2_0009);
 }
+
+#[test]
+fn golden_gun_has_its_own_levels_and_waits_for_its_rules() {
+    let mut setup = MatchSetup {
+        mode: Mode::GoldenGun,
+        ..MatchSetup::default()
+    };
+    assert_eq!(setup.rules().mode, Mode::GoldenGun);
+    for map in VersusMap::ALL {
+        setup.map = map;
+        assert_ne!(setup.level(), map.level());
+    }
+    assert_eq!(setup.repaired().mode, Mode::Conflict);
+}

@@ -60,4 +60,20 @@ impl VersusMap {
             Self::Jungle => 0x01a2_002f,
         }
     }
+
+    /// The map's own level for Golden Gun.
+    pub const fn golden_gun_level(self) -> u32 {
+        match self {
+            Self::Archives => 0x01a2_000a,
+            Self::Memorial => 0x01a2_0004,
+            Self::Nightclub => 0x01a2_0002,
+            Self::Station => 0x01a2_0006,
+            Self::Facility => 0x01a2_000e,
+            Self::Industrial => 0x01a2_0034,
+            Self::Docks => 0x01a2_002d,
+            Self::Outpost => 0x01a2_0033,
+            Self::Sewer => 0x01a2_0010,
+            Self::Jungle => 0x01a2_0030,
+        }
+    }
 }
