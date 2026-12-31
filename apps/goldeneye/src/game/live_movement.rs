@@ -372,7 +372,8 @@ impl LiveMovement {
     pub fn feet(&mut self) -> super::sounds::Feet {
         super::sounds::Feet {
             at: self.evidence.after,
-            grounded: self.evidence.last_contact_word & CONTACT_GROUND != 0,
+            // A slope can lose the ground contact of a walking player.
+            grounded: !self.fall.falling(),
             crouched: self.crouch.crouched(),
             landing: self.fall.take_landing(),
         }

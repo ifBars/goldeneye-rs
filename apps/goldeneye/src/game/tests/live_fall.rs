@@ -2,7 +2,8 @@ use super::*;
 use ge_core::movement::body::CONTACT_GROUND;
 
 const DT: f32 = 0.05;
-const RUN: Vec4 = [4., 0., 1., 0.];
+/// The velocity of a runner who fell off an edge.
+const RUN: Vec4 = [4., -10., 1., 0.];
 
 fn body(contact: u16, speed: f32) -> PathBody {
     PathBody {
@@ -62,7 +63,7 @@ fn a_longer_fall_keeps_the_velocity_it_started_with() {
         fall.observe(&body(0, -10.), RUN, DT);
     }
     assert_eq!(fall.displacement(0.5), Some([2., 0., 0.5, 0.]));
-    fall.observe(&body(0, -10.), [-9., -9., -9., 0.], DT);
+    fall.observe(&body(0, -10.), [-9., -10., -9., 0.], DT);
     assert_eq!(fall.displacement(0.5), Some([2., 0., 0.5, 0.]));
     fall.observe(&body(CONTACT_GROUND, 0.), ZERO, DT);
     assert_eq!(fall.displacement(0.5), None);
@@ -111,4 +112,18 @@ fn only_a_real_fall_lands_and_a_deep_one_lands_hard() {
     drop(&mut fall, 4.);
     assert_eq!(fall.take_landing(), Some(Landing { hard: true }));
     assert_eq!(fall.take_landing(), None);
+}
+
+#[test]
+fn a_slope_without_ground_contact_is_not_a_fall() {
+    let mut fall = LiveFall::default();
+    // Climbing, then held in place, while the vertical speed runs away.
+    for frame in 0..200_u8 {
+        let up = if frame < 100 { 1. } else { 0. };
+        let speed = -30. * DT * f32::from(frame);
+        fall.observe(&body(0, speed), [2., up, 0., 0.], DT);
+        assert!(!fall.falling());
+    }
+    fall.observe(&body(CONTACT_GROUND, 0.), ZERO, DT);
+    assert_eq!(fall.take_damage(), None);
 }

@@ -455,3 +455,32 @@ fn reached_play_animation_headers_and_each_array_are_bounded() {
     command.address = usize::MAX;
     assert!(command.play_animation(3).is_err());
 }
+
+#[test]
+fn an_event_is_timed_from_the_start_of_its_script() {
+    const EVENT: u32 = 0x1600_0001;
+    let mut data = vec![0; 0x100];
+    word(&mut data, 0, 0x300);
+    word(&mut data, 0x0c, 20f32.to_bits());
+    // Another opcode with the same word, another event, then the event twice.
+    for (index, (opcode, start, event)) in [
+        (0x7e, 1, EVENT),
+        (0x0b, 2, 0x1600_0002),
+        (0x0b, 30, EVENT),
+        (0x0b, 40, EVENT),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = 0x44 + index * 0x14;
+        data[at..at + 2].copy_from_slice(&[opcode, 0x14]);
+        u16_at(&mut data, at + 4, start);
+        word(&mut data, at + 0x0c, event);
+    }
+    data[0x44 + 4 * 0x14] = 0x12;
+    let seconds = |data: &[u8], event| read_at(data, 0).unwrap().event_seconds(event, 8);
+    assert_eq!(seconds(&data, EVENT).unwrap(), Some(1.5));
+    assert_eq!(seconds(&data, 0x1600_0003).unwrap(), None);
+    word(&mut data, 0x0c, 0);
+    assert!(seconds(&data, EVENT).is_err());
+}
