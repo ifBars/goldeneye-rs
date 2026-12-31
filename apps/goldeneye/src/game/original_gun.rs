@@ -10,7 +10,7 @@ use ge_core::combat::{
     Arsenal, Falloff, FireMode, Gun, GunId, Handling, STAND_IN_PISTOL, Steadiness, WeaponSpec,
 };
 
-use crate::mission::resource;
+use crate::{hud::TextSource, mission::resource};
 
 const ROW_LIMIT: usize = 4096;
 const RESOURCE_LIMIT: u32 = 16 * 1024 * 1024;
@@ -46,6 +46,7 @@ impl StartingGuns {
     /// for every spawn.
     pub fn load(self, assets: &mut GameAssets) -> Result<Arsenal> {
         let single = |row_key| Loadout {
+            label: 0,
             main: LoadoutGun {
                 row_key,
                 attachment_flags: 0,
@@ -63,10 +64,28 @@ impl StartingGuns {
                     .context("the default loadout is absent")?
             }
         };
-        let guns = resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?;
-        let arms = arms(assets);
+        Sheets::load(assets)?.arsenal(loadout)
+    }
+}
+
+/// Where the guns' numbers come from.
+struct Sheets {
+    guns: Edb,
+    arms: Result<Arms>,
+}
+
+impl Sheets {
+    fn load(assets: &mut GameAssets) -> Result<Self> {
+        Ok(Self {
+            guns: resource::load(assets, weapon_metadata::RESOURCE, RESOURCE_LIMIT)?,
+            arms: arms(assets),
+        })
+    }
+
+    fn arsenal(&self, loadout: Loadout) -> Result<Arsenal> {
         let handling = |id: GunId| {
-            arms.as_ref()
+            self.arms
+                .as_ref()
                 .map_err(|error| anyhow!("{error:#}"))
                 .and_then(|arms| arms.handling(id))
                 .unwrap_or_else(|error| {
@@ -79,10 +98,74 @@ impl StartingGuns {
         };
         arsenal(
             loadout,
-            |row_key| weapon_metadata::find_combat_row(&guns, row_key, ROW_LIMIT),
+            |row_key| weapon_metadata::find_combat_row(&self.guns, row_key, ROW_LIMIT),
             handling,
         )
     }
+}
+
+/// Whether a gun plays right here, its attachment included. The menu offers a
+/// loadout only when both its guns do. Missing are pellets, single-shell
+/// reloads, scopes and launchers.
+fn plays_right(gun: LoadoutGun) -> bool {
+    const GUNS: [u32; 12] = [
+        0x4b00_0009, // P99
+        0x4b00_000d, // AK-47
+        0x4b00_000f, // Hawksman M5A
+        0x4b00_0010, // Sigmus 9
+        0x4b00_001d, // Anova DP3
+        0x4b00_001e, // Wolfe .44
+        0x4b00_001f, // Vargen FH-7
+        0x4b00_002d, // Torka T3
+        0x4b00_002e, // Kunara V
+        0x4b00_002f, // Sigmus
+        0x4b00_0031, // Strata SV-400
+        0x4b00_0037, // Ivana Spec-R
+    ];
+    // These change no number; their look and sound are missing.
+    const SILENCER: u32 = 0x8;
+    const REFLEX_SIGHT: u32 = 0x10;
+    gun.attachment_flags & !(SILENCER | REFLEX_SIGHT) == 0 && GUNS.contains(&gun.row_key)
+}
+
+fn offered(loadout: &Loadout) -> bool {
+    plays_right(loadout.main) && loadout.sidearm.is_none_or(plays_right)
+}
+
+/// One loadout a split-screen player can pick.
+pub struct Choice {
+    pub key: u32,
+    pub name: String,
+    pub guns: Arsenal,
+}
+
+/// The original menu's loadouts whose guns all play right, in its order. One
+/// that cannot be read is reported and left out.
+pub fn choices(assets: &mut GameAssets) -> Result<Vec<Choice>> {
+    let table = resource::load(assets, LOADOUT_RESOURCE, RESOURCE_LIMIT)?;
+    let text = assets.load_edb("o_text.edb")?;
+    let sheets = Sheets::load(assets)?;
+    let choice = |key| -> Result<Option<Choice>> {
+        let loadout =
+            weapon_metadata::find_loadout(&table, key, ROW_LIMIT)?.context("the row is absent")?;
+        let name = text
+            .units(loadout.label)?
+            .context("the loadout has no name")?;
+        let choice = Choice {
+            key,
+            name: String::from_utf16(&name)?,
+            guns: sheets.arsenal(loadout)?,
+        };
+        // Checked last, so that a run reports every row it cannot read.
+        Ok(offered(&loadout).then_some(choice))
+    };
+    Ok(weapon_metadata::SPLIT_SCREEN_LOADOUTS
+        .filter_map(|key| {
+            choice(key)
+                .inspect_err(|error| eprintln!("loadout {key:08x} is not offered: {error:#}"))
+                .ok()?
+        })
+        .collect())
 }
 
 /// The arm animations, which time reloads and switches.

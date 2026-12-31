@@ -23,9 +23,8 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
         ],
         // Host pages, not source menus.
         Screen::Multiplayer => &[Action::SplitScreen],
-        // Its rows depend on the choices; see `split_screen_setup`.
-        Screen::SplitScreenSetup => &[],
-        Screen::SplitScreenCharacters => &[Action::PlayerCharacter(0), Action::PlayerCharacter(1)],
+        // Their rows depend on more; see the functions below.
+        Screen::SplitScreenSetup | Screen::SplitScreenPlayers => &[],
         Screen::Options => &[
             Action::ControlSettings,
             Action::ScreenSettings,
@@ -48,8 +47,8 @@ pub(super) fn actions(screen: Screen) -> &'static [Action] {
     }
 }
 
-/// The characters row needs a list to choose from.
-pub(super) fn split_screen_setup(mode: Mode, characters: bool) -> Vec<Action> {
+/// Without `players`, the page for each player has nothing to choose.
+pub(super) fn split_screen_setup(mode: Mode, players: bool) -> Vec<Action> {
     let limit = match mode {
         Mode::Conflict | Mode::GoldenGun => Choice::ScoreLimit,
         Mode::YouOnlyLiveTwice => Choice::Lives,
@@ -64,7 +63,19 @@ pub(super) fn split_screen_setup(mode: Mode, characters: bool) -> Vec<Action> {
     ];
     std::iter::once(Action::StartMatch)
         .chain(choices.map(Action::MatchChoice))
-        .chain(characters.then_some(Action::MatchCharacters))
+        .chain(players.then_some(Action::MatchPlayers))
+        .collect()
+}
+
+pub(super) fn split_screen_players(characters: bool, loadouts: bool) -> Vec<Action> {
+    (0..2)
+        .flat_map(|player| {
+            [
+                characters.then_some(Action::PlayerCharacter(player)),
+                loadouts.then_some(Action::PlayerLoadout(player)),
+            ]
+        })
+        .flatten()
         .collect()
 }
 
@@ -73,7 +84,7 @@ pub(super) const fn destination(action: Action) -> Screen {
         Action::NewGame => Screen::NewGameDifficulty,
         Action::Multiplayer => Screen::Multiplayer,
         Action::SplitScreen => Screen::SplitScreenSetup,
-        Action::MatchCharacters => Screen::SplitScreenCharacters,
+        Action::MatchPlayers => Screen::SplitScreenPlayers,
         Action::Options => Screen::Options,
         Action::ControlSettings => Screen::ControlSettings,
         Action::ScreenSettings => Screen::ScreenSettings,

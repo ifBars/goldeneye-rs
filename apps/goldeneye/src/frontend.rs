@@ -400,7 +400,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.settings_file.as_deref(),
         interactive,
     ));
-    let session = crate::menu::session::Session::open(
+    let mut session = crate::menu::session::Session::open(
         options.settings_file,
         saved_setup,
         options.menu_inputs,
@@ -432,6 +432,10 @@ pub fn run(options: PlayOptions) -> Result<()> {
             crate::game::original_gun::stand_in()?
         }
     };
+    let loadouts = crate::game::original_gun::choices(&mut source).unwrap_or_else(|error| {
+        eprintln!("loadouts are unavailable: {error:#}");
+        Vec::new()
+    });
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -444,6 +448,20 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_guns);
+    session.state.set_loadouts(
+        loadouts
+            .iter()
+            .map(|loadout| ge_core::versus::Listed {
+                key: loadout.key,
+                name: loadout.name.clone(),
+            })
+            .collect(),
+    );
+    game.set_loadouts(
+        loadouts
+            .into_iter()
+            .map(|loadout| (loadout.key, loadout.guns)),
+    );
     game.set_duel_probe(options.dev_versus_duel);
     if let Some(level) = options.versus_level {
         game.set_versus_level(level);

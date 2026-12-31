@@ -163,7 +163,7 @@ impl LoadedMission {
                 _ => continue,
             };
             // A match hands out weapons with its spawns.
-            if let (None, false, Some(guns)) = (&self.versus, weapon.armed(), &request.guns) {
+            if let (None, false, Some(guns)) = (&self.versus, weapon.armed(), &request.guns[slot]) {
                 weapon.equip(guns.as_ref().clone());
             }
             let acts = can_act(slot);
@@ -284,7 +284,7 @@ impl LoadedMission {
         for &event in &events {
             if let ge_core::versus::Event::Spawned { slot, pose } = event {
                 self.place_player(slot, pose.position, pose.yaw)?;
-                if let Some(guns) = &request.guns {
+                if let Some(guns) = &request.guns[slot] {
                     self.weapons[slot].equip(guns.as_ref().clone());
                 }
                 spawned = true;

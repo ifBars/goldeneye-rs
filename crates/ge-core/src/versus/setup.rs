@@ -62,9 +62,9 @@ impl SplitLayout {
     }
 }
 
-/// A character on offer, as the host read it from the disc.
+/// A character or loadout on offer, as the host read it from the disc.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Character {
+pub struct Listed {
     pub key: u32,
     pub name: String,
 }
@@ -104,6 +104,9 @@ fn score_limits() -> Vec<u8> {
 /// first group instead.
 const DEFAULT_CHARACTERS: [u32; 2] = [0x4d00_01fe, 0x4d00_01fd];
 
+/// The first in the original's list, on which everyone starts.
+const DEFAULT_LOADOUT: u32 = 0x7d09_001f;
+
 /// Missing fields load as their defaults, so that a file saved by an older
 /// build still opens. Call [`Self::repaired`] on anything read from outside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +121,8 @@ pub struct MatchSetup {
     pub radar: Radar,
     /// Each player's character, by its key in the disc's table.
     pub characters: [u32; 2],
+    /// Each player's loadout, by its key on the disc.
+    pub loadouts: [u32; 2],
 }
 
 impl Default for MatchSetup {
@@ -131,6 +136,7 @@ impl Default for MatchSetup {
             split: SplitLayout::TopBottom,
             radar: Radar::Always,
             characters: DEFAULT_CHARACTERS,
+            loadouts: [DEFAULT_LOADOUT; 2],
         }
     }
 }
@@ -179,7 +185,7 @@ impl MatchSetup {
 
     /// Moves a player's character one place in the list, which goes round. As in
     /// the original, two players cannot be the same character.
-    pub fn adjust_character(&mut self, player: usize, list: &[Character], forward: bool) -> bool {
+    pub fn adjust_character(&mut self, player: usize, list: &[Listed], forward: bool) -> bool {
         let others: Vec<_> = (0..self.characters.len())
             .filter(|&other| other != player)
             .map(|other| self.characters[other])
@@ -192,9 +198,27 @@ impl MatchSetup {
         }
     }
 
+    /// Moves a player's loadout one place in the list, which goes round.
+    pub fn adjust_loadout(&mut self, player: usize, list: &[Listed], forward: bool) -> bool {
+        let keys: Vec<_> = list.iter().map(|loadout| loadout.key).collect();
+        match self.loadouts.get_mut(player) {
+            Some(key) if !keys.is_empty() => step(&keys, key, forward, true),
+            _ => false,
+        }
+    }
+
+    /// Goes back to the default loadout where a pick is not in the list.
+    pub fn keep_loadouts_from(&mut self, list: &[Listed]) {
+        for key in &mut self.loadouts {
+            if list.iter().all(|loadout| loadout.key != *key) {
+                *key = DEFAULT_LOADOUT;
+            }
+        }
+    }
+
     /// Goes back to the default characters unless both picks are in the list
     /// and differ.
-    pub fn keep_characters_from(&mut self, list: &[Character]) {
+    pub fn keep_characters_from(&mut self, list: &[Listed]) {
         let listed = |key: &u32| list.iter().any(|character| character.key == *key);
         let [first, second] = &self.characters;
         if first == second || !listed(first) || !listed(second) {

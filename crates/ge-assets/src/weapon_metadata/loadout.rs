@@ -4,6 +4,8 @@ use anyhow::{Context, Result, bail, ensure};
 
 pub const LOADOUT_RESOURCE: u32 = 0x0109_003c;
 pub const LOADOUT_SHEET: u32 = 0x1400_0038;
+/// The ready-made loadouts of the split-screen menu, in its order.
+pub const SPLIT_SCREEN_LOADOUTS: std::ops::RangeInclusive<u32> = 0x7d09_001f..=0x7d09_002d;
 const ROW_BYTES: usize = 0x28;
 
 /// One granted gun, with a full magazine and reserve.
@@ -17,6 +19,8 @@ pub struct LoadoutGun {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Loadout {
+    /// `+0x04`: text token of the line a menu shows, both guns included.
+    pub label: u32,
     /// `+0x08` and `+0x1c`: granted first and in hand.
     pub main: LoadoutGun,
     /// `+0x0c` and `+0x20`.
@@ -47,6 +51,7 @@ pub fn find_loadout(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<L
             continue;
         }
         return Ok(Some(Loadout {
+            label: row[1],
             main: gun(row[2], row[7])?.context("loadout has no main gun")?,
             sidearm: gun(row[3], row[8])?,
         }));

@@ -5,7 +5,7 @@ mod model;
 mod screens;
 pub mod settings;
 
-use crate::versus::{Character, MatchSetup};
+use crate::versus::{Listed, MatchSetup};
 pub use model::{Action, Command, Effect, Input, Item, Screen};
 use serde::Serialize;
 pub use settings::{Setting, Settings};
@@ -19,7 +19,9 @@ pub struct State {
     settings: Settings,
     match_setup: MatchSetup,
     #[serde(skip)]
-    characters: Vec<Character>,
+    characters: Vec<Listed>,
+    #[serde(skip)]
+    loadouts: Vec<Listed>,
     // Navigation records selections at every depth, including unavailable pages.
     parents: Vec<(Screen, usize)>,
     /// Ephemeral host work is neither persisted menu state nor audio metadata.
@@ -45,6 +47,7 @@ impl State {
             settings,
             match_setup: MatchSetup::default(),
             characters: Vec::new(),
+            loadouts: Vec::new(),
             parents: Vec::new(),
             command: None,
             command_submitted: false,
@@ -72,29 +75,44 @@ impl State {
         self.match_setup = setup;
     }
 
-    /// The characters on offer. Without any, the setup page has no row for
-    /// them.
-    pub fn set_characters(&mut self, characters: Vec<Character>) {
+    /// The characters on offer. Without any, there is no row for them.
+    pub fn set_characters(&mut self, characters: Vec<Listed>) {
         self.match_setup.keep_characters_from(&characters);
         self.characters = characters;
     }
 
+    /// The loadouts on offer. Fewer than two leave nothing to choose, so there
+    /// is no row for them.
+    pub fn set_loadouts(&mut self, loadouts: Vec<Listed>) {
+        self.match_setup.keep_loadouts_from(&loadouts);
+        self.loadouts = loadouts;
+    }
+
     fn actions(&self) -> Cow<'static, [Action]> {
-        if self.screen == Screen::SplitScreenSetup {
-            let characters = !self.characters.is_empty();
-            return screens::split_screen_setup(self.match_setup.mode, characters).into();
+        let (characters, loadouts) = (!self.characters.is_empty(), self.loadouts.len() > 1);
+        match self.screen {
+            Screen::SplitScreenSetup => {
+                let players = characters || loadouts;
+                screens::split_screen_setup(self.match_setup.mode, players).into()
+            }
+            Screen::SplitScreenPlayers => {
+                screens::split_screen_players(characters, loadouts).into()
+            }
+            screen => screens::actions(screen).into(),
         }
-        screens::actions(self.screen).into()
     }
 
     fn choice(&self, action: Action) -> Option<String> {
+        let name = |list: &[Listed], keys: [u32; 2], player: usize| {
+            let key = *keys.get(player)?;
+            let listed = list.iter().find(|one| one.key == key);
+            Some(listed.map_or_else(String::new, |one| one.name.clone()))
+        };
+        let setup = &self.match_setup;
         match action {
-            Action::MatchChoice(choice) => Some(self.match_setup.value(choice)),
-            Action::PlayerCharacter(player) => {
-                let key = *self.match_setup.characters.get(player)?;
-                let listed = self.characters.iter().find(|one| one.key == key);
-                Some(listed.map_or_else(String::new, |one| one.name.clone()))
-            }
+            Action::MatchChoice(choice) => Some(setup.value(choice)),
+            Action::PlayerCharacter(player) => name(&self.characters, setup.characters, player),
+            Action::PlayerLoadout(player) => name(&self.loadouts, setup.loadouts, player),
             _ => None,
         }
     }
@@ -269,6 +287,10 @@ impl State {
             Action::PlayerCharacter(player) => {
                 self.match_setup
                     .adjust_character(player, &self.characters, forward)
+            }
+            Action::PlayerLoadout(player) => {
+                self.match_setup
+                    .adjust_loadout(player, &self.loadouts, forward)
             }
             _ => return None,
         };

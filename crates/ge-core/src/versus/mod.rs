@@ -15,7 +15,7 @@ mod spawn;
 use anyhow::{Result, ensure};
 pub use ending::Choice as EndingChoice;
 pub use map::VersusMap;
-pub use setup::{Character, Choice, MatchSetup, Mode, SplitLayout};
+pub use setup::{Choice, Listed, MatchSetup, Mode, SplitLayout};
 pub use spawn::Pose;
 
 /// A player at or below this fraction of full health dies, as in the original.

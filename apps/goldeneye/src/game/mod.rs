@@ -75,6 +75,8 @@ pub struct Controller {
     guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// The guns split-screen players carry when no others are chosen.
     versus_guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
+    /// The loadouts split-screen players choose from, by key.
+    loadouts: std::collections::BTreeMap<u32, std::sync::Arc<ge_core::combat::Arsenal>>,
     duel_probe: bool,
     frame: frame::Evidence,
     next_identity: u64,
@@ -103,6 +105,7 @@ impl Controller {
             hud_probe: Default::default(),
             guns: None,
             versus_guns: None,
+            loadouts: Default::default(),
             duel_probe: false,
             match_setup: Default::default(),
             versus_level: None,
@@ -444,11 +447,7 @@ impl Controller {
             requested_at,
             players,
             movement_probe,
-            guns: self
-                .guns
-                .as_ref()
-                .or(self.versus_guns.as_ref().filter(|_| self.players > 1))
-                .cloned(),
+            guns: self.starting_guns(),
             duel_probe: self.duel_probe,
             hud_event,
         }) {
@@ -492,6 +491,27 @@ impl Controller {
     /// The gun split-screen players carry.
     pub fn arm_versus(&mut self, guns: ge_core::combat::Arsenal) {
         self.versus_guns = Some(std::sync::Arc::new(guns));
+    }
+
+    /// The loadouts the menu's choice picks from. Others get
+    /// [`Self::arm_versus`]'s guns.
+    pub fn set_loadouts(
+        &mut self,
+        loadouts: impl Iterator<Item = (u32, ge_core::combat::Arsenal)>,
+    ) {
+        self.loadouts = loadouts
+            .map(|(key, guns)| (key, std::sync::Arc::new(guns)))
+            .collect();
+    }
+
+    fn starting_guns(
+        &self,
+    ) -> [Option<std::sync::Arc<ge_core::combat::Arsenal>>; split::MAX_PLAYERS] {
+        self.match_setup.loadouts.map(|key| {
+            let chosen = || self.loadouts.get(&key).or(self.versus_guns.as_ref());
+            let versus = (self.players > 1).then(chosen).flatten();
+            self.guns.as_ref().or(versus).cloned()
+        })
     }
 
     /// Hands every player this gun at the start and after each respawn.
