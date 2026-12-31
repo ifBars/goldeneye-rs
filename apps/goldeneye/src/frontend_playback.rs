@@ -30,8 +30,7 @@ pub struct Evidence {
     pub intro_cue_voices: u64,
     pub intro_cue_gain: Option<f32>,
     pub menu_audio: Option<crate::menu::audio::MenuAudioEvidence>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub game_audio: Option<crate::game_audio::Evidence>,
+    pub game_audio: crate::game_audio::Evidence,
     pub menu_effect_requests: BTreeMap<&'static str, u64>,
     pub scope: &'static str,
 }
@@ -66,8 +65,8 @@ pub struct Playback {
     menu_audio: Option<crate::menu::audio::MenuAudio>,
     menu_effect_requests: BTreeMap<&'static str, u64>,
     settings: ge_core::frontend::Settings,
-    /// In-game sounds; `None` when muted.
-    game_audio: Option<crate::game_audio::GameAudio>,
+    /// In-game sounds. Muted, it has no output to play on and only counts.
+    game_audio: crate::game_audio::GameAudio,
     /// Output devices reopened after failing during a game.
     reopened: u32,
 }
@@ -161,7 +160,7 @@ impl Playback {
         } else {
             Some(crate::menu::audio::MenuAudio::load(&disc)?)
         };
-        let game_audio = (!muted).then(|| crate::game_audio::GameAudio::new(disc.clone()));
+        let game_audio = crate::game_audio::GameAudio::new(disc.clone());
         Ok(Self {
             sequence,
             player: Player::new(disc, catalog.clips)?,
@@ -274,9 +273,7 @@ impl Playback {
         }
     }
     pub fn enter_level(&mut self, sound_banks: Vec<u32>) {
-        if let Some(game) = &mut self.game_audio {
-            game.enter_level(sound_banks);
-        }
+        self.game_audio.enter_level(sound_banks);
     }
     /// Plays what a mission frame made audible. Never fails the frame.
     pub fn game_sounds(
@@ -284,11 +281,9 @@ impl Playback {
         events: &[ge_core::sound::SoundEvent],
         listeners: &[ge_core::sound::Listener],
     ) {
-        let (Some(game), Some(audio)) = (&mut self.game_audio, &mut self.audio) else {
-            return;
-        };
-        game.play(events, listeners, audio);
+        self.game_audio.play(events, listeners, self.audio.as_mut());
         if !events.is_empty()
+            && let Some(audio) = &mut self.audio
             && let Err(error) = audio.set_paused(self.paused)
         {
             eprintln!("in-game sound not started: {error:#}");
@@ -457,7 +452,7 @@ impl Playback {
             intro_cue_voices: self.intro_cue_voices,
             intro_cue_gain: self.intro_cue_gain,
             menu_audio: self.menu_audio.as_ref().map(|a| a.evidence()),
-            game_audio: self.game_audio.as_ref().map(|a| a.evidence()),
+            game_audio: self.game_audio.evidence(),
             menu_effect_requests: self.menu_effect_requests.clone(),
             scope: "Native media timeline and PCM submission diagnostics. Audio clock is host output submission, not measured speaker latency; exact original transitions, fades and reference synchronization remain unverified.",
         })

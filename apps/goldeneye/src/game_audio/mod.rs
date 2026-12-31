@@ -2,8 +2,8 @@
 //! existing audio output, once each, for the players sharing its speakers.
 //!
 //! Every failure here is silence: a sound that is unknown, still decoding or
-//! unreadable is counted and skipped. Under `--mute` this owner is never made,
-//! so nothing is decoded and no device is opened.
+//! unreadable is counted and skipped. Under `--mute` there is no output:
+//! sounds load and are counted for the report, and nothing can be heard.
 mod choices;
 mod library;
 mod program;
@@ -45,10 +45,32 @@ pub struct Evidence {
     pub no_free_voice: u64,
     pub decoded_sounds: usize,
     pub missing_sounds: Vec<String>,
+    /// How each kind of event was answered.
+    pub cues: BTreeMap<String, CueCount>,
+    /// Every sound asked for, by resource.
+    pub sounds: BTreeMap<String, SoundReport>,
     pub scope: &'static str,
 }
 
-const SCOPE: &str = "In-game cues on the host mixer. Layer choice, volumes, pitch, ranges and the nearest-listener rule follow the source. The falloff bend is a fit, footstep timing, stereo placement and random numbers are host stand-ins, and cues without a ready source sound use authored noises.";
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct CueCount {
+    pub events: u64,
+    /// Events answered with at least one sound of the supplied image.
+    pub source: u64,
+    pub stand_in: u64,
+    pub silent: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SoundReport {
+    pub loaded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Events that called for it, ready or not.
+    pub triggered: u64,
+}
+
+const SCOPE: &str = "In-game cues on the host mixer. Layer choice, volumes, pitch, ranges and the nearest-listener rule follow the source. The falloff bend is a fit, footstep timing, stereo placement and random numbers are host stand-ins, and cues without a ready source sound use authored noises. Without an output, started counts the voices that would have played.";
 
 pub struct GameAudio {
     library: Library,
@@ -59,6 +81,7 @@ pub struct GameAudio {
     cached_samples: usize,
     stand_ins: BTreeMap<stand_in::Kind, Program>,
     random: Random,
+    reports: BTreeMap<u32, SoundReport>,
     evidence: Evidence,
 }
 
@@ -72,6 +95,7 @@ impl GameAudio {
             cached_samples: 0,
             stand_ins: BTreeMap::new(),
             random: Random::default(),
+            reports: BTreeMap::new(),
             evidence: Evidence {
                 scope: SCOPE,
                 ..Evidence::default()
@@ -94,24 +118,31 @@ impl GameAudio {
         }
     }
 
-    pub fn play(&mut self, events: &[SoundEvent], ears: &[Listener], output: &mut FrontendAudio) {
+    pub fn play(&mut self, events: &[SoundEvent], ears: &[Listener], mut output: Output) {
         self.receive();
         for event in events {
             self.evidence.events += 1;
             if let Cue::StopResource { sound } = event.cue {
-                output.stop_placed(Some(sound));
+                if let Some(output) = &mut output {
+                    output.stop_placed(Some(sound));
+                }
                 continue;
             }
             if let Cue::WeaponSwitch { weapon } | Cue::Pickup { item: weapon } = event.cue {
                 self.preload(weapon);
             }
-            self.sound(event, ears, output);
+            self.sound(event, ears, &mut output);
         }
     }
 
     /// Starts every source sound of the cue that is ready, or its stand-in when
     /// none is.
-    fn sound(&mut self, event: &SoundEvent, ears: &[Listener], output: &mut FrontendAudio) {
+    fn sound(&mut self, event: &SoundEvent, ears: &[Listener], output: &mut Output) {
+        let count = |evidence: &mut Evidence, add: fn(&mut CueCount)| {
+            let cue = evidence.cues.entry(name(event.cue)).or_default();
+            add(cue);
+        };
+        count(&mut self.evidence, |cue| cue.events += 1);
         let mut stage = Stage {
             event,
             ears,
@@ -122,6 +153,7 @@ impl GameAudio {
         let mut ready = false;
         let mut loading = false;
         for (delay, sound) in self.choices.timed(event.cue) {
+            self.reports.entry(sound).or_default().triggered += 1;
             match request(&mut self.sounds, &mut self.library, sound) {
                 Slot::Ready(program) => {
                     stage.start(sound, program, delay);
@@ -132,17 +164,22 @@ impl GameAudio {
             }
         }
         if ready {
+            count(&mut self.evidence, |cue| cue.source += 1);
             return;
         }
         if let Some(kind) = stand_in::Kind::of(event.cue) {
             let program = self.stand_ins.entry(kind).or_insert_with(|| kind.program());
             stage.evidence.stand_ins += 1;
             stage.start(0, program, 0.);
-        } else if loading {
+            count(&mut self.evidence, |cue| cue.stand_in += 1);
+            return;
+        }
+        if loading {
             self.evidence.still_loading += 1;
         } else {
             self.evidence.silent += 1;
         }
+        count(&mut self.evidence, |cue| cue.silent += 1);
     }
 
     fn receive(&mut self) {
@@ -155,14 +192,18 @@ impl GameAudio {
                 }
                 Reply::Sound { sound, program } => (sound, program),
             };
+            let report = self.reports.entry(sound).or_default();
             let slot = match program {
                 Ok(program) => {
+                    report.loaded = true;
+                    report.error = None;
                     self.cached_samples += program.samples();
                     self.arrivals.push_back(sound);
                     Slot::Ready(program)
                 }
                 Err(error) => {
                     eprintln!("in-game sound {sound:#010x} unavailable: {error:#}");
+                    report.error = Some(format!("{error:#}"));
                     Slot::Missing
                 }
             };
@@ -189,21 +230,44 @@ impl GameAudio {
                 .filter(|(_, slot)| matches!(slot, Slot::Missing))
                 .map(|(sound, _)| format!("{sound:#010x}"))
                 .collect(),
+            sounds: self
+                .reports
+                .iter()
+                .map(|(sound, report)| (format!("{sound:#010x}"), report.clone()))
+                .collect(),
             ..self.evidence.clone()
         }
     }
 }
 
+/// `None` when muted or the device is gone: the work is done and counted, and
+/// nothing is played.
+type Output<'a> = Option<&'a mut FrontendAudio>;
+
+/// The cue for the report, with the resource it names.
+fn name(cue: Cue) -> String {
+    let (kind, key) = match cue {
+        Cue::Shot { weapon } => ("Shot", weapon),
+        Cue::DryFire { weapon } => ("DryFire", weapon),
+        Cue::Reload { weapon } => ("Reload", weapon),
+        Cue::WeaponSwitch { weapon } => ("WeaponSwitch", weapon),
+        Cue::Pickup { item } => ("Pickup", item),
+        Cue::Resource { sound } => ("Resource", sound),
+        other => return format!("{other:?}"),
+    };
+    format!("{kind} {key:#010x}")
+}
+
 /// Everything one event needs to start voices.
-struct Stage<'a> {
+struct Stage<'a, 'o> {
     event: &'a SoundEvent,
     ears: &'a [Listener],
-    output: &'a mut FrontendAudio,
+    output: &'a mut Output<'o>,
     random: &'a mut Random,
     evidence: &'a mut Evidence,
 }
 
-impl Stage<'_> {
+impl Stage<'_, '_> {
     fn start(&mut self, sound: u32, program: &mut Program, delay: f32) {
         let heard = match (program.range, self.event.at) {
             (Some(range), Some(at)) => hear(self.ears, at, range),
@@ -215,9 +279,9 @@ impl Stage<'_> {
         };
         let distance = (1. - heard.level) * 100.;
         for voice in program.play(heard.gains(), distance, self.random) {
-            let started =
-                self.output
-                    .play_placed(sound, voice.pcm, voice.gains, delay + voice.delay);
+            let started = self.output.as_mut().is_none_or(|output| {
+                output.play_placed(sound, voice.pcm, voice.gains, delay + voice.delay)
+            });
             if started {
                 self.evidence.started += 1;
             } else {

@@ -9,6 +9,13 @@ fn row() -> CombatRow {
         far_distance: 25.,
         far: 10.,
     };
+    let accuracy = AccuracyRow {
+        still: 80.,
+        moving: 60.,
+        kick: 30.,
+        recovery_seconds: 0.5,
+        settle_seconds: 0.25,
+    };
     CombatRow {
         inventory_key: 1,
         magazine: 8,
@@ -19,6 +26,13 @@ fn row() -> CombatRow {
         modes_raw: [0x4b10_0003, u32::MAX, u32::MAX, u32::MAX],
         single_player: damage(70.),
         multiplayer: damage(40.),
+        multiplayer_hip: accuracy,
+        multiplayer_aimed: AccuracyRow {
+            still: 100.,
+            ..accuracy
+        },
+        multiplayer_crouched_accuracy: 1.1,
+        multiplayer_aimed_view: 28.,
         reserve_key: 0,
         magazine_key: 0,
     }
@@ -30,6 +44,13 @@ fn a_row_becomes_a_weapon_with_its_multiplayer_numbers() {
     assert_eq!((spec.magazine, spec.reserve), (8, 24));
     assert_eq!((spec.shot_interval, spec.range), (0.25, 100.));
     assert_eq!(spec.mode, FireMode::Burst(3));
+    assert_eq!(spec.aimed_view, 28.);
+    assert_eq!((spec.hip.still, spec.aimed.still), (0.8, 1.));
+    assert_eq!((spec.hip.moving, spec.hip.kick), (0.6, 0.3));
+    assert_eq!(
+        (spec.hip.recovery_seconds, spec.hip.settle_seconds),
+        (0.5, 0.25)
+    );
     assert!((spec.damage.at(0.) - 0.4).abs() < 1e-6);
     assert!((spec.damage.at(30.) - 0.1).abs() < 1e-6);
     assert!(ge_core::combat::Weapon::new(spec).is_ok());
@@ -53,4 +74,35 @@ fn rows_without_a_usable_trigger_are_refused() {
     ] {
         assert!(spec(&bad).is_err());
     }
+}
+
+#[test]
+fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
+    let gun = |row_key, attachment_flags| LoadoutGun {
+        row_key,
+        attachment_flags,
+    };
+    let loadout = Loadout {
+        main: gun(20, 0x10),
+        sidearm: Some(gun(10, 0)),
+    };
+    let find = |key: u32| {
+        Ok((key != 0).then(|| CombatRow {
+            inventory_key: key + 1,
+            ..row()
+        }))
+    };
+    let guns = arsenal(loadout, find).unwrap();
+    let id = |inventory_key, attachments| GunId {
+        inventory_key,
+        attachments,
+    };
+    let ids: Vec<_> = guns.guns().iter().map(Gun::id).collect();
+    assert_eq!(ids, [id(21, 0x10), id(11, 0)]);
+    assert_eq!(guns.held().unwrap().id(), id(21, 0x10));
+    let missing = Loadout {
+        main: gun(0, 0),
+        sidearm: None,
+    };
+    assert!(arsenal(missing, find).is_err());
 }

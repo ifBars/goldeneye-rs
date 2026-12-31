@@ -2,6 +2,8 @@
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
+use super::Steadiness;
+
 /// Damage by distance, as fractions of full health: flat up to the near
 /// distance, linear to the far one and flat beyond.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -58,7 +60,16 @@ pub struct WeaponSpec {
     pub reload_time: f32,
     pub range: f32,
     pub mode: FireMode,
+    /// View angle while aiming, top to bottom, in degrees.
+    pub aimed_view: f32,
+    pub hip: Steadiness,
+    pub aimed: Steadiness,
+    /// Times the still and moving accuracy of a crouched player.
+    pub crouched_accuracy: f32,
 }
+
+/// Seconds of summed frame times that may be missing when a wait ends.
+const ROUNDING: f32 = 1e-4;
 
 /// A made-up pistol, not the original's numbers.
 pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
@@ -69,6 +80,23 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     reload_time: 1.5,
     range: 200.,
     mode: FireMode::Semi,
+    aimed_view: 35.,
+    hip: STAND_IN_STEADINESS,
+    aimed: Steadiness {
+        still: 1.,
+        moving: 0.9,
+        ..STAND_IN_STEADINESS
+    },
+    crouched_accuracy: 1.05,
+};
+
+/// Authored, like the pistol.
+pub const STAND_IN_STEADINESS: Steadiness = Steadiness {
+    still: 0.9,
+    moving: 0.7,
+    kick: 0.5,
+    recovery_seconds: 0.8,
+    settle_seconds: 0.6,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -122,11 +150,20 @@ impl Weapon {
                 spec.damage.far,
                 spec.shot_interval,
                 spec.reload_time,
-                spec.range
+                spec.range,
+                spec.crouched_accuracy
             ]
             .iter()
             .all(|value| value.is_finite() && *value >= 0.),
             "weapon numbers must be finite and not negative"
+        );
+        ensure!(
+            spec.aimed_view > 0. && spec.aimed_view < 180.,
+            "weapon aimed view is not an angle"
+        );
+        ensure!(
+            spec.hip.usable() && spec.aimed.usable(),
+            "weapon accuracy numbers must be finite and not negative"
         );
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
         ensure!(
@@ -183,7 +220,8 @@ impl Weapon {
     pub fn step(&mut self, controls: Controls, dt: f32) -> StepEvents {
         let mut events = StepEvents::default();
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
-        self.cooldown = (self.cooldown - dt).max(0.);
+        // The part of a frame past the end of the wait counts toward the next.
+        self.cooldown = (self.cooldown - dt).max(-dt);
         if let Some(left) = self.reload {
             let left = left - dt;
             if left > 0. {
@@ -199,9 +237,14 @@ impl Weapon {
         let held = self.spec.mode == FireMode::Automatic && controls.fire_held;
         let trigger = controls.fire_pressed || held || self.burst > 0;
         if trigger && self.ammo.magazine > 0 {
-            if self.cooldown <= 0. {
+            if self.cooldown <= ROUNDING {
                 self.ammo.magazine -= 1;
-                self.cooldown = self.spec.shot_interval;
+                let carried = if controls.fire_pressed {
+                    0.
+                } else {
+                    self.cooldown.min(0.)
+                };
+                self.cooldown = self.spec.shot_interval + carried;
                 self.burst = match self.spec.mode {
                     // The magazine running out ends a burst.
                     _ if self.ammo.magazine == 0 => 0,

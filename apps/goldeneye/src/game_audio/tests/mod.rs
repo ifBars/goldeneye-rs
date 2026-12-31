@@ -66,7 +66,7 @@ fn events_become_voices_only_within_hearing() {
             SoundEvent::everywhere(Cue::MatchStart),
         ],
         &[EARS],
-        &mut output,
+        Some(&mut output),
     );
     let evidence = game.evidence();
     assert_eq!((evidence.events, evidence.started), (4, 3));
@@ -79,22 +79,22 @@ fn an_unreadable_source_sound_is_silent_and_reported_once() {
     let (mut game, mut output) = (audio(), silent_output());
     game.enter_level(vec![0x2d50_1234]);
     let named = SoundEvent::everywhere(Cue::Resource { sound: 0x2d70_0001 });
-    game.play(&[named], &[EARS], &mut output);
+    game.play(&[named], &[EARS], Some(&mut output));
     assert_eq!(game.evidence().still_loading, 1);
     for _ in 0..500 {
-        game.play(&[], &[EARS], &mut output);
+        game.play(&[], &[EARS], Some(&mut output));
         if game.evidence().missing_sounds.len() == PRELOADED + 1 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    game.play(&[named], &[EARS], &mut output);
+    game.play(&[named], &[EARS], Some(&mut output));
     let evidence = game.evidence();
     assert_eq!(evidence.missing_sounds.len(), PRELOADED + 1);
     assert_eq!((evidence.silent, evidence.started), (1, 0));
     // A known cue whose source is missing falls back to its stand-in.
     let land = SoundEvent::everywhere(Cue::Land { hard: true });
-    game.play(&[land], &[EARS], &mut output);
+    game.play(&[land], &[EARS], Some(&mut output));
     assert_eq!(game.evidence().stand_ins, 1);
 }
 
@@ -147,10 +147,10 @@ fn a_decoded_source_sound_replaces_the_stand_in_and_can_be_stopped() {
     game.sounds.insert(sound, Slot::Ready(decoded(sound)));
     let play = SoundEvent::everywhere(Cue::Resource { sound });
     let stop = SoundEvent::everywhere(Cue::StopResource { sound });
-    game.play(&[play], &[], &mut output);
+    game.play(&[play], &[], Some(&mut output));
     assert_eq!(output.placed_voices(), 1);
     assert_eq!(game.evidence().stand_ins, 0);
-    game.play(&[stop], &[], &mut output);
+    game.play(&[stop], &[], Some(&mut output));
     assert_eq!(output.placed_voices(), 0);
 }
 
@@ -174,7 +174,7 @@ fn a_shot_plays_its_whole_set_and_unknown_weapons_use_the_default() {
     }
     game.sounds.insert(3, Slot::Missing);
     let shot = SoundEvent::by_player(Cue::Shot { weapon: 0 }, 1, [0.; 3]);
-    game.play(&[shot], &[EARS], &mut output);
+    game.play(&[shot], &[EARS], Some(&mut output));
     let evidence = game.evidence();
     assert_eq!((evidence.started, evidence.stand_ins), (2, 0));
     let timed = |cue| game.choices.timed(cue);
@@ -183,4 +183,21 @@ fn a_shot_plays_its_whole_set_and_unknown_weapons_use_the_default() {
     let reload = timed(Cue::Reload { weapon: 7 });
     assert_eq!(reload.len(), 4);
     assert!(reload.is_sorted_by(|a, b| a.0 < b.0) && reload[3].0 < 1.5);
+}
+
+#[test]
+fn a_muted_game_reports_what_it_would_have_played() {
+    let mut game = audio();
+    let (ready, missing) = (0x2d70_0001, 0x2d70_0002);
+    game.sounds.insert(ready, Slot::Ready(decoded(ready)));
+    game.sounds.insert(missing, Slot::Missing);
+    let events =
+        [ready, ready, missing].map(|sound| SoundEvent::everywhere(Cue::Resource { sound }));
+    game.play(&events, &[EARS], None);
+    let evidence = game.evidence();
+    assert_eq!((evidence.started, evidence.silent), (2, 1));
+    let cue = evidence.cues["Resource 0x2d700001"];
+    assert_eq!((cue.events, cue.source), (2, 2));
+    assert_eq!(evidence.sounds["0x2d700001"].triggered, 2);
+    assert_eq!(evidence.sounds["0x2d700002"].triggered, 1);
 }

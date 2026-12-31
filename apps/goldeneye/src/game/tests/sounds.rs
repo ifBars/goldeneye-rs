@@ -6,14 +6,14 @@ fn walking_movement_queues_the_players_own_footsteps() {
     for frame in 0..=30 {
         sounds.movement(
             1,
-            &Evidence {
-                after: Some([frame as f32 * 0.1, 0., 0.]),
-                last_contact_word: CONTACT_GROUND,
-                ..Evidence::default()
+            Feet {
+                at: Some([frame as f32 * 0.1, 0., 0.]),
+                grounded: true,
+                ..Feet::default()
             },
         );
     }
-    sounds.movement(200, &Evidence::default());
+    sounds.movement(200, Feet::default());
     let events = sounds.queue.take();
     assert!(!events.is_empty());
     assert!(
@@ -21,6 +21,23 @@ fn walking_movement_queues_the_players_own_footsteps() {
             .iter()
             .all(|event| matches!(event.cue, Cue::Footstep { .. }) && event.player == Some(1))
     );
+}
+
+#[test]
+fn landings_are_heard_and_crouched_steps_are_not() {
+    let mut sounds = Sounds::default();
+    for frame in 0..=30 {
+        sounds.movement(
+            0,
+            Feet {
+                at: Some([frame as f32 * 0.1, 0., 0.]),
+                grounded: true,
+                crouched: true,
+                landing: (frame == 0).then_some(Landing { hard: true }),
+            },
+        );
+    }
+    assert_eq!(cues(&mut sounds), [Cue::Land { hard: true }]);
 }
 
 #[test]

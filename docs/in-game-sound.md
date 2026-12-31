@@ -12,8 +12,10 @@ stop or delay play: an unknown, missing or undecodable one is silent and counted
 - `frontend_audio` mixes up to 32 in-game voices beside the music and the menu
   effects. When all are busy, the quietest gives way.
 
-`--mute` never creates `game_audio` or an output device, so nothing is decoded and
-nothing can be heard. If the output device fails during a mission, the game
+`--mute` never creates an output device, so nothing can be heard. Sounds still load
+and are counted: the report's `playback.game_audio` lists under `cues` how often each
+event happened and what answered it, and under `sounds` every resource that was asked
+for, whether it loaded, why not, and how often it was triggered. If the output device fails during a mission, the game
 reopens it up to three times and then plays on without sound.
 
 ## Two players, one pair of speakers
@@ -28,6 +30,7 @@ of layers. A few parts are host stand-ins:
 - the bend of the falloff curve is a fit, `x^(e^(-2 × shape))`
 - left and right for a single player, and the pan angles of layers, which are unused
 - the footstep stride and the random numbers
+- crouched players make no footsteps; the source has quieter ones that are not read yet
 - pick mode 6, whose controlling value is unknown, plays its layers at full level
 
 ## Source sounds
@@ -44,7 +47,7 @@ four digits shown. All sounds of a set play together.
 | A player is hit | `0730` with the hurt voice `0701` |
 | Footstep | `03f9` left and `03fb` right |
 | A wall is hit | `113e` and `113f` |
-| Landing | `06fd`; a hard landing adds `15a9` |
+| Landing | `06fd` after a fall too long to stay on foot; a hard landing adds `15a9` |
 | Match clock | `24d5` once a second in the last 20 seconds, twice a second in the last 5 |
 | Weapon switch, a local player's death | Silent, as in the source |
 

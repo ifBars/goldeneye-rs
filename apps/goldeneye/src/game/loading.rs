@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
-use ge_core::combat::{Body, STAND_IN_BODY, ShotEnd};
+use ge_core::combat::{Body, ShotEnd};
 use ge_core::frame::{
     driver::Iteration,
     schedule::{FrameInput, Outcome, Slot, Visit},
@@ -180,18 +180,12 @@ impl LoadedMission {
                 _ => continue,
             };
             // A match hands out weapons with its spawns.
-            if let (None, false, Some(spec)) = (&self.versus, weapon.armed(), request.weapon) {
-                weapon.give(spec)?;
+            if let (None, false, Some(guns)) = (&self.versus, weapon.armed(), &request.guns) {
+                weapon.equip(guns.as_ref().clone());
             }
             let acts = can_act(slot);
             if let (true, Some(pose)) = (acts, view.pose) {
-                bodies.push((
-                    slot,
-                    Body {
-                        feet: pose.position,
-                        ..STAND_IN_BODY
-                    },
-                ));
+                bodies.push((slot, Body::player(pose.position, view.crouch)));
             }
             let held = duel.map_or_else(|| movement.held(), |held| held[slot]);
             let aspect = request.players[slot].map_or(4. / 3., |local| local.aim.aspect);
@@ -200,7 +194,14 @@ impl LoadedMission {
                 aim: view.aim,
                 aspect,
             });
-            shots.extend(weapon.step(slot, held.filter(|_| acts), sight, dt)?);
+            let held = held.filter(|_| acts);
+            shots.extend(weapon.step(slot, held, sight, dt)?);
+            let stance = super::live_weapon::Stance {
+                steady: !movement.falling(),
+                push: movement.push(),
+                crouched: movement.crouch().crouched(),
+            };
+            weapon.aim(held, stance, dt);
             if let Some(pose) = view.pose {
                 self.sounds
                     .weapon(slot, pose.position, weapon.held_key(), weapon.events());
@@ -220,6 +221,22 @@ impl LoadedMission {
             }
         }
         Ok(hits)
+    }
+
+    /// Damage from falls that ended or turned deadly this frame.
+    fn fall_damage(&mut self) -> impl Iterator<Item = Damage> + use<> {
+        let second = self.second.as_mut().map(|second| &mut second.movement);
+        [Some(&mut self.movement), second]
+            .map(|movement| movement?.take_fall_damage())
+            .into_iter()
+            .enumerate()
+            .filter_map(|(victim, amount)| {
+                Some(Damage {
+                    attacker: None,
+                    victim,
+                    amount: amount?,
+                })
+            })
     }
 
     /// Moves a player and clears its motion and pitch.
@@ -259,7 +276,7 @@ impl LoadedMission {
     }
 
     /// The match rules, given all of the frame's damage. Spawns are applied
-    /// here, each with a fresh weapon.
+    /// here, each with fresh guns.
     fn versus_pass(
         &mut self,
         hits: Vec<Damage>,
@@ -280,8 +297,8 @@ impl LoadedMission {
         for event in events {
             if let ge_core::versus::Event::Spawned { slot, pose } = event {
                 self.place_player(slot, pose.position, pose.yaw)?;
-                if let Some(spec) = request.weapon {
-                    self.weapons[slot].give(spec)?;
+                if let Some(guns) = &request.guns {
+                    self.weapons[slot].equip(guns.as_ref().clone());
                 }
                 spawned = true;
             }
@@ -331,13 +348,24 @@ impl Retained for LoadedMission {
             },
             aim: self.movement.aim_point(),
             pose: self.world.player_pose(),
+            crouch: self.movement.crouch().amount(),
             ..PlayerView::default()
         };
         let second = self.second.as_ref().map(|second| second.view());
         let mut views = [first, second.unwrap_or_default()];
+        let drops = [
+            Some(&self.movement),
+            self.second.as_ref().map(|second| &second.movement),
+        ]
+        .map(|movement| movement.map_or(0., |movement| movement.crouch().view_drop()));
+        for (view, drop) in views.iter_mut().zip(drops) {
+            view.camera = view.camera.map(|camera| camera.lowered(drop));
+        }
         for (view, weapon) in views.iter_mut().zip(&self.weapons) {
             view.status.ammo = weapon.ammo();
             view.impacts = weapon.impacts();
+            let zoom = weapon.raised().zoom;
+            view.camera = view.camera.map(|camera| camera.zoomed(zoom));
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {
@@ -360,6 +388,7 @@ impl Retained for LoadedMission {
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
         let request = self
             .frame_input
+            .clone()
             .context("mission frame input was not captured")?;
         // Source order: the component tick (v19c) precedes the commit, then
         // physics, then the handler update poses the skeleton.
@@ -372,17 +401,22 @@ impl Retained for LoadedMission {
             let poses = std::array::from_fn(|slot| self.player_pose(slot));
             probes = super::duel::Duel::sticks(poses).map(Some);
         }
-        let players = request.players;
+        let mut players = request.players;
+        for (player, weapon) in players.iter_mut().zip(&self.weapons) {
+            if let Some(player) = player {
+                player.aim.sights = weapon.raised();
+            }
+        }
         let context = stage(&self.context, self.versus.as_ref());
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world
             .movement_pass(context, &mut self.movement, players[0], probes[0], elapsed)?;
-        self.sounds.movement(0, self.movement.evidence());
+        self.sounds.movement(0, self.movement.feet());
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
         if let Some(second) = &mut self.second {
             second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
-            self.sounds.movement(1, second.evidence());
+            self.sounds.movement(1, second.movement.feet());
         }
         if self.versus.is_none() {
             let device = players[0].map_or(ge_core::input::ControlDevice::Remote, |local| {
@@ -390,7 +424,8 @@ impl Retained for LoadedMission {
             });
             self.hud_pass(device, input.step.seconds_step);
         }
-        let hits = self.weapon_pass(&request, input.step.seconds_step)?;
+        let mut hits = self.weapon_pass(&request, input.step.seconds_step)?;
+        hits.extend(self.fall_damage());
         self.versus_pass(hits, &request, input.step.seconds_step)
     }
     fn versus_evidence(&self) -> Option<super::versus::Evidence> {
@@ -568,7 +603,7 @@ where
     R: Retained + 'static,
 {
     let (events_tx, events) = mpsc::sync_channel(4);
-    let (frames, frame_requests) = mpsc::sync_channel(1);
+    let (frames, frame_requests) = mpsc::sync_channel::<frame::Request>(1);
     let (cancel, cancelled) = mpsc::sync_channel(1);
     let handle = thread::Builder::new()
         .name("goldeneye-game-session".to_owned())
@@ -678,7 +713,7 @@ where
                     }
                     match frame_requests.recv_timeout(Duration::from_millis(16)) {
                         Ok(request) => {
-                            retained.begin_frame(request);
+                            retained.begin_frame(request.clone());
                             let mut receipt = frame_loop.iterate(&mut retained, request);
                             if let Err(error) = after_frame(&mut retained, &mut receipt) {
                                 eprintln!("mission frame failed: {error:#}");

@@ -287,6 +287,7 @@ impl Default for Bindings {
                     (Mouse(MouseButton::Right), RemoteButton::Z),
                     (Key(KeyCode::KeyE), RemoteButton::A),
                     (Key(KeyCode::Space), RemoteButton::C),
+                    (Key(KeyCode::ControlLeft), RemoteButton::C),
                     (Key(KeyCode::Digit1), RemoteButton::One),
                     (Key(KeyCode::Digit2), RemoteButton::Two),
                     (Key(KeyCode::KeyQ), RemoteButton::Minus),

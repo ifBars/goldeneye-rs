@@ -291,6 +291,8 @@ impl GameplayGpu {
                     Some(Figure {
                         feet: pose.position,
                         yaw: pose.yaw,
+                        height: ge_core::combat::Body::player(pose.position, view.crouch).height
+                            / ge_core::combat::STAND_IN_BODY.height,
                         color: PLAYER_COLORS[other],
                     })
                 })
@@ -798,7 +800,13 @@ impl App<'_> {
             return Ok(());
         }
         let now = Instant::now();
+        let ran = self.game.frames_ran();
         self.game.poll()?;
+        if !self.game.is_active() {
+            self.keyboard_mouse.forget_unread();
+        } else if self.game.frames_ran() > ran {
+            self.keyboard_mouse.sample_read();
+        }
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
@@ -829,7 +837,9 @@ impl App<'_> {
                 player.aim.aspect = width as f32 / height as f32;
             }
         }
-        self.game.request_frame(now, players, self.movement_probe)?;
+        if self.game.request_frame(now, players, self.movement_probe)? {
+            self.keyboard_mouse.sample_sent();
+        }
         if let Some(banks) = self.game.take_sound_banks() {
             self.playback.enter_level(banks);
         }
@@ -966,8 +976,9 @@ impl App<'_> {
                     } else if self.playback.stage() != Stage::MainMenu {
                         self.playback.confirm()?;
                     } else if self.game.is_active() {
-                        // A held cursor is not pointing at anything.
-                        if !self.mouse_captured
+                        // A click fires once the player sees through their eyes,
+                        // so the Back label works only while loading.
+                        if self.game.camera_snapshot().is_none()
                             && self.last_cursor.is_some_and(|position| {
                                 crate::game::view::hit_back([position.x, position.y], size)
                             })

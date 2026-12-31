@@ -3,18 +3,27 @@
 use ge_core::{
     camera::CameraView,
     combat::{ShotEnd, StepEvents},
-    movement::body::CONTACT_GROUND,
     sound::{Cue, Footsteps, Listener, MAX_FRAME_EVENTS, SoundEvent, SoundQueue},
     versus::{Event, VersusStatus},
 };
 
-use super::{live_movement::Evidence, split::MAX_PLAYERS};
+use super::{live_fall::Landing, split::MAX_PLAYERS};
 use crate::mission::MissionContext;
 
 /// The most local players one PC seats.
 const PLAYERS: usize = 4;
 /// Level row words naming its sound banks.
 const BANK_WORDS: [usize; 3] = [0x50 / 4, 0x54 / 4, 0x58 / 4];
+
+/// One player's movement in one frame.
+#[derive(Default)]
+pub(super) struct Feet {
+    /// Where the player stands; `None` before they exist.
+    pub at: Option<[f32; 3]>,
+    pub grounded: bool,
+    pub crouched: bool,
+    pub landing: Option<Landing>,
+}
 
 /// Worker side: gameplay pushes into `queue`.
 #[derive(Default)]
@@ -27,13 +36,16 @@ pub(super) struct Sounds {
 }
 
 impl Sounds {
-    /// Footsteps from one player's committed movement.
-    pub fn movement(&mut self, player: u8, moved: &Evidence) {
-        let (Some(feet), Some(at)) = (self.feet.get_mut(usize::from(player)), moved.after) else {
+    /// Footsteps and landings from one player's committed movement.
+    pub fn movement(&mut self, player: u8, feet: Feet) {
+        let (Some(steps), Some(at)) = (self.feet.get_mut(usize::from(player)), feet.at) else {
             return;
         };
-        let grounded = moved.last_contact_word & CONTACT_GROUND != 0;
-        if let Some(left) = feet.frame(at, grounded, false) {
+        if let Some(Landing { hard }) = feet.landing {
+            self.queue
+                .push(SoundEvent::by_player(Cue::Land { hard }, player, at));
+        }
+        if let Some(left) = steps.frame(at, feet.grounded, feet.crouched) {
             self.queue
                 .push(SoundEvent::by_player(Cue::Footstep { left }, player, at));
         }

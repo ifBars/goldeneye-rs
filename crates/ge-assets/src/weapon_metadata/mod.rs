@@ -5,9 +5,11 @@ use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 mod combat;
 mod default;
+mod loadout;
 mod sounds;
-pub use combat::{CombatRow, Damage, Mode, find_combat};
+pub use combat::{AccuracyRow, CombatRow, Damage, Mode, find_combat, find_combat_row};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
+pub use loadout::{LOADOUT_RESOURCE, Loadout, LoadoutGun, find_loadout};
 pub use sounds::{WeaponSounds, weapon_sounds};
 
 pub const RESOURCE: u32 = 0x0109_000f;
@@ -32,6 +34,15 @@ pub fn find_inventory(
     edb: &Edb,
     key: u32,
     maximum_rows: usize,
+) -> Result<Option<InventoryMetadata>> {
+    find_registered(edb, maximum_rows, |_, inventory_key| inventory_key == key)
+}
+
+/// The first registered row whose primary and inventory keys are `wanted`.
+fn find_registered(
+    edb: &Edb,
+    maximum_rows: usize,
+    wanted: impl Fn(u32, u32) -> bool,
 ) -> Result<Option<InventoryMetadata>> {
     ensure!(
         edb.header.hash == RESOURCE && edb.header.version == 263,
@@ -62,7 +73,7 @@ pub fn find_inventory(
     }
     for (primary_key, index) in registered {
         let item = inventory.words::<9>(index)?;
-        if item[1] != key {
+        if !wanted(primary_key, item[1]) {
             continue;
         }
         let row = primary.words::<17>(index)?;

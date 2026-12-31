@@ -23,14 +23,14 @@ use super::{
 
 const TICKS_PER_SECOND: u64 = 1_000_000_000;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Request {
     pub requested_at: Instant,
     /// One entry per player; `None` stands still.
     pub players: [Option<LocalInput>; MAX_PLAYERS],
     pub movement_probe: Option<[f32; 2]>,
-    /// The gun each player gets when they start or respawn.
-    pub weapon: Option<ge_core::combat::WeaponSpec>,
+    /// The guns each player gets when they start or respawn.
+    pub guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     /// Developer probe: the first player shoots the second.
     pub duel_probe: bool,
     /// A bounded developer probe's HUD event.
