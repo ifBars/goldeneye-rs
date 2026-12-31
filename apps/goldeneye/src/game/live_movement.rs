@@ -10,9 +10,10 @@ use ge_core::{
     animation::rotation::euler_order4_matrix,
     camera::{BobGlobals, BobPosture, BobPresets, BobState, update_bob_state},
     input::{
-        ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep, PlayerTurnSets,
-        ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings, TurnSettingsInputs,
-        auto_level, step_pitch, turn_rate, turn_settings, wrap_pitch, yaw_input,
+        Buttons, ControlDevice, LOOK_GAIN, PROFILE_DEFAULT_SETTINGS_BYTE, PitchStep,
+        PlayerTurnSets, ProfileControlFloats, RemoteExtension, RemoteStatus, TurnSettings,
+        TurnSettingsInputs, auto_level, step_pitch, turn_rate, turn_settings, wrap_pitch,
+        yaw_input,
     },
     movement::{
         body::{CONTACT_GROUND, CONTACT_TOUCH, FrameTiming, ItemPose, PathBody},
@@ -248,6 +249,7 @@ pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
     aim_point: Option<AimPoint>,
+    held: Option<(ControlDevice, Buttons)>,
     locomotion: locomotion::State,
     look: Option<Look>,
     body: Option<PathBody>,
@@ -264,6 +266,7 @@ impl LiveMovement {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
             aim_point: None,
+            held: None,
             // The reset zeroes +0xc74/+0xc78/+0x9a4 and stores 1 at +0xc7c.
             locomotion: locomotion::State {
                 approached_magnitude: 0.,
@@ -305,6 +308,11 @@ impl LiveMovement {
         self.aim_point
     }
 
+    /// The device and buttons of the latest frame that read input.
+    pub fn held(&self) -> Option<(ControlDevice, Buttons)> {
+        self.held
+    }
+
     pub fn step(
         &mut self,
         context: &crate::mission::MissionContext,
@@ -314,6 +322,7 @@ impl LiveMovement {
         aim: AimInput,
         elapsed: Duration,
     ) -> Result<()> {
+        self.held = None;
         self.collision.validate(context)?;
         ensure!(
             aim.mode <= 1,
@@ -377,6 +386,7 @@ impl LiveMovement {
             aim_mode,
             dt,
         )?;
+        self.held = Some((input.device, frame.held));
         if frame.pointer_valid {
             self.evidence.pointer_frames += 1;
         }

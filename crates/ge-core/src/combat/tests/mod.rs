@@ -1,0 +1,215 @@
+use super::*;
+
+const DT: f32 = 1. / 60.;
+const PULL: Controls = Controls {
+    fire_pressed: true,
+    fire_held: true,
+    reload_pressed: false,
+};
+const HOLD: Controls = Controls {
+    fire_pressed: false,
+    ..PULL
+};
+const RELOAD: Controls = Controls {
+    fire_pressed: false,
+    fire_held: false,
+    reload_pressed: true,
+};
+
+fn spec() -> WeaponSpec {
+    WeaponSpec {
+        damage: 0.5,
+        magazine: 2,
+        reserve: 3,
+        shot_interval: 0.1,
+        reload_time: 0.5,
+        range: 50.,
+        automatic: false,
+    }
+}
+
+fn idle(weapon: &mut Weapon, seconds: f32) -> usize {
+    (0..(seconds / DT).ceil() as usize)
+        .filter(|_| weapon.step(Controls::default(), DT).reload_finished)
+        .count()
+}
+
+#[test]
+fn a_semi_automatic_weapon_fires_once_per_pull() {
+    let mut weapon = Weapon::new(spec()).unwrap();
+    assert!(weapon.step(PULL, DT).fired);
+    assert!((0..60).all(|_| !weapon.step(HOLD, DT).fired));
+    assert_eq!(
+        weapon.ammo(),
+        Ammo {
+            magazine: 1,
+            reserve: 3
+        }
+    );
+}
+
+#[test]
+fn an_automatic_weapon_keeps_its_interval() {
+    let mut weapon = Weapon::new(WeaponSpec {
+        automatic: true,
+        magazine: 100,
+        ..spec()
+    })
+    .unwrap();
+    let shots = (0..60).filter(|_| weapon.step(HOLD, DT).fired).count();
+    assert!((8..=10).contains(&shots), "{shots}");
+}
+
+#[test]
+fn a_pull_inside_the_interval_is_ignored_without_reloading() {
+    let mut weapon = Weapon::new(spec()).unwrap();
+    assert!(weapon.step(PULL, DT).fired);
+    assert_eq!(weapon.step(PULL, DT), StepEvents::default());
+}
+
+#[test]
+fn an_empty_magazine_reloads_and_then_runs_dry() {
+    let mut weapon = Weapon::new(spec()).unwrap();
+    for _ in 0..2 {
+        assert!(weapon.step(PULL, DT).fired);
+        idle(&mut weapon, 0.2);
+    }
+    assert!(weapon.step(PULL, DT).reload_started);
+    assert!(weapon.reloading());
+    assert!(!weapon.step(PULL, DT).fired, "a reload blocks the trigger");
+    assert_eq!(idle(&mut weapon, 0.6), 1);
+    assert_eq!(
+        weapon.ammo(),
+        Ammo {
+            magazine: 2,
+            reserve: 1
+        }
+    );
+    // A partial reload moves only what is left.
+    assert!(weapon.step(PULL, DT).fired);
+    idle(&mut weapon, 0.2);
+    assert!(weapon.step(PULL, DT).fired);
+    assert!(weapon.step(RELOAD, DT).reload_started);
+    idle(&mut weapon, 0.6);
+    assert_eq!(
+        weapon.ammo(),
+        Ammo {
+            magazine: 1,
+            reserve: 0
+        }
+    );
+    assert!(weapon.step(PULL, DT).fired);
+    idle(&mut weapon, 0.2);
+    assert!(weapon.step(PULL, DT).dry);
+}
+
+#[test]
+fn a_full_magazine_does_not_reload() {
+    let mut weapon = Weapon::new(spec()).unwrap();
+    assert_eq!(weapon.step(RELOAD, DT), StepEvents::default());
+}
+
+#[test]
+fn unusable_numbers_are_rejected() {
+    assert!(Weapon::new(STAND_IN_PISTOL).is_ok());
+    for bad in [
+        WeaponSpec {
+            magazine: 0,
+            ..spec()
+        },
+        WeaponSpec {
+            range: f32::NAN,
+            ..spec()
+        },
+        WeaponSpec {
+            reload_time: -1.,
+            ..spec()
+        },
+    ] {
+        assert!(Weapon::new(bad).is_err());
+    }
+}
+
+fn body(feet: [f32; 3]) -> Body {
+    Body {
+        feet,
+        ..STAND_IN_BODY
+    }
+}
+
+fn shot(origin: [f32; 3], direction: [f32; 3]) -> Shot {
+    let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+    Shot {
+        shooter: 0,
+        origin,
+        direction: direction.map(|v| v / length),
+        range: 50.,
+        damage: 0.25,
+    }
+}
+
+const EYE: [f32; 3] = [0., 1.5, 0.];
+
+#[test]
+fn a_shot_hits_the_other_player_and_never_the_shooter() {
+    let bodies = [(0, body([0.; 3])), (1, body([0., 0., 10.]))];
+    let ShotEnd::Player(hit) = resolve_shot(&shot(EYE, [0., 0., 1.]), None, &bodies) else {
+        panic!("missed");
+    };
+    assert_eq!((hit.shooter, hit.target, hit.damage), (0, 1, 0.25));
+    assert!((hit.distance - 9.65).abs() < 0.02, "{hit:?}");
+    assert_eq!(
+        resolve_shot(&shot(EYE, [0., 0., -1.]), None, &bodies),
+        ShotEnd::Miss
+    );
+}
+
+#[test]
+fn a_wall_in_front_stops_the_shot_and_one_behind_does_not() {
+    let bodies = [(1, body([0., 0., 10.]))];
+    let forward = shot(EYE, [0., 0., 1.]);
+    assert!(matches!(
+        resolve_shot(&forward, Some(5.), &bodies),
+        ShotEnd::World { distance: 5., .. }
+    ));
+    assert!(matches!(
+        resolve_shot(&forward, Some(12.), &bodies),
+        ShotEnd::Player(_)
+    ));
+}
+
+#[test]
+fn the_capsule_has_rounded_ends_and_a_top() {
+    let bodies = [(1, body([0., 0., 10.]))];
+    let hits = |origin, direction| {
+        matches!(
+            resolve_shot(&shot(origin, direction), None, &bodies),
+            ShotEnd::Player(_)
+        )
+    };
+    assert!(hits([0., 1.7, 0.], [0., 0., 1.]));
+    assert!(!hits([0., 1.8, 0.], [0., 0., 1.]), "over the head");
+    assert!(
+        !hits([0.33, 1.7, 0.], [0., 0., 1.]),
+        "past the rounded head"
+    );
+    assert!(hits([0.33, 1., 0.], [0., 0., 1.]));
+    assert!(!hits([0.36, 1., 0.], [0., 0., 1.]), "past the side");
+    assert!(hits([0., 20., 10.], [0., -1., 0.]), "from straight above");
+    assert!(hits([0., 1., 10.], [0., 0., 1.]), "from inside");
+}
+
+#[test]
+fn the_nearest_player_in_range_is_hit() {
+    let forward = shot(EYE, [0., 0., 1.]);
+    let bodies = [
+        (2, body([0., 0., 20.])),
+        (1, body([0., 0., 10.])),
+        (3, body([0., 0., 60.])),
+    ];
+    assert!(matches!(
+        resolve_shot(&forward, None, &bodies),
+        ShotEnd::Player(Hit { target: 1, .. })
+    ));
+    assert_eq!(resolve_shot(&forward, None, &bodies[2..]), ShotEnd::Miss);
+}

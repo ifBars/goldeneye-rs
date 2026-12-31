@@ -7,6 +7,7 @@ mod frame;
 mod host_aim;
 mod live_input;
 mod live_movement;
+pub(crate) mod live_weapon;
 mod loading;
 mod player;
 pub(crate) mod presentation;
@@ -51,6 +52,9 @@ pub struct Controller {
     render_world: Option<presentation::World>,
     camera: Option<presentation::CameraSnapshot>,
     aim: Option<presentation::AimPoint>,
+    impacts: live_weapon::Impacts,
+    /// Handed to an unarmed player when the mission's frames run.
+    weapon: Option<ge_core::combat::WeaponSpec>,
     frame: frame::Evidence,
     next_identity: u64,
     requested: u64,
@@ -73,6 +77,8 @@ impl Controller {
             render_world: None,
             camera: None,
             aim: None,
+            impacts: Default::default(),
+            weapon: None,
             frame: frame::Evidence::fresh(),
             next_identity: 1,
             requested: 0,
@@ -130,6 +136,7 @@ impl Controller {
         self.render_world = None;
         self.camera = None;
         self.aim = None;
+        self.impacts = Default::default();
         self.frame.cancelled();
         self.reap_finished();
         ensure!(
@@ -231,6 +238,7 @@ impl Controller {
                         );
                         self.camera = Some(camera);
                         self.aim = receipt.aim;
+                        self.impacts = receipt.impacts;
                         if let Some(snapshot) = self.snapshot.as_mut() {
                             snapshot.camera_ready = true;
                         }
@@ -280,6 +288,7 @@ impl Controller {
         self.render_world = None;
         self.camera = None;
         self.aim = None;
+        self.impacts = Default::default();
         self.frame.cancelled();
     }
 
@@ -293,6 +302,7 @@ impl Controller {
         self.render_world = None;
         self.camera = None;
         self.aim = None;
+        self.impacts = Default::default();
         self.frame.cancelled();
         self.cancelled += 1;
         if let Some(mut worker) = self.current.take() {
@@ -337,6 +347,7 @@ impl Controller {
             input,
             movement_probe,
             aim,
+            weapon: self.weapon,
         }) {
             Ok(()) => {
                 self.frame.requested();
@@ -355,6 +366,16 @@ impl Controller {
 
     pub(crate) fn camera_snapshot(&self) -> Option<presentation::CameraSnapshot> {
         self.camera
+    }
+
+    /// Arms the player of every mission with a stand-in weapon.
+    pub fn arm(&mut self, weapon: Option<ge_core::combat::WeaponSpec>) {
+        self.weapon = weapon;
+    }
+
+    /// Where recent shots landed, to mark in the current camera's view.
+    pub(crate) fn impacts(&self) -> live_weapon::Impacts {
+        self.impacts
     }
 
     /// Where the player aims in the current camera's view.

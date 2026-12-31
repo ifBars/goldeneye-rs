@@ -7,10 +7,10 @@
 //! the turn ramp runs.
 use anyhow::Result;
 use ge_core::input::{
-    AutoCentre, CommandExtras, ControlDevice, DEFAULT_AXIS_REMAP, Extrapolation, LayoutInputs,
-    LookActor, LookInputs, LookOutcome, LookState, LookTuning, MoveInputs, PlayerCommand,
-    PointerInputs, PointerOutcome, PointerStage, PointerState, PresetIndices, TurnRamp,
-    TurnSettings, command_actions, pointer_turn, read_look_with_pointer, read_move,
+    AutoCentre, Buttons, CommandExtras, ControlDevice, DEFAULT_AXIS_REMAP, Extrapolation,
+    LayoutInputs, LookActor, LookInputs, LookOutcome, LookState, LookTuning, MoveInputs,
+    PlayerCommand, PointerInputs, PointerOutcome, PointerStage, PointerState, PresetIndices,
+    TurnRamp, TurnSettings, command_actions, pointer_turn, read_look_with_pointer, read_move,
     resolve_look_layout, select_preset,
 };
 
@@ -38,6 +38,8 @@ pub(super) struct Frame {
     /// A lost Remote pointer is levelling the view.
     pub auto_centred: bool,
     pub pointer_valid: bool,
+    /// Internal buttons down this frame.
+    pub held: Buttons,
 }
 
 /// The player's dual-analog flag: a GameCube channel or a Classic record.
@@ -209,6 +211,7 @@ impl LiveInput {
             look,
             auto_centred,
             pointer_valid: !dual && state.pointer.valid,
+            held: state.held[0],
         })
     }
 }

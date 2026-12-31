@@ -109,13 +109,37 @@ pub fn developer_render_probe_layers(assets: &Assets) -> Vec<Layer> {
 /// A plain dot where the player aims, until the original reticle is drawn.
 /// `point` is a fraction of the window.
 pub fn aim_marker(point: [f32; 2], size: [u32; 2]) -> Vec<Layer> {
+    dot(point, size, 2., [1., 1., 1., 0.9])
+}
+
+/// A plain dot where a shot landed, until original effects are drawn.
+pub fn impact_marker(point: [f32; 2], size: [u32; 2]) -> Vec<Layer> {
+    dot(point, size, 1.5, [1., 0.75, 0.3, 0.9])
+}
+
+fn dot(point: [f32; 2], size: [u32; 2], radius: f32, color: [f32; 4]) -> Vec<Layer> {
     let [width, height] = size.map(|n| n.max(1) as f32);
     let scale = (width / 640.).min(height / 480.);
     let x = (point[0] * width - (width - 640. * scale) * 0.5) / scale;
     let y = (point[1] * height - (height - 480. * scale) * 0.5) / scale;
     let mut out = Vec::new();
-    sprite(&mut out, 0, [x - 3., y - 3., 6., 6.], [0., 0., 0., 0.6]);
-    sprite(&mut out, 0, [x - 2., y - 2., 4., 4.], [1., 1., 1., 0.9]);
+    sprite(
+        &mut out,
+        0,
+        [
+            x - radius - 1.,
+            y - radius - 1.,
+            2. * radius + 2.,
+            2. * radius + 2.,
+        ],
+        [0., 0., 0., 0.6],
+    );
+    sprite(
+        &mut out,
+        0,
+        [x - radius, y - radius, 2. * radius, 2. * radius],
+        color,
+    );
     out
 }
 

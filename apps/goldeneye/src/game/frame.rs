@@ -27,6 +27,8 @@ pub(super) struct Request {
     pub input: crate::gameplay_input::player::PlayerInput,
     pub movement_probe: Option<[f32; 2]>,
     pub aim: crate::gameplay_input::aim::AimInput,
+    /// Arms an unarmed player with this weapon.
+    pub weapon: Option<ge_core::combat::WeaponSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +38,9 @@ pub(super) struct Receipt {
     pub camera: Option<CameraSnapshot>,
     /// Where the player aims in that view.
     pub aim: Option<AimPoint>,
+    /// Where recent shots landed.
+    pub impacts: super::live_weapon::Impacts,
+    pub weapon: Option<super::live_weapon::Evidence>,
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
@@ -105,6 +110,8 @@ impl<C> WorkerLoop<C> {
             iteration,
             camera: None,
             aim: None,
+            impacts: Default::default(),
+            weapon: None,
             loader: None,
             movement: None,
             player: None,
@@ -130,6 +137,7 @@ pub struct Evidence {
     /// Late loader phases the frames advanced, once phase 21 returned.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    pub weapon: Option<super::live_weapon::Evidence>,
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
     pub scope: &'static str,
@@ -156,6 +164,9 @@ impl Evidence {
         }
         if receipt.movement.is_some() {
             self.movement = receipt.movement.clone();
+        }
+        if receipt.weapon.is_some() {
+            self.weapon = receipt.weapon;
         }
         if receipt.player.is_some() {
             self.player = receipt.player;

@@ -60,6 +60,9 @@ pub(super) trait Retained {
     fn aim_point(&self) -> Option<presentation::AimPoint> {
         None
     }
+    fn weapon(&self) -> Option<&super::live_weapon::LiveWeapon> {
+        None
+    }
     /// Counts of the player's per-frame update.
     fn player_progress(&self) -> Option<Progress> {
         None
@@ -81,6 +84,8 @@ struct LoadedMission {
         Option<[f32; 2]>,
         crate::gameplay_input::aim::AimInput,
     )>,
+    weapon: super::live_weapon::LiveWeapon,
+    weapon_spec: Option<ge_core::combat::WeaponSpec>,
 }
 
 /// Every exit path releases the admitted host session, including load failures
@@ -89,6 +94,30 @@ struct Admission(Session);
 impl Drop for Admission {
     fn drop(&mut self) {
         let _ = self.0.teardown();
+    }
+}
+
+impl LoadedMission {
+    /// Shots leave from the camera this frame committed.
+    fn weapon_pass(&mut self, aspect: f32, dt: f32) -> Result<()> {
+        if let Some(spec) = self.weapon_spec
+            && !self.weapon.armed()
+        {
+            self.weapon.give(spec)?;
+        }
+        let view = self
+            .world
+            .camera_snapshot()
+            .map(|camera| super::live_weapon::View {
+                camera,
+                aim: self.movement.aim_point(),
+                aspect,
+            });
+        if let Some(shot) = self.weapon.step(0, self.movement.held(), view, dt)? {
+            // The mission has no other player to hit yet.
+            self.weapon.resolve(&self.context, &shot, &[]);
+        }
+        Ok(())
     }
 }
 
@@ -109,6 +138,7 @@ impl Retained for LoadedMission {
     }
     fn begin_frame(&mut self, request: frame::Request) {
         self.frame_input = Some((request.input, request.movement_probe, request.aim));
+        self.weapon_spec = request.weapon;
     }
     fn item_handler_passes(&mut self, input: &FrameInput) -> Result<()> {
         let (sample, probe, aim) = self
@@ -126,7 +156,11 @@ impl Retained for LoadedMission {
             Duration::from_secs_f32(input.step.seconds_step),
         )?;
         // Movement runs first so the pose and eye read the moved player item.
-        self.world.item_handler_passes()
+        self.world.item_handler_passes()?;
+        self.weapon_pass(aim.aspect, input.step.seconds_step)
+    }
+    fn weapon(&self) -> Option<&super::live_weapon::LiveWeapon> {
+        Some(&self.weapon)
     }
     fn player_progress(&self) -> Option<Progress> {
         self.world.player_progress()
@@ -233,6 +267,8 @@ pub(super) fn spawn(
             render_world: Some(render_world),
             movement,
             frame_input: None,
+            weapon: Default::default(),
+            weapon_spec: None,
         })
     })
 }
@@ -413,6 +449,10 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     }
     receipt.camera = retained.camera_snapshot();
     receipt.aim = retained.aim_point();
+    if let Some(weapon) = retained.weapon() {
+        receipt.impacts = weapon.impacts();
+        receipt.weapon = Some(weapon.evidence());
+    }
     receipt.movement = retained.movement_evidence();
     receipt.player = retained.player_progress();
     Ok(())

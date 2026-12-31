@@ -52,7 +52,7 @@ zone.
 
 ## Not done
 
-- Firing, and holding aim. When aim is bound, the intended behaviour is to
+- Holding aim. When aim is bound, the intended behaviour is to
   shrink the zone to zero, so aimed shots are centred.
 - Turning the first-person weapon towards the aim point.
 - Aim assist for sticks. The original rule is in `ge_core::input::assist`.

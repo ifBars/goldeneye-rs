@@ -245,6 +245,7 @@ struct GameplayPresentation<'a> {
     camera: Option<crate::game::presentation::CameraSnapshot>,
     /// Where to draw the aim marker; `None` draws nothing.
     aim: Option<crate::game::presentation::AimPoint>,
+    impacts: crate::game::live_weapon::Impacts,
 }
 
 impl Native {
@@ -319,6 +320,9 @@ impl Native {
             gameplay_frames_presented: 0,
             developer_render_probe_frames: 0,
         })
+    }
+    fn aspect(&self) -> f32 {
+        self.config.width.max(1) as f32 / self.config.height.max(1) as f32
     }
     fn upload_gameplay_world(&mut self, world: crate::game::presentation::World) -> Result<usize> {
         let mut scenes = Vec::with_capacity(world.scenes.len());
@@ -403,13 +407,18 @@ impl Native {
                     let camera = gameplay.camera.expect("checked gameplay camera");
                     let size = [self.config.width, self.config.height];
                     let aspect = size[0] as f32 / size[1] as f32;
-                    match gameplay.aim {
-                        Some(aim) => aim
-                            .on_screen(&camera, aspect)?
-                            .map(|point| crate::game::view::aim_marker(point, size))
-                            .unwrap_or_default(),
-                        None => Vec::new(),
+                    let mut out = Vec::new();
+                    for point in gameplay.impacts.points() {
+                        if let Some(point) = camera.project(point, aspect)? {
+                            out.extend(crate::game::view::impact_marker(point, size));
+                        }
                     }
+                    if let Some(aim) = gameplay.aim
+                        && let Some(point) = aim.on_screen(&camera, aspect)?
+                    {
+                        out.extend(crate::game::view::aim_marker(point, size));
+                    }
+                    out
                 }
             }
         } else if let Some(snapshot) = gameplay.snapshot {
@@ -691,6 +700,10 @@ impl App<'_> {
             mode: self.aim_mode,
             style: self.aim_style,
             motion: [x * gain, -y * gain],
+            aspect: self
+                .native
+                .as_ref()
+                .map_or(4. / 3., |native| native.aspect()),
         };
         let input = self
             .active_device
@@ -754,6 +767,7 @@ impl App<'_> {
                         .game
                         .aim_point()
                         .filter(|_| self.aim_style != AimStyle::Original),
+                    impacts: self.game.impacts(),
                 },
             )?;
         if self.playback.stage() == Stage::Title && self.title.complete() {

@@ -51,7 +51,7 @@ impl AimStyle {
 }
 
 /// Aim settings and mouse motion for one frame request.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AimInput {
     /// The original pointer aim option.
     pub mode: u8,
@@ -59,4 +59,17 @@ pub struct AimInput {
     /// Mouse motion since the window opened, in radians, x right and y up. A
     /// running total, because the worker skips some frame requests.
     pub motion: [f64; 2],
+    /// Width over height of the view this player sees.
+    pub aspect: f32,
+}
+
+impl Default for AimInput {
+    fn default() -> Self {
+        Self {
+            mode: 0,
+            style: AimStyle::default(),
+            motion: [0.; 2],
+            aspect: 4. / 3.,
+        }
+    }
 }

@@ -155,7 +155,7 @@ evidence supports:
 
 | Action | Bit | Evidence | Basis |
 |---|---|---|---|
-| Fire | `0x10` | candidate | held bit drives `8014ce10(actor, 0x10)`, which also calls the `0x800` routine |
+| Fire | `0x10` | candidate (see below) | held bit drives `8014ce10(actor, 0x10)`, which also calls the `0x800` routine |
 | Aim | `0x40` | consumer | held bit compared with aim byte `+0xd00`, which selects aimed turn settings |
 | Crouch | `0x20` | candidate | `8010ff60` toggles stance byte `+0xc54` (turn gain, camera bob) |
 | Reload | `0x800` | candidate | `8014dae0`, reached from this bit and from the fire routine |
@@ -164,6 +164,22 @@ evidence supports:
 | Previous weapon | `0x4000` | consumer | `8014f490(-1)` writes requested slot `+0xc97` |
 | Melee | none | unresolved | no consumer found |
 | Pause | none | unresolved | no action bit found; HOME is handled by the input manager |
+
+A later static read of the executable and the preset sheet confirmed fire,
+crouch, reload and use. Fire and use read the held word; reload and crouch need
+pressed and held together. `0x8` switches to the item in slot `+0xc99` and
+`0x400` picks the next stocked item for that slot. The default presets bind:
+
+| Action | Remote `7c300002` | Classic `7c300011` | GameCube `7c300017` |
+|---|---|---|---|
+| Fire | B | ZR | R |
+| Aim | Z | ZL | L |
+| Use | A | B | A |
+| Crouch | C | A | X |
+| Reload | Minus | Y | B |
+
+The GameCube face buttons count only while Z is up. `ACTION_IDENTITIES` keeps its
+old grades until the presets drive live actions.
 
 `ActionIdentity::read` reports `Pending` for a bit the command lists as
 unresolved and `Unassigned` for an action without a bit.
