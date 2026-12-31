@@ -239,6 +239,11 @@ impl Evidence {
     }
 
     /// A trigger ended this mission's level.
+    /// The players have left the result of a match.
+    pub(super) fn match_left(&self) -> bool {
+        self.versus.as_ref().is_some_and(|versus| versus.left)
+    }
+
     pub(super) fn level_exited(&self) -> bool {
         self.triggers
             .as_ref()
@@ -247,7 +252,10 @@ impl Evidence {
 
     pub(super) fn cancelled(&mut self) {
         self.in_flight = false;
-        // A level exit must not carry over to the next mission.
+        // The end of one session must not carry over to the next.
         self.triggers = None;
+        if let Some(versus) = self.versus.as_mut() {
+            versus.left = false;
+        }
     }
 }

@@ -14,7 +14,7 @@ use serde::Serialize;
 /// A player this far below where they last stood, without landing, has left the
 /// map. Authored; about 1.7 seconds of falling.
 const FALL_DEPTH: f32 = 15.;
-/// How long the result stays up before the next match. Authored.
+/// How long a test run shows the result before its next match.
 const RESTART_SECONDS: f32 = 10.;
 
 /// Counts for the run report; no coordinates.
@@ -29,6 +29,8 @@ pub(crate) struct Evidence {
     /// The least health each player was hurt to without dying.
     pub lowest_health: [Option<f32>; MAX_PLAYERS],
     pub matches_ended: u32,
+    /// The players are done with the result, and the session should end.
+    pub left: bool,
     pub scores: [i32; MAX_PLAYERS],
     pub display: super::match_display::Evidence,
 }
@@ -99,16 +101,22 @@ impl Versus {
 
     /// The frame's rules, after both players have moved and shot. `hits` is all
     /// the damage of the frame, and `grounded` tells who stands on something.
-    /// Apply the returned spawns.
+    /// Apply the returned spawns. `continues` holds the Continue buttons after
+    /// the end; without it, as in a test run, the next match starts by itself.
     pub fn step(
         &mut self,
         seconds: f32,
         poses: [PlayerPose; MAX_PLAYERS],
         grounded: [bool; MAX_PLAYERS],
         mut hits: Vec<Damage>,
+        continues: Option<[Option<bool>; MAX_PLAYERS]>,
     ) -> Result<Vec<Event>> {
         if self.game.is_over() {
             self.game.step(seconds, &poses.map(pose))?;
+            if let Some(held) = continues {
+                self.evidence.left |= self.game.leaves(&held, seconds);
+                return Ok(Vec::new());
+            }
             if self.game.ended_seconds() < RESTART_SECONDS {
                 return Ok(Vec::new());
             }

@@ -892,6 +892,10 @@ impl App<'_> {
         let now = Instant::now();
         let ran = self.game.frames_ran();
         self.game.poll()?;
+        if self.game.match_left() {
+            // Back to the setup page, which keeps the last match's settings.
+            self.input(Input::Back)?;
+        }
         if !self.game.is_active() {
             self.keyboard_mouse.forget_unread();
         } else if self.game.frames_ran() > ran {

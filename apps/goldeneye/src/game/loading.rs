@@ -282,7 +282,12 @@ impl LoadedMission {
                 .is_some_and(|second| second.movement.grounded()),
         ];
         let before = health(versus);
-        let events = versus.step(seconds, [first, second], grounded, hits.clone())?;
+        let continues = (!request.duel_probe).then(|| {
+            request
+                .players
+                .map(|player| player.map(|local| local.input.confirming()))
+        });
+        let events = versus.step(seconds, [first, second], grounded, hits.clone(), continues)?;
         // Damage to a dead or protected player does not count.
         let after = health(versus);
         let hits: Vec<_> = hits
@@ -356,7 +361,10 @@ impl LoadedMission {
                 .map(|player| player.is_some_and(|local| local.input.scoreboard())),
             hits,
             events,
-            fired: std::array::from_fn(|slot| self.weapons[slot].events().fired),
+            fired: std::array::from_fn(|slot| {
+                let weapon = &self.weapons[slot];
+                weapon.events().fired && !weapon.silenced()
+            }),
             radar: self
                 .versus
                 .as_ref()
@@ -442,6 +450,10 @@ impl Retained for LoadedMission {
             view.status.display = self.display.display(slot);
             view.status.pickup = self.pickups.note(slot);
             view.guns = self.pickups.shown();
+            view.status.confirm = self
+                .frame_input
+                .as_ref()
+                .and_then(|request| Some(request.players[slot]?.input.confirm_label()));
         }
         if let Some(versus) = &self.versus {
             for (slot, view) in views.iter_mut().enumerate() {

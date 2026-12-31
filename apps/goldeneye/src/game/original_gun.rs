@@ -104,6 +104,15 @@ impl Sheets {
     }
 }
 
+/// The attachment flag of a silencer.
+const SILENCER: u32 = 0x8;
+
+/// Whether a gun's shots stay off the radar. The two rows are the original's;
+/// that a silencer attachment does the same is inferred.
+pub(super) fn silenced(gun: GunId) -> bool {
+    matches!(gun.inventory_key, 0x4b00_0022 | 0x4b00_0048) || gun.attachments & SILENCER != 0
+}
+
 /// Whether a gun plays right here, its attachment included. The menu offers a
 /// loadout only when both its guns do. Missing are pellets, single-shell
 /// reloads, scopes and launchers.
@@ -123,7 +132,6 @@ fn plays_right(gun: LoadoutGun) -> bool {
         0x4b00_0037, // Ivana Spec-R
     ];
     // These change no number; their look and sound are missing.
-    const SILENCER: u32 = 0x8;
     const REFLEX_SIGHT: u32 = 0x10;
     gun.attachment_flags & !(SILENCER | REFLEX_SIGHT) == 0 && GUNS.contains(&gun.row_key)
 }

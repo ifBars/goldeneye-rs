@@ -62,9 +62,15 @@ free-for-all level is `01a2000d`.
 `game/versus.rs` holds the map and the match for a split-screen session.
 `LoadedMission` puts the first player on a spawn point before the first movement
 step, then runs the rules at the end of each frame. A player who falls 15 m below
-where they last stood dies and loses a point. The result stays up for 10 seconds, and
-then a new match starts. Both numbers are authored.
-[Match display](match-display.md) covers what each player sees. The run report's
+where they last stood dies and loses a point; that depth is authored.
+[Match display](match-display.md) covers what each player sees.
+
+When the match is over, each player presses A (E on the keyboard) to continue,
+from 5 seconds after the end. A second after the last press, or after 60 seconds
+without one, the session ends and the menu returns to the match setup page with
+the last settings. The times are the original's; it has no "play again" either.
+A run with `--dev-versus-duel` starts the next match after 10 seconds instead, so
+that it needs no button. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
 
 `versus-floors` takes the same level option and searches for missing floors. It

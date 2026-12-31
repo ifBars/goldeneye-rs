@@ -7,11 +7,13 @@
 //! reading. Spawn protection and calling a tie a draw are authored.
 //! The match never moves a player or reads a device: the caller applies the
 //! returned events and supplies poses, elapsed time and damage.
+mod ending;
 mod map;
 mod setup;
 mod spawn;
 
 use anyhow::{Result, ensure};
+pub use ending::Choice as EndingChoice;
 pub use map::VersusMap;
 pub use setup::{Choice, Listed, MatchSetup, Mode, SplitLayout};
 pub use spawn::Pose;
@@ -157,6 +159,8 @@ pub struct VersusStatus {
     pub radar: Radar,
     /// Time since the match ended.
     pub ended_seconds: Option<f32>,
+    /// Whether this player can press Continue, or has.
+    pub ending: ending::Choice,
 }
 
 /// One scoreboard row.
@@ -229,6 +233,7 @@ pub struct Match {
     spawns: spawn::Chooser,
     elapsed: f32,
     ended_seconds: f32,
+    ending: ending::Ending,
     phase: Phase,
 }
 
@@ -242,6 +247,7 @@ impl Match {
             rules,
             elapsed: 0.,
             ended_seconds: 0.,
+            ending: Default::default(),
             phase: Phase::Waiting,
         })
     }
@@ -251,6 +257,7 @@ impl Match {
         self.players.fill(Player::new(self.rules.lives));
         self.elapsed = 0.;
         self.ended_seconds = 0.;
+        self.ending = Default::default();
         self.phase = Phase::Waiting;
     }
 
@@ -261,6 +268,16 @@ impl Match {
     /// Time since the match ended; 0 while it runs.
     pub fn ended_seconds(&self) -> f32 {
         self.ended_seconds
+    }
+
+    /// One frame of the players' Continue buttons once the match is over, after
+    /// [`Self::step`]. `None` stands for a player without controls, who cannot
+    /// hold the others up. True once the match should leave.
+    pub fn leaves(&mut self, held: &[Option<bool>], seconds: f32) -> bool {
+        self.is_over()
+            && self
+                .ending
+                .step(self.players.len(), held, self.ended_seconds, seconds)
     }
 
     pub fn is_over(&self) -> bool {
@@ -332,6 +349,7 @@ impl Match {
                 }),
             radar: self.rules.radar,
             ended_seconds: self.is_over().then_some(self.ended_seconds),
+            ending: self.ending.choice(slot, self.is_over(), self.ended_seconds),
         })
     }
 

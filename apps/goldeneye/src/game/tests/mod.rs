@@ -486,3 +486,17 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
     assert!(!controller.frame.level_exited(), "a new game starts fresh");
     controller.shutdown().unwrap();
 }
+
+#[test]
+fn a_match_that_was_left_does_not_end_the_next_one() {
+    let mut frame = super::frame::Evidence {
+        versus: Some(super::versus::Evidence {
+            left: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(frame.match_left());
+    frame.cancelled();
+    assert!(!frame.match_left());
+}
