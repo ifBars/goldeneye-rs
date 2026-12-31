@@ -167,9 +167,11 @@ These answers are host choices or inferences, not reconstructed behaviour:
   a record with exactly one message and one selector is accepted.
 - Command `0x16000054` holds a sequence's clock while its resource is zero.
 - Only a Radius03 records that its sequence ended; a Generic just lets go of it.
+- A sequence file the level did not retain is read once at load.
+- Actor12's frame test counts tree passes, and its room test always passes.
 - A Generic whose sequence cannot be read goes on without it.
 
-Sounds, item spawns, HUD markers and checkpoint stores are reached and counted
+Sounds, item spawns, HUD markers, the map overlay and checkpoint stores are reached and counted
 as omitted. Pickups, enemies, line of sight, Radius74 and the default-weapon
 query have no provider, so triggers that need them stall, and the evidence names
 the missing input.

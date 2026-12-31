@@ -139,6 +139,7 @@ fn level() -> LiveTriggers {
         .iter()
         .map(|seed| {
             let volume = Volume {
+                row: seed.ordinal,
                 position: [f32::from_bits(seed.position_bits[0]), 0.0, 0.0],
                 radius_squared: seed.radius_squared_bits.map(f32::from_bits),
                 shape: None,
@@ -420,6 +421,37 @@ fn the_timeline_names_each_first_step_and_the_one_that_stalled() {
         evidence.stalls.get("Radius03 ActiveUpdate KindStep")
     );
     assert_eq!(evidence.timeline_dropped, 0);
+}
+
+/// The spawner asks its frame test once every four passes, and only then and
+/// with the player near does it reach the spawn, which nobody can do yet.
+#[test]
+fn a_spawner_looks_every_fourth_frame_and_near_the_player_only() {
+    let mut level = level();
+    let spawner = seed(GOAL, TriggerKind::Actor12, 0.0);
+    level.runtime = Runtime::new(Graph::new(vec![spawner]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    run(&mut level, 50.0, 40);
+    assert!(level.evidence().stalls.is_empty());
+    run(&mut level, 0.0, 40);
+    let evidence = level.evidence();
+    assert_eq!(
+        evidence.unanswered,
+        BTreeMap::from([("Actor12Spawn".to_owned(), 10)])
+    );
+}
+
+#[test]
+fn an_overlay_floor_is_asked_for_only_while_the_player_is_there() {
+    let mut level = level();
+    let floor = seed(GOAL, TriggerKind::Radius88, 0.0);
+    level.runtime = Runtime::new(Graph::new(vec![floor]).unwrap(), Kinds::tutorial());
+    run(&mut level, 0.0, 6);
+    run(&mut level, 50.0, 6);
+    let evidence = level.evidence();
+    assert_eq!(evidence.omitted.get("Radius88Draw"), Some(&5));
+    assert_eq!(evidence.active_triggers, 0);
+    assert!(evidence.stalls.is_empty());
 }
 
 #[test]

@@ -47,6 +47,8 @@ pub(in crate::game) fn build(
         .filter(|trigger| trigger.is_registered())
         .map(NodeSeed::from_trigger)
         .collect::<Result<Vec<_>>>()?;
+    // Sequence files no part of the level load retained.
+    let mut extra: HashMap<u32, Option<Edb>> = HashMap::new();
     let mut level = Level {
         hash: request.level,
         difficulty: request.difficulty,
@@ -67,6 +69,7 @@ pub(in crate::game) fn build(
         level.volumes.insert(
             seed.id,
             Volume {
+                row: seed.ordinal,
                 position: std::array::from_fn(|i| f32::from_bits(seed.position_bits[i])),
                 radius_squared: seed.radius_squared_bits.map(f32::from_bits),
                 shape: (seed.property_mask & property::SHAPE != 0).then(|| shape(map, trigger)),
@@ -91,7 +94,20 @@ pub(in crate::game) fn build(
                 let file = seed.kind == TriggerKind::Radius03
                     || seed.property_mask & property::WORD74 != 0;
                 let token = if file { seed.word74 } else { 0 };
-                match sequence(context, map.source, token, seed.word78) {
+                let named = seed.word78 & 0x7f00_0000 == 0x0400_0000 && token >> 24 == 0x01;
+                let source = if !named {
+                    Some(map.source)
+                } else {
+                    let resident = context.retained_resources().iter();
+                    let mut resident = resident.filter(|edb| edb.header.hash == token);
+                    resident.next().or_else(|| {
+                        extra
+                            .entry(token)
+                            .or_insert_with(|| load_extra(assets, token))
+                            .as_ref()
+                    })
+                };
+                match sequence(source, seed.word78) {
                     Ok(Some(sequence)) => {
                         level.sequences.insert(seed.id, sequence);
                     }
@@ -145,27 +161,22 @@ fn shape(map: &TriggerMap<'_>, trigger: &Trigger) -> Shape {
     placed().unwrap_or(Shape::Unreadable)
 }
 
-/// The definition's script, from the resource the token names or, for an
-/// untyped token, the trigger's own map file. `None` when the trigger creates
+/// The original loads such a file with a zone; here it is read once.
+fn load_extra(assets: &mut GameAssets, token: u32) -> Option<Edb> {
+    assets
+        .load_edb(&format!("0x{token:08x}"))
+        .inspect_err(|error| eprintln!("sequence file {token:08x} is unavailable: {error:#}"))
+        .ok()
+}
+
+/// The definition's script from `source`, the file the trigger names or its
+/// own map. `None` when the trigger creates
 /// no sequence, which is not an error.
-fn sequence(
-    context: &MissionContext,
-    owner: &Edb,
-    token: u32,
-    definition: u32,
-) -> Result<Option<Sequence>, &'static str> {
+fn sequence(source: Option<&Edb>, definition: u32) -> Result<Option<Sequence>, &'static str> {
     if definition & 0x7f00_0000 != 0x0400_0000 {
         return Ok(None);
     }
-    let source = if token >> 24 == 0x01 {
-        context
-            .retained_resources()
-            .iter()
-            .find(|edb| edb.header.hash == token)
-            .ok_or("its resource is not loaded with the level")?
-    } else {
-        owner
-    };
+    let source = source.ok_or("its file could not be loaded")?;
     let script = TriggerSequence::read(source, definition, SEQUENCE_COMMANDS)
         .map_err(|_| "its script is malformed")?
         .ok_or("its file has no such script")?;

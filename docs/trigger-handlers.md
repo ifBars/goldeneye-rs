@@ -90,6 +90,8 @@ SourceNull rows create no runtime object.
   take routine inside a second radius (numeric2) and 1.5 units of height,
   unless numeric3 bit 0x100 is set. Numeric3 bit31 finishes it on the next
   call.
+- Radius88 draws a floor of the map overlay each frame while the player is in
+  its radius.
 - Range0c/82, Radius74, Shape71, AuxAc and Common8a follow the slot rules in
   the module sources.
 

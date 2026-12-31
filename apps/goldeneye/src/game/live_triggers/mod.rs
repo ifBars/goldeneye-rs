@@ -90,6 +90,8 @@ impl Shape {
 /// The volume of one trigger, as its constructor derived it.
 #[derive(Debug, Clone)]
 pub(super) struct Volume {
+    /// Row number in the source map.
+    pub row: u16,
     pub position: [f32; 3],
     /// `None` when the constructor's radius is not known.
     pub radius_squared: Option<f32>,
@@ -115,6 +117,8 @@ pub(super) struct Level {
 
 /// Mutable host state the runtime's queries see.
 struct State {
+    /// Tree passes begun; stands in for the application's frame counter.
+    frame: u64,
     objectives: Option<ObjectiveRegistry>,
     hud: Vec<HudRequest>,
     playing: Vec<Playing>,
@@ -145,6 +149,7 @@ impl LiveTriggers {
             runtime,
             level,
             state: State {
+                frame: 0,
                 objectives,
                 hud: Vec::new(),
                 playing: Vec::new(),
@@ -193,6 +198,7 @@ impl LiveTriggers {
             return Vec::new();
         }
         self.passes += 1;
+        self.state.frame = self.passes;
         self.state.prompt_fade = (self.state.prompt_fade - frame.seconds).max(0.0);
         self.drive(frame, resources, |runtime, host| {
             vec![runtime.tree_pass(host)]

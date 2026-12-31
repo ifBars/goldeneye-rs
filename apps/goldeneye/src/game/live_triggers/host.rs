@@ -212,6 +212,19 @@ impl Services for Host<'_> {
             .map(|inside| inside.then_some(PLAYER))
     }
     fn kind_query(&mut self, trigger: TriggerId, effect: KindEffect) -> Option<KindReply> {
+        match effect {
+            // Each spawner looks once every four frames, staggered by row.
+            KindEffect::Actor12VariantMatches => {
+                let row = self.level.volumes.get(&trigger)?.row;
+                let turn = self.state.frame % 4 == u64::from(row % 4);
+                return Some(KindReply::Flag(turn));
+            }
+            // Every room is resident.
+            KindEffect::Actor12InWindow => {
+                return self.player_inside(trigger).map(KindReply::Flag);
+            }
+            _ => {}
+        }
         let item = match effect {
             KindEffect::Radius03Spawn { .. } => self.start_sequence(trigger),
             _ => None,
