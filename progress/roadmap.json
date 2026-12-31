@@ -450,10 +450,10 @@
       "domain": "Multiplayer",
       "title": "Local split screen",
       "acceptance": "Match player counts, viewports, input ownership, and shared simulation.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 5,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "Two players with their own devices and views walk the Tutorial; layout and rules are stand-ins."
     },
     {
       "id": "multi.rules",
