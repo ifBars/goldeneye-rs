@@ -269,6 +269,25 @@ impl Services for Host<'_, '_> {
                     hands.guns.keep_only(&self.level.default_guns);
                 }
             }
+            // Files are read when something asks for them.
+            Work::Script(
+                ScriptEffect::PreloadClear
+                | ScriptEffect::PreloadAdd { .. }
+                | ScriptEffect::PreloadSend,
+            ) => {}
+            Work::Script(effect) if self.state.characters.living.contains_key(&trigger) => {
+                let order = match effect {
+                    ScriptEffect::CharacterMode(mode) => CharacterOrder::Mode(trigger, mode),
+                    ScriptEffect::CharacterBank(bank) => CharacterOrder::Bank(trigger, bank),
+                    ScriptEffect::CharacterPath { path, from } => CharacterOrder::Path {
+                        trigger,
+                        path,
+                        from,
+                    },
+                    _ => return Applied::Unavailable,
+                };
+                self.state.characters.orders.push(order);
+            }
             // Only the gun itself is drawn; its item is not built.
             Work::Kind(KindEffect::RangeSpawn) if self.level.guns.contains_key(&trigger) => {
                 if !self.state.lying.contains(&trigger) {

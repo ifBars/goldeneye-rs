@@ -652,8 +652,16 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
         let mut program = (*goal_program()).clone();
         program.event_states = [0xff; EVENT_SLOTS];
         program.event_states[4] = 0; // 0x103
+        program.event_states[3] = 1; // 0x102
+        let mut walk = program.states[0];
+        walk.entry = 2;
+        program.states.push(walk);
         program.instructions = vec![
             Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
+            Instruction::new(0x17, 0, 0, 0, 0, 0),
+            Instruction::new(0x64, 0, 0, 0x0f, 0x0106_0001, 0x0800_0002),
+            Instruction::new(0x6f, 0, 0, 0x0f, 0x5470_0002, 0),
+            Instruction::new(0x6b, 3, 0, 0x0f, 1, 0x0b00_000c),
             Instruction::new(0x17, 0, 0, 0, 0, 0),
         ];
         level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
@@ -678,6 +686,25 @@ fn a_spawned_character_is_ordered_heard_and_removed() {
     run(&mut level, 0.0, 20);
     assert!(level.take_character_orders().is_empty(), "one at a time");
     assert_eq!(level.evidence().active_triggers, 1);
+
+    // Its script can tell it what to do.
+    let walk = CharacterReport::Event {
+        event: 0x102,
+        word: 0,
+    };
+    level.report_character(id(GOAL), walk);
+    run(&mut level, 0.0, 1);
+    assert_eq!(
+        level.take_character_orders(),
+        [
+            CharacterOrder::Bank(id(GOAL), 0x5470_0002),
+            CharacterOrder::Path {
+                trigger: id(GOAL),
+                path: 0x0b00_000c,
+                from: 3,
+            },
+        ]
+    );
 
     let death = CharacterReport::Event {
         event: 0x103,

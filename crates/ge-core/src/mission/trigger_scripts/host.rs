@@ -34,6 +34,21 @@ pub enum ScriptEffect {
     /// three weapon ids of weapon row `4b000009`, then equips that row's
     /// primary weapon unless a type 9/0xe weapon is already held.
     StripToDefaultWeapon,
+    /// Op 0x60: empties the list of files to load ahead, which all scripts
+    /// share.
+    PreloadClear,
+    /// Op 0x64: adds a file and the `08xxxxxx` item in it to that list.
+    PreloadAdd { file: u32, item: u32 },
+    /// Op 0x65: queues everything on the list. The list stays as it is.
+    PreloadSend,
+    /// Op 0x4f: the trigger's character plays an animation mode (`0900xxxx`).
+    /// Without a character this and the next two do nothing.
+    CharacterMode(u32),
+    /// Op 0x6f: it changes to another animation bank (`5470xxxx`).
+    CharacterBank(u32),
+    /// Op 0x6b, command 1: it follows a path (`0b00xxxx`). `from` is taken to
+    /// be the point it starts at.
+    CharacterPath { path: u32, from: u32 },
 }
 
 /// The script system's creation gate, asked when event 0x100 posts
@@ -54,6 +69,8 @@ pub enum CreateGate {
 pub enum ScriptDiagnostic {
     /// A trigger opcode with the native "unhandled" print (`801759f0`).
     UnhandledTriggerOp(u8),
+    /// A character command whose key is of another type is ignored.
+    WrongKey { op: u8, key: u32 },
 }
 
 pub trait ScriptHost {

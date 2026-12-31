@@ -19,6 +19,16 @@ pub(in crate::game) enum CharacterOrder {
     Remove(TriggerId),
     /// Message 0x9d: go for the player.
     FacePlayer(TriggerId),
+    /// Play this animation mode, `0900xxxx`.
+    Mode(TriggerId, u32),
+    /// Change to this animation bank, `5470xxxx`.
+    Bank(TriggerId, u32),
+    /// Follow a path, `0b00xxxx`. `from` is taken to be the point to start at.
+    Path {
+        trigger: TriggerId,
+        path: u32,
+        from: u32,
+    },
 }
 
 /// What a living character did since the last pass.

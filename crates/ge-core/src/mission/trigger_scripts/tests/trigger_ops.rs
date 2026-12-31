@@ -145,8 +145,8 @@ fn unhandled_invalid_and_undecoded_trigger_ops() {
     );
     let (vm, _) = run_with(&mut host, vec![i(0xc2, 0, 0, 0, 0, 0), set(0x18, 1), END]);
     assert_eq!(vm.globals()[0x18], 0);
-    let (_, result) = run_with(&mut host, vec![i(0x60, 0, 0, 0x0f, 0, 0), END]);
-    assert_eq!(result.unwrap_err().missing, Missing::UndecodedOp(0x60));
+    let (_, result) = run_with(&mut host, vec![i(0x5e, 0, 0, 0x0f, 0, 0), END]);
+    assert_eq!(result.unwrap_err().missing, Missing::UndecodedOp(0x5e));
 }
 
 #[test]
@@ -171,4 +171,52 @@ fn operand_decoder_reads_variables_and_negates_literals() {
         vm.operands(Current::Immediate, raw_fourth).unwrap(),
         [9, 8, 3, 0x18]
     );
+}
+
+#[test]
+fn loading_ahead_and_character_commands_go_to_the_host_in_order() {
+    let mut host = Mock::ready();
+    let (vm, result) = run_with(
+        &mut host,
+        vec![
+            i(0x60, 0, 0, 0x0f, 0, 0),
+            i(0x64, 0, 0, 0x0f, 0x0106_0001, 0x0800_0002),
+            i(0x65, 0, 0, 0x0f, 0, 0),
+            i(0x6f, 0, 0, 0x0f, 0x5470_0002, 0),
+            i(0x4f, 0, 0, 0x0f, 0x0900_0003, 0),
+            i(0x6b, 4, 0, 0x0f, 1, 0x0b00_0005),
+            // The wrong type of key is reported and skipped.
+            i(0x4f, 0, 0, 0x0f, 0x0b00_0005, 0),
+            set(0x18, 1),
+            END,
+        ],
+    );
+    result.unwrap();
+    assert_eq!(vm.globals()[0x18], 1, "none of them waits");
+    assert_eq!(
+        host.effects,
+        [
+            ScriptEffect::PreloadClear,
+            ScriptEffect::PreloadAdd {
+                file: 0x0106_0001,
+                item: 0x0800_0002,
+            },
+            ScriptEffect::PreloadSend,
+            ScriptEffect::CharacterBank(0x5470_0002),
+            ScriptEffect::CharacterMode(0x0900_0003),
+            ScriptEffect::CharacterPath {
+                path: 0x0b00_0005,
+                from: 4,
+            },
+        ]
+    );
+    assert_eq!(
+        host.diagnostics,
+        [ScriptDiagnostic::WrongKey {
+            op: 0x4f,
+            key: 0x0b00_0005,
+        }]
+    );
+    let (_, result) = run_with(&mut host, vec![i(0x6b, 0, 0, 0x0f, 4, 0), END]);
+    assert_eq!(result.unwrap_err().missing, Missing::UndecodedOp(0x6b));
 }
