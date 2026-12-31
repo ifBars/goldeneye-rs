@@ -1,21 +1,10 @@
-//! How the centred style turns the player. The original style does not use it.
-use crate::gameplay_input::aim::{AimInput, AimStyle};
-use ge_core::input::LOOK_GAIN;
+//! How the mouse turns a player with centred aim. Nothing else uses it.
 use std::f32::consts::FRAC_PI_4;
 
 #[derive(Default)]
 pub(super) struct HostAim {
     /// The mouse total the last frame consumed.
     motion: Option<[f64; 2]>,
-}
-
-/// The input one frame of aim comes from.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Drive {
-    /// A stick's look pair and the original turn rates.
-    Stick { look: [f32; 2], rates: [f32; 2] },
-    /// Radians the mouse moved, x right and y up.
-    Mouse([f32; 2]),
 }
 
 impl HostAim {
@@ -27,23 +16,16 @@ impl HostAim {
     }
 }
 
-/// Returns the yaw velocity and the new pitch (player +0xc64, negative looking
-/// up, held to the original limit). `None` when the style or the frame step
-/// has no turn.
-pub(super) fn turn(aim: AimInput, drive: Drive, pitch: f32, seconds: f32) -> Option<(f32, f32)> {
-    if aim.style == AimStyle::Original || seconds <= 0. {
-        return None;
-    }
-    let delta: [f32; 2] = match drive {
-        Drive::Stick { look, rates } => {
-            std::array::from_fn(|i| look[i] * LOOK_GAIN * rates[i] * seconds)
-        }
-        Drive::Mouse(delta) => delta,
-    };
-    Some((
-        delta[0] / seconds,
-        (pitch - delta[1]).clamp(-FRAC_PI_4, FRAC_PI_4),
-    ))
+/// Turns by `motion`, the radians the mouse moved, x right and y up. Returns
+/// the yaw velocity and the new pitch (player +0xc64, negative looking up, held
+/// to the original limit). `None` when the frame step has no turn.
+pub(super) fn turn(motion: [f32; 2], pitch: f32, seconds: f32) -> Option<(f32, f32)> {
+    (seconds > 0.).then(|| {
+        (
+            motion[0] / seconds,
+            (pitch - motion[1]).clamp(-FRAC_PI_4, FRAC_PI_4),
+        )
+    })
 }
 
 #[cfg(test)]

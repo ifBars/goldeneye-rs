@@ -181,6 +181,6 @@ Lenses do nothing yet.
 
 ## Not done
 
-- Recoil, bullet flight and sounds.
-- A model for each gun (every gun looks like the [pistol](split-screen.md#characters)) and muzzle flash.
+- Recoil and bullet flight.
+- Muzzle flash, and sounds for grenades, melee and fire modes.
 - The other firing modes of a gun placed in a level: it keeps its first one.

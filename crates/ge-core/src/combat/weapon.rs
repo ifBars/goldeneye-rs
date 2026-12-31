@@ -335,10 +335,20 @@ impl Weapon {
         self.spec.mode = mode;
     }
 
-    /// Seconds into the running part of a reload, and its length.
-    pub fn reload_seconds(&self) -> Option<[f32; 2]> {
-        self.reload
-            .map(|reload| [reload.elapsed, self.part_times(reload.part).1])
+    /// Seconds into the reload's animation, which a perk can speed up. A gun
+    /// that loads one round at a time stays past the start while it does.
+    pub fn reload_seconds(&self) -> Option<f32> {
+        let reload = self.reload?;
+        let before = match (reload.part, self.spec.handling.shells) {
+            (Part::Shell { .. } | Part::ShellFinish, Some(times)) => times.start,
+            _ => 0.,
+        };
+        let speed = if self.spec.handling.reload > 0. {
+            self.base.handling.reload / self.spec.handling.reload
+        } else {
+            1.
+        };
+        Some((before + reload.elapsed) * speed)
     }
 
     pub fn reloading(&self) -> bool {

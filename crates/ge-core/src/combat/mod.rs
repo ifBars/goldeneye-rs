@@ -5,6 +5,7 @@
 //! the original's rules; see `docs/combat.md` for what is authored.
 mod accuracy;
 mod arsenal;
+mod assist_target;
 mod grenade;
 mod melee;
 mod pellets;
@@ -16,7 +17,8 @@ mod sights;
 mod weapon;
 
 pub use accuracy::{Accuracy, Steadiness, scatter};
-pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup};
+pub use arsenal::{Arsenal, Gun, GunId, MAX_GUNS, Pickup, SwitchProgress};
+pub use assist_target::{NoTarget, assist_target};
 pub use grenade::{
     BLAST_REACH, Contact, FRAG_FULL, Frag, Grenades, ROCKET_FULL, Toss, blast_damage,
 };
@@ -41,6 +43,9 @@ mod accuracy_tests;
 #[cfg(test)]
 #[path = "tests/arsenal.rs"]
 mod arsenal_tests;
+#[cfg(test)]
+#[path = "tests/assist_target.rs"]
+mod assist_target_tests;
 #[cfg(test)]
 #[path = "tests/grenade.rs"]
 mod grenade_tests;

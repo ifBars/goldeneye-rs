@@ -4,7 +4,9 @@ use crate::binary::Bytes;
 use anyhow::{Context, Result, ensure};
 use std::fmt;
 
+mod program;
 mod views;
+pub use program::{Layer, LayerSource, Program};
 pub use views::{Sound, Wave};
 
 const HEADER_END: usize = 0x854;

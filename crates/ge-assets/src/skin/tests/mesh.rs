@@ -47,6 +47,7 @@ fn geometry() -> Geometry {
     let batch = |entity_address, first_index| Batch {
         model: IDENTITY,
         placement_index: None,
+        follows_camera: false,
         entity_address,
         entity_flags: 0,
         index_format_raw: 0x203,

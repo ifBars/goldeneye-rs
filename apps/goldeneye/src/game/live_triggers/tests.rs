@@ -511,6 +511,7 @@ fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
         id(GOAL),
         Placed {
             inventory_key: P99,
+            attachments: 0,
             spec: STAND_IN_PISTOL,
         },
     )]);

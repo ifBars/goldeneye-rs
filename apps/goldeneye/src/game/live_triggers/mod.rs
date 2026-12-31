@@ -14,7 +14,7 @@ mod sequence;
 mod target;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
@@ -88,6 +88,13 @@ pub(super) enum HudRequest {
     Notice(u32),
 }
 
+/// A sound a trigger started.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct TriggerSound {
+    pub resource: u32,
+    pub at: Option<[f32; 3]>,
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum Shape {
     /// The descriptor is not a kind the host can test.
@@ -144,6 +151,7 @@ struct State {
     frame: u64,
     objectives: Option<ObjectiveRegistry>,
     hud: Vec<HudRequest>,
+    sounds: Vec<TriggerSound>,
     playing: Vec<Playing>,
     next_instance: u64,
     reference_point: Option<[f32; 3]>,
@@ -169,6 +177,20 @@ pub(super) struct LiveTriggers {
 }
 
 impl LiveTriggers {
+    /// Each gun a trigger can give, in a steady order.
+    pub fn gun_ids(&self) -> Vec<ge_core::combat::GunId> {
+        let guns = self.level.guns.values();
+        let ids: BTreeSet<_> = guns
+            .map(|gun| (gun.inventory_key, gun.attachments))
+            .collect();
+        ids.into_iter()
+            .map(|(inventory_key, attachments)| ge_core::combat::GunId {
+                inventory_key,
+                attachments,
+            })
+            .collect()
+    }
+
     pub fn new(graph: Graph, level: Level, objectives: Option<ObjectiveRegistry>) -> Self {
         let mut runtime = Runtime::new(graph, Kinds::tutorial());
         runtime.set_halt_policy(HaltPolicy::Continue);
@@ -179,6 +201,7 @@ impl LiveTriggers {
                 frame: 0,
                 objectives,
                 hud: Vec::new(),
+                sounds: Vec::new(),
                 playing: Vec::new(),
                 next_instance: host::FIRST_INSTANCE,
                 reference_point: None,
@@ -252,6 +275,11 @@ impl LiveTriggers {
         let shown = std::mem::take(&mut self.state.hud);
         self.hud_requests += shown.len() as u64;
         shown
+    }
+
+    /// Sounds started since the last call.
+    pub fn take_sounds(&mut self) -> Vec<TriggerSound> {
+        std::mem::take(&mut self.state.sounds)
     }
 
     /// Applies one report of a character that still lives.

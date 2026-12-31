@@ -18,6 +18,16 @@ pub enum Activity {
     Press,
 }
 
+/// Where a held pointer may move, in window pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeldPointer {
+    /// x, y, width and height.
+    pub area: [u32; 4],
+    pub window: [u32; 2],
+    /// Pixels per mouse count.
+    pub speed: f64,
+}
+
 /// Accumulates window events between frames and emits one KPAD-shaped
 /// sample per frame.
 pub struct KeyboardMouse {
@@ -30,6 +40,8 @@ pub struct KeyboardMouse {
     sent: HashSet<Input>,
     /// Cursor in physical pixels and the window size it was measured in.
     cursor: Option<([f64; 2], [u32; 2])>,
+    /// The area a held pointer stays inside; see `hold_pointer`.
+    held: Option<HeldPointer>,
     focused: bool,
     previous_hold: u32,
     activity: Activity,
@@ -49,6 +61,7 @@ impl KeyboardMouse {
             unread: HashSet::new(),
             sent: HashSet::new(),
             cursor: None,
+            held: None,
             focused: true,
             previous_hold: 0,
             activity: Activity::None,
@@ -74,7 +87,7 @@ impl KeyboardMouse {
     }
 
     pub fn cursor_moved(&mut self, position: [f64; 2], window_size: [u32; 2]) {
-        if self.focused {
+        if self.focused && self.held.is_none() {
             self.cursor = Some((position, window_size));
             let at = std::array::from_fn(|i| position[i] / f64::from(window_size[i].max(1)));
             let anchor = *self.cursor_anchor.get_or_insert(at);
@@ -93,6 +106,14 @@ impl KeyboardMouse {
         for (total, count) in self.motion.iter_mut().zip(counts) {
             *total += count;
         }
+        if let (Some(held), Some((position, _))) = (self.held, &mut self.cursor) {
+            for axis in 0..2 {
+                let start = f64::from(held.area[axis]);
+                // The far edge itself belongs to the next view.
+                let end = start + f64::from(held.area[axis + 2].max(1)) - 1.;
+                position[axis] = (position[axis] + counts[axis] * held.speed).clamp(start, end);
+            }
+        }
         if (0..2).any(|i| (self.motion[i] - self.motion_anchor[i]).abs() >= MOTION_TRAVEL) {
             self.motion_anchor = self.motion;
             self.activity = self.activity.max(Activity::Cursor);
@@ -105,7 +126,23 @@ impl KeyboardMouse {
     }
 
     pub fn cursor_left(&mut self) {
-        self.cursor = None;
+        if self.held.is_none() {
+            self.cursor = None;
+        }
+    }
+
+    /// While the window holds the cursor, raw motion moves a pointer inside
+    /// `held`, starting from its middle. `None` returns to the real cursor.
+    /// Repeating the same area leaves the pointer where it is.
+    pub fn hold_pointer(&mut self, held: Option<HeldPointer>) {
+        let area = |held: Option<HeldPointer>| held.map(|held| (held.area, held.window));
+        if area(held) != area(self.held) {
+            self.cursor = held.map(|held| {
+                let [x, y, width, height] = held.area.map(f64::from);
+                ([x + width * 0.5, y + height * 0.5], held.window)
+            });
+        }
+        self.held = held;
     }
 
     /// Losing focus releases everything: Windows does not deliver key-up
@@ -116,6 +153,7 @@ impl KeyboardMouse {
             self.down.clear();
             self.forget_unread();
             self.cursor = None;
+            self.held = None;
         }
     }
 

@@ -19,6 +19,15 @@ struct Document {
     settings: Settings,
 }
 
+pub fn default_path() -> Result<PathBuf> {
+    Ok(PathBuf::from(
+        std::env::var_os("LOCALAPPDATA")
+            .context("LOCALAPPDATA is unavailable; pass --settings-file <path>")?,
+    )
+    .join("GoldenEyeRewrite")
+    .join("frontend-settings.json"))
+}
+
 pub struct Preferences {
     path: PathBuf,
     saved: Settings,
@@ -27,12 +36,7 @@ impl Preferences {
     pub fn open(explicit: Option<PathBuf>) -> Result<(Self, Settings)> {
         let path = match explicit {
             Some(path) => path,
-            None => PathBuf::from(
-                std::env::var_os("LOCALAPPDATA")
-                    .context("LOCALAPPDATA is unavailable; pass --settings-file <path>")?,
-            )
-            .join("GoldenEyeRewrite")
-            .join("frontend-settings.json"),
+            None => default_path()?,
         };
         let settings = match fs::File::open(&path) {
             Ok(file) => {

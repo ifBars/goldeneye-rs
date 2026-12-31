@@ -56,7 +56,7 @@ pub fn placement(position: [f32; 3], rotation: [f32; 3], scale: [f32; 3]) -> Res
     Ok(matrix)
 }
 
-fn multiply(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
+pub(crate) fn multiply(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
     std::array::from_fn(|index| {
         let col = index / 4;
         let row = index % 4;

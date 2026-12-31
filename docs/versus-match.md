@@ -11,6 +11,11 @@ that returns at 18% a second from 4 seconds after the last damage, and the
 free-for-all spawn choice in `versus/spawn.rs`. These are authored: a tie is a
 draw, and 1.5 seconds of protection after a spawn.
 
+`Rules::lives` plays You Only Live Twice: every death costs a life, a player
+without lives stays out, and the last one left wins. When time runs out the
+player with more lives wins, which is authored; the original's tie-break is not
+known. `versus/setup.rs` turns the menu's choices into these rules.
+
 The caller owns everything outside the rules:
 
 1. Resolve the frame's shots against the living players, then pass all the damage
@@ -57,8 +62,15 @@ free-for-all level is `01a2000d`.
 `game/versus.rs` holds the map and the match for a split-screen session.
 `LoadedMission` puts the first player on a spawn point before the first movement
 step, then runs the rules at the end of each frame. A player who falls 15 m below
-where they last stood dies and loses a point. The result stays up for 10 seconds, and
-then a new match starts. Both numbers are authored. The run report's
+where they last stood dies and loses a point; that depth is authored.
+[Match display](match-display.md) covers what each player sees.
+
+When the match is over, each player presses A (E on the keyboard) to continue,
+from 5 seconds after the end. A second after the last press, or after 60 seconds
+without one, the session ends and the menu returns to the match setup page with
+the last settings. The times are the original's; it has no "play again" either.
+A run with `--dev-versus-duel` starts the next match after 10 seconds instead, so
+that it needs no button. The run report's
 `frame.versus` counts spawns, deaths and finished matches.
 
 `versus-floors` takes the same level option and searches for missing floors. It

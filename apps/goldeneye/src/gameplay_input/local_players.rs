@@ -4,7 +4,7 @@
 //! device used. With two players a device belongs to one of them and stays
 //! there until it is unplugged.
 use super::{
-    aim::{AimInput, AimStyle, RADIANS_PER_COUNT},
+    aim::{AimInput, AimStyle, RADIANS_PER_COUNT, StickSettings},
     devices::ChannelFrame,
     keyboard::Activity,
     player::{ActiveDevice, PadPresses, PlayerInput, Source},
@@ -49,6 +49,11 @@ pub struct LocalPlayers {
     presses: PadPresses,
     /// Mouse total already shared out.
     counts: Option<[f64; 2]>,
+    /// The keyboard was used since the devices were handed out, so a phone may
+    /// no longer take its player without a press.
+    keyboard_used: bool,
+    /// Each touch controller's drag total already added to its player.
+    drags: [Option<(u32, [f64; 2])>; 8],
 }
 
 const KEYBOARD: Holder = Holder {
@@ -76,6 +81,8 @@ impl LocalPlayers {
             active: ActiveDevice::default(),
             presses: PadPresses::default(),
             counts: None,
+            keyboard_used: false,
+            drags: [None; 8],
         }
     }
 
@@ -86,6 +93,7 @@ impl LocalPlayers {
             self.count = count;
             self.players[0].holder = Some(KEYBOARD);
             self.players[1].holder = None;
+            self.keyboard_used = false;
             for player in &mut self.players {
                 player.last_pad = None;
             }
@@ -102,6 +110,15 @@ impl LocalPlayers {
 
     pub fn set_style(&mut self, player: usize, style: AimStyle) {
         self.players[player].aim.style = style;
+    }
+
+    #[expect(dead_code, reason = "Saved profiles will set it.")]
+    pub fn set_stick(&mut self, player: usize, stick: StickSettings) {
+        self.players[player].aim.stick = stick;
+    }
+
+    pub fn sensitivity(&self, player: usize) -> f64 {
+        self.players[player].sensitivity
     }
 
     /// Scales mouse motion; 1 is the ordinary speed.
@@ -138,7 +155,14 @@ impl LocalPlayers {
                 player.last_pad = instance;
             }
         }
-        for (channel, _) in pressed.iter().enumerate().filter(|(_, used)| **used) {
+        self.keyboard_used |= keyboard == Activity::Press;
+        for (channel, used) in pressed.into_iter().enumerate() {
+            // Typing the join code already asked to play, so a phone needs no
+            // press and sees its view as soon as a match starts.
+            let joined = pads.motion[channel].is_some();
+            if !used && !joined {
+                continue;
+            }
             let pad = Holder {
                 source: Source::Pad(channel as u8),
                 instance: pads.instances[channel],
@@ -153,7 +177,9 @@ impl LocalPlayers {
                 free(player) && pad.instance.is_some() && player.last_pad == pad.instance
             })
             .or_else(|| find(&free))
-            .or_else(|| find(&|player| player.holder == Some(KEYBOARD)));
+            .or_else(|| {
+                find(&|player| player.holder == Some(KEYBOARD) && (used || !self.keyboard_used))
+            });
             if let Some(slot) = slot {
                 self.players[slot].holder = Some(pad);
             }
@@ -167,6 +193,25 @@ impl LocalPlayers {
         {
             free.holder = Some(KEYBOARD);
         }
+    }
+
+    /// Which player's view each phone shows: its own player's. With one player
+    /// a phone shows that view before it takes over the controls.
+    pub fn phone_views(&self, pads: &ChannelFrame) -> Vec<(u32, usize)> {
+        (0..8u8)
+            .filter(|&channel| pads.motion[channel as usize].is_some())
+            .filter_map(|channel| {
+                let player = match self.count {
+                    1 => 0,
+                    _ => self.players.iter().position(|player| {
+                        player
+                            .holder
+                            .is_some_and(|holder| holder.source == Source::Pad(channel))
+                    })?,
+                };
+                Some((pads.instances[channel as usize]?, player))
+            })
+            .collect()
     }
 
     fn held(&self, holder: Holder) -> bool {
@@ -194,6 +239,21 @@ impl LocalPlayers {
         find(&|source| source == Source::KeyboardMouse).or_else(|| find(&remote))
     }
 
+    /// How far each touch controller was dragged since the last call.
+    fn take_drags(&mut self, pads: &ChannelFrame) -> [Option<[f64; 2]>; 8] {
+        std::array::from_fn(|channel| {
+            let now = pads.instances[channel].zip(pads.motion[channel]);
+            let last = std::mem::replace(&mut self.drags[channel], now);
+            let (instance, total) = now?;
+            Some(match last {
+                Some((same, last)) if same == instance => {
+                    std::array::from_fn(|axis| total[axis] - last[axis])
+                }
+                _ => [0.; 2],
+            })
+        })
+    }
+
     /// One frame of input for each player. `None` means the player has no
     /// device. `counts` is the running mouse total, y down, and `views` places
     /// each player in the window.
@@ -212,8 +272,9 @@ impl LocalPlayers {
             player.aim.motion[0] += (counts[0] - last[0]) * gain;
             player.aim.motion[1] -= (counts[1] - last[1]) * gain;
         }
+        let drags = self.take_drags(pads);
         std::array::from_fn(|index| {
-            let player = &self.players[index];
+            let player = &mut self.players[index];
             let keyboard = in_view(keyboard, views[index]);
             let input = if self.count == 1 {
                 (index == 0).then(|| self.active.player_input(pads, keyboard))
@@ -225,10 +286,20 @@ impl LocalPlayers {
                     }
                 }
             }?;
-            Some(LocalInput {
-                input,
-                aim: player.aim,
-            })
+            let mut aim = player.aim;
+            if let Source::Pad(channel) = input.source
+                && let Some(drag) = drags[channel as usize]
+            {
+                for (total, moved) in player.aim.motion.iter_mut().zip(drag) {
+                    *total += moved;
+                }
+                aim.motion = player.aim.motion;
+                aim.drag = true;
+                // Only this style follows a drag. The player's own choice
+                // stays for their next device.
+                aim.style = AimStyle::Centred;
+            }
+            Some(LocalInput { input, aim })
         })
     }
 }

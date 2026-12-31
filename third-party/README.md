@@ -31,3 +31,7 @@ https://github.com/rusticata/asn1-rs/tree/a20e5f7319c896737ad0f2557037817b91ad85
 It is reachable only through an optional `rcgen` feature that this workspace
 does not enable, so it is not compiled. The notice generator lists every
 package Cargo resolves, including such optional ones.
+
+`qrcodegen` 1.8.0 has no license file. Its text here is the notice at the top of
+the published crate's `src/lib.rs`, without the comment markers:
+https://www.nayuki.io/page/qr-code-generator-library

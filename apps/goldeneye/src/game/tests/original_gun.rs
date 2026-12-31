@@ -108,6 +108,7 @@ fn sights_narrow_the_view_and_steady_the_gun() {
 #[test]
 fn a_silencer_takes_the_guns_other_row() {
     let silenced = |row_key| Loadout {
+        label: 0,
         main: LoadoutGun {
             row_key,
             attachment_flags: SILENCER,
@@ -164,6 +165,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
         attachment_flags,
     };
     let loadout = Loadout {
+        label: 0,
         main: gun(20, 0x10),
         sidearm: Some(gun(10, 0)),
         perks: [None; 3],
@@ -192,6 +194,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
     assert_eq!(ids, [id(21, 0x10), id(11, 0)]);
     assert_eq!(guns.held().unwrap().id(), id(21, 0x10));
     let missing = Loadout {
+        label: 0,
         main: gun(0, 0),
         sidearm: None,
         perks: [None; 3],
@@ -202,6 +205,7 @@ fn a_loadout_grants_the_main_gun_first_and_keeps_its_attachment() {
 #[test]
 fn a_launcher_is_the_rifles_last_mode_with_its_own_row() {
     let loadout = |attachment_flags| Loadout {
+        label: 0,
         main: LoadoutGun {
             row_key: 5,
             attachment_flags,
@@ -238,6 +242,7 @@ fn a_launcher_is_the_rifles_last_mode_with_its_own_row() {
 #[test]
 fn a_loadouts_perks_reach_the_player() {
     let loadout = Loadout {
+        label: 0,
         main: LoadoutGun {
             row_key: 1,
             attachment_flags: 0,
@@ -256,4 +261,17 @@ fn a_loadouts_perks_reach_the_player() {
         }
     );
     assert_eq!(guns.held().unwrap().ammo().magazine, 10, "8 x 1.25");
+}
+
+#[test]
+fn silenced_guns_stay_off_the_radar() {
+    let gun = |inventory_key, attachments| {
+        silenced(GunId {
+            inventory_key,
+            attachments,
+        })
+    };
+    assert!(gun(0x4b00_0022, 0) && gun(0x4b00_0048, 0));
+    assert!(gun(0x4b00_0009, 0x18));
+    assert!(!gun(0x4b00_0009, 0) && !gun(0x4b00_0009, 0x10));
 }

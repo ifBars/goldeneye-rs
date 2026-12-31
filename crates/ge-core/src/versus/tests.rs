@@ -216,3 +216,128 @@ fn invalid_setup_and_input_are_refused() {
     assert!(game.step(-1., &AWAY).is_err());
     assert!(game.step(0.1, &AWAY[..1]).is_err());
 }
+
+fn lives_left(game: &Match) -> [Option<u32>; 2] {
+    let standings = game.status(0).unwrap().standings;
+    [0, 1].map(|slot: usize| standings[slot].unwrap().lives)
+}
+
+fn lives() -> Rules {
+    Rules {
+        lives: Some(2),
+        ..rules()
+    }
+}
+
+#[test]
+fn the_last_player_with_a_life_left_wins() {
+    let mut game = started(lives());
+    game.apply_hits(&[shot(0, 1, 1.)]).unwrap();
+    let status = game.status(1).unwrap();
+    assert_eq!(lives_left(&game), [Some(2), Some(1)]);
+    assert_eq!(status.respawn_seconds, Some(4.5));
+    assert_eq!(game.step(5., &AWAY).unwrap().len(), 1);
+    let events = game.apply_hits(&[shot(0, 1, 1.)]).unwrap();
+    assert_eq!(events[1], Event::Ended { winner: Some(0) });
+    assert_eq!(game.status(1).unwrap().result, Some(MatchResult::Lost));
+    game.restart();
+    assert_eq!(game.step(0., &AWAY).unwrap().len(), 2);
+    assert_eq!(lives_left(&game), [Some(2); 2]);
+}
+
+#[test]
+fn points_do_not_end_a_match_with_lives_and_a_player_out_stays_out() {
+    let mut game = Match::new(
+        Rules {
+            players: 3,
+            lives: Some(1),
+            target_score: 1,
+            ..rules()
+        },
+        poses(),
+        7,
+    )
+    .unwrap();
+    let away = [at(0.), at(30.), at(50.)];
+    game.step(0., &away).unwrap();
+    assert_eq!(game.apply_hits(&[shot(0, 1, 1.)]).unwrap().len(), 1);
+    assert!(!game.is_over());
+    assert_eq!(game.status(1).unwrap().respawn_seconds, None);
+    assert!(game.step(10., &away).unwrap().is_empty());
+    assert!(!game.alive(1));
+}
+
+#[test]
+fn time_gives_a_match_with_lives_to_the_player_with_more_left() {
+    let mut game = started(lives());
+    // A fall costs the first player a life.
+    game.apply_hits(&[Damage {
+        attacker: None,
+        victim: 0,
+        amount: 1.,
+        cause: Cause::Fall,
+    }])
+    .unwrap();
+    assert_eq!(
+        game.step(600., &AWAY).unwrap(),
+        [Event::Ended { winner: Some(1) }]
+    );
+}
+
+#[test]
+fn lives_need_a_life_and_an_opponent() {
+    for (players, count) in [(2, 0), (1, 2)] {
+        let rules = Rules {
+            players,
+            lives: Some(count),
+            ..rules()
+        };
+        assert!(Match::new(rules, poses(), 1).is_err());
+    }
+}
+
+#[test]
+fn status_lists_everyone_and_who_killed_whom() {
+    let mut game = started(rules());
+    assert_eq!(game.status(1).unwrap().death, None);
+    game.apply_hits(&[shot(0, 1, 1.)]).unwrap();
+    game.step(1., &AWAY).unwrap();
+    let status = game.status(1).unwrap();
+    assert_eq!(
+        status.death,
+        Some(Death {
+            killer: Some(0),
+            seconds: 1.
+        })
+    );
+    let row = |kills, deaths, score| {
+        Some(Standing {
+            kills,
+            deaths,
+            score,
+            lives: None,
+        })
+    };
+    assert_eq!(status.standings, [row(1, 0, 1), row(0, 1, 0), None, None]);
+    // A suicide costs a point without being a kill for anyone.
+    game.apply_hits(&[Damage {
+        attacker: None,
+        ..shot(0, 0, 1.)
+    }])
+    .unwrap();
+    let status = game.status(0).unwrap();
+    assert_eq!(status.standings[0], row(1, 1, 0));
+    assert_eq!(status.death.unwrap().killer, None);
+}
+
+#[test]
+fn time_since_the_end_runs_until_the_restart() {
+    let mut game = started(rules());
+    assert_eq!(game.status(0).unwrap().ended_seconds, None);
+    game.step(600., &AWAY).unwrap();
+    game.step(3., &AWAY).unwrap();
+    let status = game.status(0).unwrap();
+    assert_eq!((status.ended_seconds, status.death), (Some(3.), None));
+    game.restart();
+    assert_eq!(game.ended_seconds(), 0.);
+}

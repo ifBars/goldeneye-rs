@@ -30,9 +30,9 @@ pub(super) struct Request {
     pub players: [Option<LocalInput>; MAX_PLAYERS],
     pub movement_probe: Option<[f32; 2]>,
     /// The guns each player gets when they start or respawn.
-    pub guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
+    pub guns: [Option<std::sync::Arc<ge_core::combat::Arsenal>>; MAX_PLAYERS],
     /// Developer probe: the first player shoots the second.
-    pub duel_probe: bool,
+    pub duel_probe: Option<super::duel::DuelProbe>,
     /// Developer probe: the duel's first player fetches the dropped guns.
     pub duel_collect: bool,
     /// A bounded developer probe's HUD event.
@@ -57,6 +57,8 @@ pub(super) struct Receipt {
     /// Late loader progress after this frame's in-mission update.
     pub loader: Option<LateStatus>,
     pub movement: Option<super::live_movement::Evidence>,
+    /// What this frame made audible.
+    pub sounds: Vec<ge_core::sound::SoundEvent>,
     pub second_movement: Option<super::live_movement::Evidence>,
     pub versus: Option<super::versus::Evidence>,
     /// Per-frame player update counts after this frame.
@@ -133,6 +135,7 @@ impl<C> WorkerLoop<C> {
             pickups: None,
             loader: None,
             movement: None,
+            sounds: Vec::new(),
             player: None,
             triggers: None,
             hud: None,
@@ -239,6 +242,11 @@ impl Evidence {
     }
 
     /// A trigger ended this mission's level.
+    /// The players have left the result of a match.
+    pub(super) fn match_left(&self) -> bool {
+        self.versus.as_ref().is_some_and(|versus| versus.left)
+    }
+
     pub(super) fn level_exited(&self) -> bool {
         self.triggers
             .as_ref()
@@ -247,7 +255,10 @@ impl Evidence {
 
     pub(super) fn cancelled(&mut self) {
         self.in_flight = false;
-        // A level exit must not carry over to the next mission.
+        // The end of one session must not carry over to the next.
         self.triggers = None;
+        if let Some(versus) = self.versus.as_mut() {
+            versus.left = false;
+        }
     }
 }

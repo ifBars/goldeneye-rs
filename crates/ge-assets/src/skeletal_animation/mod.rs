@@ -20,6 +20,16 @@ pub struct Budget {
     pub payload_bytes: usize,
 }
 
+/// Which directory rows a lookup accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sections {
+    /// Rows of the resident base section only.
+    Base,
+    /// Any row, read from the whole supplied file. That shows the bytes exist,
+    /// not that the original has streamed their section in.
+    Any,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Descriptor {
     pub reference: u32,
@@ -133,6 +143,7 @@ pub(crate) fn read(
     resource_hash: u32,
     resource_bytes: u32,
     reference: u32,
+    sections: Sections,
     budget: Budget,
 ) -> Result<Option<Animation>> {
     ensure!(
@@ -158,7 +169,7 @@ pub(crate) fn read(
     }
     let section_raw = b.u16(at + 4)?;
     ensure!(
-        section_raw & 0x7fff == 0,
+        sections == Sections::Any || section_raw & 0x7fff == 0,
         "skeletal section ownership is unsupported"
     );
     let address = words_raw[2] as usize;

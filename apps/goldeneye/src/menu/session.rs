@@ -1,5 +1,5 @@
 //! Menu input application, bounded developer probes and debounced preferences.
-use super::preferences::Preferences;
+use super::{match_setup::SavedSetup, preferences::Preferences};
 use crate::{
     frontend_playback::Playback,
     profiles::{Closed, Profiles},
@@ -59,6 +59,7 @@ pub struct Session {
     waiting: Option<Command>,
     ready: Option<Command>,
     preferences: Preferences,
+    saved_setup: SavedSetup,
     changed_at: Option<Instant>,
     writes: u64,
     inputs: Vec<ProbeInput>,
@@ -68,16 +69,20 @@ pub struct Session {
 impl Session {
     pub fn open(
         path: Option<PathBuf>,
+        saved_setup: SavedSetup,
         inputs: Vec<ProbeInput>,
         profiles: Profiles,
     ) -> Result<Self> {
         let (preferences, settings) = Preferences::open(path)?;
+        let mut state = State::with_settings(false, settings);
+        state.set_match_setup(saved_setup.setup());
         Ok(Self {
-            state: State::with_settings(false, settings),
+            state,
             profiles,
             waiting: None,
             ready: None,
             preferences,
+            saved_setup,
             changed_at: None,
             writes: 0,
             inputs,
@@ -116,7 +121,11 @@ impl Session {
             return self.profile_input(input);
         }
         let screen = self.state.screen();
+        let setup = *self.state.match_setup();
         let effect = self.state.input(input);
+        if setup != *self.state.match_setup() {
+            self.changed_at = Some(Instant::now());
+        }
         if self.state.screen() != screen {
             self.screen_started = Instant::now();
             if self.state.screen() == Screen::SelectProfile {
@@ -184,7 +193,11 @@ impl Session {
     pub fn flush(&mut self) -> Result<()> {
         if self.changed_at.is_some() {
             self.writes += u64::from(self.preferences.save(*self.state.settings())?);
+            self.saved_setup.save(*self.state.match_setup());
             self.changed_at = None;
+        } else if self.saved_setup.failed() {
+            // Reached on the way out, or it would be written again above.
+            self.saved_setup.save(*self.state.match_setup());
         }
         Ok(())
     }
