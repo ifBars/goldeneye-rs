@@ -8,8 +8,9 @@ use super::{Ammo, Arsenal, Gun, GunId, Pickup};
 
 /// Both the distance and the height difference must be below this.
 pub const DROPPED_REACH: f32 = 1.5;
-/// Host bound: the oldest dropped gun goes when another needs its place.
-const MAX_DROPPED: usize = 32;
+/// The oldest dropped gun goes when another needs its place. Nothing else
+/// removes one: no timer was found.
+const MAX_DROPPED: usize = 16;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dropped {
@@ -69,6 +70,14 @@ impl Ground {
             position,
         });
         self.next += 1;
+    }
+
+    /// A death: the gun in hand falls with its exact contents and the rest of
+    /// what the player carried is lost.
+    pub fn drop_on_death(&mut self, arsenal: &mut Arsenal, position: [f32; 3]) {
+        if let Some(held) = arsenal.drop_all().into_iter().next() {
+            self.drop_gun(held, position);
+        }
     }
 
     /// The nearest gun in reach. A tie keeps the older one.

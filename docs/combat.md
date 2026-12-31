@@ -38,12 +38,16 @@ routines and are not connected to the mission yet.
 - A gun placed in a level is granted without a button while fewer than three
   guns are carried. With three, Use swaps. An owned gun gives its rounds once and
   is used up only if its attachments match.
+- A death drops only the gun in hand; the others are lost. At most 16 dropped
+  guns lie around: another one removes the oldest, and nothing else does.
+- Nothing is picked up during a switch. The original also refuses while a
+  grenade or gadget is in hand; neither exists here yet.
 - `random_fill` gives the ammunition of placed guns that ask for a random fill.
 
 Chosen here, not read: Use needs a fresh press; an owned dropped gun that has
 nothing to give stays; a dropped gun is granted to an unarmed player on Use; a
 placed copy with other attachments is granted whole while there is room;
-launcher rounds do not exist yet; and at most 32 guns lie on the ground.
+and launcher rounds do not exist yet.
 
 ## In the mission
 

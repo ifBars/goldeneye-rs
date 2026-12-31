@@ -167,6 +167,19 @@ fn nothing_is_picked_up_during_a_switch() {
 }
 
 #[test]
+fn a_death_drops_only_the_gun_in_hand() {
+    let mut ground = Ground::default();
+    let mut arsenal = carrying([1, 2]);
+    arsenal.switch_next();
+    ground.drop_on_death(&mut arsenal, HERE);
+    assert!(arsenal.guns().is_empty());
+    assert_eq!(ground.dropped().len(), 1);
+    assert_eq!(ground.dropped()[0].gun, gun(2, 0));
+    ground.drop_on_death(&mut arsenal, HERE);
+    assert_eq!(ground.dropped().len(), 1, "bare hands drop nothing");
+}
+
+#[test]
 fn a_random_fill_stays_inside_the_weapon_rows_share() {
     let share = [0.25, 0.5];
     let low = random_fill(16, 184, share, [0., 0.]);
@@ -183,6 +196,6 @@ fn the_ground_holds_a_bounded_number_of_guns() {
     for key in 0..40 {
         ground.drop_gun(gun(key, 0), HERE);
     }
-    assert_eq!(ground.dropped().len(), 32);
-    assert_eq!(ground.dropped()[0].gun, gun(8, 0), "the oldest went first");
+    assert_eq!(ground.dropped().len(), 16);
+    assert_eq!(ground.dropped()[0].gun, gun(24, 0), "the oldest went first");
 }
