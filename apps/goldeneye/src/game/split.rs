@@ -65,10 +65,22 @@ pub(crate) fn areas(size: [u32; 2], players: usize) -> [[f32; 4]; MAX_PLAYERS] {
 /// is inferred from static reading.
 const STACKED_SCALE: f32 = 1.5;
 
+/// How much a half is magnified, as a ratio of tangents. Both functions below
+/// read it, so a phone undoes exactly the split in use.
+fn split_scale() -> f32 {
+    STACKED_SCALE
+}
+
 /// The vertical field of view of a half: shorter than a full screen's, and
 /// about a third wider.
 pub(crate) fn split_fov(degrees: f32) -> f32 {
-    let half = (degrees.to_radians() * 0.5).tan() / STACKED_SCALE;
+    let half = (degrees.to_radians() * 0.5).tan() / split_scale();
+    (half.atan() * 2.).to_degrees()
+}
+
+/// Undoes [`split_fov`] for a player's view on a screen of its own.
+pub(crate) fn whole_fov(degrees: f32) -> f32 {
+    let half = (degrees.to_radians() * 0.5).tan() * split_scale();
     (half.atan() * 2.).to_degrees()
 }
 

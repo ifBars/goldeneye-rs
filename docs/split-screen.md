@@ -21,6 +21,7 @@ the reason is printed. See `docs/versus-match.md` for the rules.
 - Keyboard and mouse start with player one. The first gamepad that presses a
   button becomes player two.
 - A second gamepad takes player one over from the keyboard.
+- A phone that has joined takes a player without a press (`docs/phone-controllers.md`).
 - A gamepad that drops out leaves its player standing still until it returns.
 
 Both players start with the chosen aiming style. The window holds the mouse, and

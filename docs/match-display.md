@@ -45,6 +45,7 @@ the disc is stored in the repository.
   backing, the highlight on the player's own row, the darkness behind the result
   and the "eliminated" wording, which replaces the original's cause icon.
 - A left or right half uses the whole screen's layout. The original's is not known.
+- Authored: a phone's positions, clear of its touch buttons.
 - The line to an enemy in the reticle is cast ten times a second, not every frame.
 
 ## Not done

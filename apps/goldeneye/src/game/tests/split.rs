@@ -32,6 +32,13 @@ fn a_half_is_magnified_like_the_originals() {
     assert!((tangent(20.) / tangent(split_fov(20.)) - 1.5).abs() < 1e-4);
 }
 
+#[test]
+fn a_view_on_its_own_screen_gets_its_angle_back() {
+    for degrees in [30., 55., 90.] {
+        assert!((whole_fov(split_fov(degrees)) - degrees).abs() < 1e-3);
+    }
+}
+
 /// The mouse player's pointer covers all of their half and none of the other.
 #[test]
 fn a_held_pointer_spans_its_own_half() {

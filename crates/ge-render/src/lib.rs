@@ -3,6 +3,7 @@ pub mod camera;
 pub mod figure;
 pub mod frontend;
 mod gpu;
+pub mod stream;
 mod surface;
 use anyhow::{Context, Result, ensure};
 use camera::Camera;

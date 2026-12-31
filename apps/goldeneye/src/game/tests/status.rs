@@ -20,6 +20,7 @@ fn draw(status: PlayerStatus, size: [u32; 2]) -> (Vec<[f32; 4]>, Vec<String>) {
     let scene = Scene {
         size,
         split: false,
+        phone: false,
         aim: None,
         impacts: &[],
         heading: 0.,

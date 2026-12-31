@@ -228,6 +228,12 @@ impl CameraSnapshot {
         self
     }
 
+    /// Undoes [`CameraSnapshot::for_split`].
+    pub(crate) fn for_whole(mut self) -> Self {
+        self.view.fov_degrees = super::split::whole_fov(self.view.fov_degrees);
+        self
+    }
+
     pub fn view_projection(self, aspect: f32) -> Result<[f32; 16]> {
         Ok(column_major_view_projection(
             &self.view,

@@ -124,6 +124,7 @@ cargo build --release --locked -p goldeneye
 | --- | --- |
 | `--skip-startup` | Opens the main menu directly |
 | `--mute` | Disables audio |
+| `--phones` | Lets phones on your Wi-Fi join as [touch controllers](docs/phone-controllers.md) |
 | `--help` | Lists every command |
 
 Settings are saved under `%LOCALAPPDATA%\GoldenEyeRewrite`, separate from Wii
@@ -168,6 +169,7 @@ validation tools.
 | `crates/ge-core` | Pure runtime rules: animation, collision, navigation, missions, triggers, movement, camera, input, frame timing, HUD, frontend |
 | `crates/ge-render` | GPU rendering, upload, presentation and readback |
 | `crates/ge-net`, `crates/ge-net-transport` | Networking session core and QUIC transport (not yet wired into the game) |
+| `crates/ge-phone` | Serves the touch controller page to phones on the local network |
 | `apps/goldeneye` | Native lifecycle, workers, settings, menus and game bindings |
 | `xtask` | Validation, receipts, dashboard and packaging |
 

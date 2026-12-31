@@ -468,7 +468,7 @@ impl LiveMovement {
         // The pointer aim option has no meaning for a dual-analog player; the
         // readers gate it the same way.
         let centred = aim.style == AimStyle::Centred;
-        let mouse_look = centred && !dual;
+        let mouse_look = centred && (!dual || aim.drag);
         let aim_mode = if dual || centred { 0 } else { aim.mode };
         if centred && let ChannelInput::Remote(remote) = &mut input.sample {
             // Mouse motion replaces the pointer, which rests at the centre.

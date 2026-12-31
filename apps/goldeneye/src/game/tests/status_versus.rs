@@ -64,6 +64,7 @@ fn draw(status: &PlayerStatus, size: [u32; 2], heading: f32) -> (Vec<Layer>, Vec
     let scene = Scene {
         size,
         split: true,
+        phone: false,
         aim: Some([0.5; 2]),
         impacts: &[],
         heading,
@@ -325,6 +326,128 @@ fn everything_stays_inside_a_tall_half() {
         };
         for [x, y] in points {
             assert!((-0.01..=640.01).contains(&x) && (-0.01..=480.01).contains(&y));
+        }
+    }
+}
+
+/// The page's buttons in its own pixels, from `ge-phone/src/page.html`: left,
+/// top, right and bottom for a page of this size and side inset.
+fn page_buttons([width, height]: [f32; 2], inset: f32) -> Vec<[f32; 4]> {
+    let right = |x: f32, y: f32, d: f32| {
+        let (right, bottom) = (width - inset - x, height - 14. - y);
+        [right - d, bottom - d, right, bottom]
+    };
+    let upright = height > width;
+    let stick = if upright { 330. } else { 110. };
+    let middle = width * if upright { 0.2 } else { 0.22 };
+    let [mode, detonate] = if upright {
+        [right(164., 216., 58.), right(88., 212., 66.)]
+    } else {
+        [right(298., 76., 58.), right(266., 0., 66.)]
+    };
+    vec![
+        [inset, 10., inset + 91., 50.],
+        [width - inset - 126., 10., width - inset, 50.],
+        [
+            middle - 62.,
+            height - stick - 62.,
+            middle + 62.,
+            height - stick + 62.,
+        ],
+        right(6., 10., 96.),
+        right(116., 0., 68.),
+        right(98., 80., 62.),
+        right(20., 120., 58.),
+        right(194., 0., 66.),
+        right(88., 146., 58.),
+        right(168., 76., 58.),
+        right(158., 146., 58.),
+        right(228., 146., 58.),
+        right(228., 76., 58.),
+        mode,
+        detonate,
+    ]
+}
+
+#[test]
+fn a_phones_buttons_cover_none_of_its_readouts() {
+    let empty = PlayerStatus {
+        ammo: Some(Ammo {
+            magazine: 0,
+            reserve: 220,
+        }),
+        ..status(PLAYING, &[])
+    };
+    for (page, inset) in [
+        ([568., 270.], 14.),
+        ([667., 331.], 14.),
+        ([844., 390.], 47.),
+        ([932., 430.], 59.),
+        ([320., 568.], 14.),
+        ([390., 844.], 14.),
+    ] {
+        let places = RefCell::new(Vec::new());
+        let scene = Scene {
+            size: page.map(|n| n as u32),
+            split: false,
+            phone: true,
+            aim: None,
+            impacts: &[],
+            heading: 0.,
+            names: &[],
+            words: &Words {
+                reload: "Reload".to_owned(),
+                ..Words::default()
+            },
+        };
+        let out = super::super::layers(
+            &empty,
+            &scene,
+            |_: &mut Vec<Layer>,
+             _: Face,
+             line: &str,
+             align: f32,
+             [x, top]: [f32; 2],
+             height: f32,
+             _: f32,
+             _: [f32; 4]| {
+                // Wider than the font's glyphs are on average.
+                let width = line.len() as f32 * height * 0.6;
+                let left = x - align * width;
+                places
+                    .borrow_mut()
+                    .push([left, top, left + width, top + height].map(|n| n * page[1]));
+            },
+        );
+        let mut places = places.into_inner();
+        // The clip, the slash, the reserve, the prompt and the clock, each with
+        // its shadow.
+        assert_eq!(places.len(), 10);
+        let radar = out
+            .iter()
+            .find_map(|layer| match layer {
+                Layer::Mesh(mesh) if mesh.texture == SOLID => Some(&mesh.vertices),
+                _ => None,
+            })
+            .expect("the radar's disc");
+        let corner = |pick: fn(f32, f32) -> f32, start: f32| {
+            [0, 1].map(|axis| {
+                let scale = page[axis] / [640., 480.][axis];
+                let at = radar.iter().map(|vertex| vertex.position[axis] * scale);
+                at.fold(start, pick)
+            })
+        };
+        let [[left, top], [right, bottom]] = [corner(f32::min, f32::MAX), corner(f32::max, 0.)];
+        places.push([left, top, right, bottom]);
+        for place in &places {
+            assert!(place[0] >= 0. && place[1] >= 0. && place[2] <= page[0]);
+            for button in page_buttons(page, inset) {
+                let apart = place[2] <= button[0]
+                    || button[2] <= place[0]
+                    || place[3] <= button[1]
+                    || button[3] <= place[1];
+                assert!(apart, "{page:?}: {place:?} under {button:?}");
+            }
         }
     }
 }
