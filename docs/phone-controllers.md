@@ -41,7 +41,7 @@ be the wrong one. `--phone-address 192.168.1.5` chooses another.
 | Fire, Aim | Right trigger, left trigger |
 | Use, Crouch, Reload | A, B, X |
 | Throw, Melee, Swap | Right shoulder, left shoulder, Y |
-| Item, Detonate | D-pad left, D-pad down |
+| Item, Detonate, Mode (fire mode) | D-pad left, down, up |
 | Scores, held | Back |
 | Hold to leave | Start |
 
