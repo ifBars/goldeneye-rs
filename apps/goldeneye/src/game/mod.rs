@@ -373,6 +373,11 @@ impl Controller {
         true
     }
 
+    /// Mission frames that ran, rather than being paced out.
+    pub fn frames_ran(&self) -> u64 {
+        self.frame.ran
+    }
+
     pub fn is_active(&self) -> bool {
         self.snapshot.is_some()
     }

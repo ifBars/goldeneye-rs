@@ -804,7 +804,13 @@ impl App<'_> {
             return Ok(());
         }
         let now = Instant::now();
+        let ran = self.game.frames_ran();
         self.game.poll()?;
+        if !self.game.is_active() {
+            self.keyboard_mouse.forget_unread();
+        } else if self.game.frames_ran() > ran {
+            self.keyboard_mouse.sample_read();
+        }
         let elapsed = now.duration_since(self.last_tick);
         self.last_tick = now;
         self.game.advance_frame_clock(elapsed)?;
@@ -835,7 +841,9 @@ impl App<'_> {
                 player.aim.aspect = width as f32 / height as f32;
             }
         }
-        self.game.request_frame(now, players, self.movement_probe)?;
+        if self.game.request_frame(now, players, self.movement_probe)? {
+            self.keyboard_mouse.sample_sent();
+        }
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted

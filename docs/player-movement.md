@@ -38,8 +38,9 @@ velocity and cannot steer until it lands. The original decides this with a groun
 probe at the edge; the host lets the player steer for the first 1.25 units
 instead. `LiveMovement::take_fall_damage` returns the [airborne
 update](#airborne-update)'s damage as a fraction of full health, and a fall past
-40 units kills before landing. Nothing applies that damage yet, and the landing
-recovery does not run.
+40 units kills before landing. A split-screen match
+applies the damage; the Tutorial has no player health yet. The landing recovery
+does not run.
 
 Firing uses a [stand-in weapon](combat.md) when one is given. Not bound: the
 original player actions (`8010a260`), the action change `80132e00` when
