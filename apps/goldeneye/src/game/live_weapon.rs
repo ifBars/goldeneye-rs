@@ -7,7 +7,7 @@ use ge_core::{
     collision::world::{StoredBounds, select_loaded_world},
     combat::{
         Accuracy, Ammo, Arsenal, Body, Controls, Gun, Shot, ShotEnd, Sights, Steadiness,
-        StepEvents, resolve_shot,
+        StepEvents, resolve_shot, scatter,
     },
     input::{Buttons, ControlDevice},
 };
@@ -24,6 +24,16 @@ const IMPACT_SECONDS: f32 = 0.6;
 const MAX_IMPACTS: usize = 8;
 /// The grenade line's component filter, the only original line caller read.
 const LINE_FILTER_SLOT: u32 = 1;
+
+/// How a player stands this frame.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stance {
+    /// False for a player who cannot aim now.
+    pub steady: bool,
+    /// How far the move stick is pushed, from 0 to 1.
+    pub push: f32,
+    pub crouched: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub(crate) struct Evidence {
@@ -87,6 +97,9 @@ pub(super) struct LiveWeapon {
     guns: Arsenal,
     sights: Sights,
     accuracy: Accuracy,
+    crouched: bool,
+    /// Shots fired so far, which number the random draws.
+    draws: u64,
     presses: Presses,
     impacts: Impacts,
     events: StepEvents,
@@ -107,35 +120,29 @@ impl LiveWeapon {
         &mut self.guns
     }
 
-    /// Raises or lowers the gun, after [`Self::step`]. `steady` is false for a
-    /// player who cannot aim now, and `push` is how far the move stick is
-    /// pushed, from 0 to 1.
-    pub fn aim(
-        &mut self,
-        held: Option<(ControlDevice, Buttons)>,
-        steady: bool,
-        push: f32,
-        dt: f32,
-    ) {
+    /// Raises or lowers the gun and steadies it, after [`Self::step`].
+    pub fn aim(&mut self, held: Option<(ControlDevice, Buttons)>, stance: Stance, dt: f32) {
         let pressed = held.is_some_and(|(device, held)| held.contains(aim_button(device)));
         let gun = self
             .guns
             .held()
-            .filter(|_| pressed && steady && self.guns.ready());
+            .filter(|_| pressed && stance.steady && self.guns.ready());
         self.sights.step(gun.map(|gun| gun.spec().aimed_view), dt);
         self.evidence.aimed_frames += u64::from(self.sights.aiming());
+        self.crouched = stance.crouched;
         if let Some(numbers) = self.steadiness() {
-            let push = if steady { push } else { 1. };
+            let push = if stance.steady { stance.push } else { 1. };
             self.accuracy.step(&numbers, push, self.events.fired, dt);
         }
     }
 
     fn steadiness(&self) -> Option<Steadiness> {
         let spec = self.guns.held()?.spec();
-        Some(if self.sights.aiming() {
-            spec.aimed
+        let numbers = spec.hip.blend(&spec.aimed, self.sights.amount());
+        Some(if self.crouched {
+            numbers.crouched(spec.crouched_accuracy)
         } else {
-            spec.hip
+            numbers
         })
     }
 
@@ -158,7 +165,7 @@ impl LiveWeapon {
 
     pub fn view(&self) -> GunView {
         GunView {
-            raised: self.sights.eased(),
+            raised: self.sights.amount(),
             shots: self.evidence.shots,
             busy: self.guns.busy(),
         }
@@ -225,11 +232,17 @@ impl LiveWeapon {
             return Ok(None);
         };
         self.evidence.shots += 1;
-        let spec = gun.spec();
+        let spec = *gun.spec();
+        // The shot's own kick comes after it. The original's order is not known.
+        let spread = self
+            .steadiness()
+            .map_or(0., |numbers| self.accuracy.spread(&numbers));
+        let direction = aim.direction(&view.camera, view.aspect)?;
+        self.draws += 1;
         Ok(Some(Shot {
             shooter,
             origin: view.camera.view.eye,
-            direction: aim.direction(&view.camera, view.aspect)?,
+            direction: scatter(direction, spread, draws(shooter, self.draws)),
             range: spec.range,
             damage: spec.damage,
         }))
@@ -276,6 +289,19 @@ impl LiveWeapon {
         }
         end
     }
+}
+
+/// Two random numbers from 0 to 1 for a player's nth shot (SplitMix64). They
+/// are the host's own and leave the original's random sequence alone.
+fn draws(shooter: usize, shot: u64) -> [f32; 2] {
+    let mix = |mut x: u64| {
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let seed = mix(shooter as u64 + 1);
+    let bits = mix(seed.wrapping_add(shot.wrapping_mul(0x9e37_79b9_7f4a_7c15)));
+    [bits >> 40, bits & 0xff_ffff].map(|bits| bits as f32 / 0x100_0000 as f32)
 }
 
 /// Fire and reload buttons of the fresh profile's preset for each device

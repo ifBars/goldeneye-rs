@@ -64,6 +64,8 @@ pub struct WeaponSpec {
     pub aimed_view: f32,
     pub hip: Steadiness,
     pub aimed: Steadiness,
+    /// Times the still and moving accuracy of a crouched player.
+    pub crouched_accuracy: f32,
 }
 
 /// Seconds of summed frame times that may be missing when a wait ends.
@@ -85,6 +87,7 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
         moving: 0.9,
         ..STAND_IN_STEADINESS
     },
+    crouched_accuracy: 1.05,
 };
 
 /// Authored, like the pistol.
@@ -93,6 +96,7 @@ pub const STAND_IN_STEADINESS: Steadiness = Steadiness {
     moving: 0.7,
     kick: 0.5,
     recovery_seconds: 0.8,
+    settle_seconds: 0.6,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -146,7 +150,8 @@ impl Weapon {
                 spec.damage.far,
                 spec.shot_interval,
                 spec.reload_time,
-                spec.range
+                spec.range,
+                spec.crouched_accuracy
             ]
             .iter()
             .all(|value| value.is_finite() && *value >= 0.),
@@ -158,7 +163,7 @@ impl Weapon {
         );
         ensure!(
             spec.hip.usable() && spec.aimed.usable(),
-            "weapon accuracy numbers are out of range"
+            "weapon accuracy numbers must be finite and not negative"
         );
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
         ensure!(

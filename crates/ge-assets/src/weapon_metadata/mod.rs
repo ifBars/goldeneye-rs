@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 mod combat;
 mod default;
 mod loadout;
-pub use combat::{CombatRow, Damage, Mode, find_combat, find_combat_row};
+pub use combat::{AccuracyRow, CombatRow, Damage, Mode, find_combat, find_combat_row};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
 pub use loadout::{LOADOUT_RESOURCE, Loadout, LoadoutGun, find_loadout};
 

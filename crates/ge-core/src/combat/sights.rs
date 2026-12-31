@@ -34,9 +34,9 @@ impl Sights {
         self.aiming
     }
 
-    /// How far the gun is raised, from 0 to 1. Slow at both ends; the
-    /// original's exact curve is not known.
-    pub fn eased(&self) -> f32 {
+    /// 0 at the hip, 1 fully aimed. Slow at both ends; the original's exact
+    /// curve is not known.
+    pub fn amount(&self) -> f32 {
         self.raised * self.raised * (3. - 2. * self.raised)
     }
 
@@ -46,7 +46,7 @@ impl Sights {
         if self.raised <= 0. {
             return 1.;
         }
-        let degrees = HIP_VIEW_DEGREES + (self.aimed_degrees - HIP_VIEW_DEGREES) * self.eased();
+        let degrees = HIP_VIEW_DEGREES + (self.aimed_degrees - HIP_VIEW_DEGREES) * self.amount();
         let half = |degrees: f32| (degrees.to_radians() * 0.5).tan();
         half(degrees) / half(HIP_VIEW_DEGREES)
     }
