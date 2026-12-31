@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 mod combat;
 mod default;
 mod loadout;
+mod sounds;
 pub use combat::{AccuracyRow, CombatRow, Damage, Mode, find_combat, find_combat_row};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
 pub use loadout::{LOADOUT_RESOURCE, Loadout, LoadoutGun, find_loadout};
+pub use sounds::{WeaponSounds, weapon_sounds};
 
 pub const RESOURCE: u32 = 0x0109_000f;
 pub const SHEET: u32 = 0x1400_001c;

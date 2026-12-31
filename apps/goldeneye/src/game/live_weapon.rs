@@ -183,8 +183,12 @@ impl LiveWeapon {
         self.guns.held().map(Gun::ammo)
     }
 
+    /// The held gun's inventory key; zero for one without a source row.
+    pub fn held_key(&self) -> Option<u32> {
+        Some(self.guns.held()?.id().inventory_key)
+    }
+
     /// What the latest step did, for sounds and animation.
-    #[expect(dead_code, reason = "The mission sound queue will read it.")]
     pub fn events(&self) -> StepEvents {
         self.events
     }

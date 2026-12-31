@@ -992,6 +992,11 @@ impl App<'_> {
         if self.game.request_frame(now, players, self.movement_probe)? {
             self.keyboard_mouse.sample_sent();
         }
+        if let Some(banks) = self.game.take_sound_banks() {
+            self.playback.enter_level(banks);
+        }
+        let sounds = self.game.take_sounds();
+        self.playback.game_sounds(&sounds, &self.game.listeners());
         let image = self.playback.tick(elapsed)?;
         if self.smoke_confirm_title
             && !self.title_confirmation_accepted

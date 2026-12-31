@@ -136,6 +136,13 @@ impl Stage {
         self.frame = Some(drawn.unwrap_or_default());
     }
 
+    pub fn take_sounds(&mut self) -> Vec<ge_core::hud::notices::SoundEvent> {
+        self.hud
+            .as_mut()
+            .map(LiveHud::take_sounds)
+            .unwrap_or_default()
+    }
+
     pub fn take_frame(&mut self) -> Option<HudFrame> {
         self.frame.take()
     }

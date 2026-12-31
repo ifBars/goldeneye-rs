@@ -400,6 +400,17 @@ impl LiveMovement {
         self.fall.take_damage()
     }
 
+    /// What this frame's movement sounded like. Takes the landing.
+    pub fn feet(&mut self) -> super::sounds::Feet {
+        super::sounds::Feet {
+            at: self.evidence.after,
+            // A slope can lose the ground contact of a walking player.
+            grounded: !self.fall.falling(),
+            crouched: self.crouch.crouched(),
+            landing: self.fall.take_landing(),
+        }
+    }
+
     pub fn step(
         &mut self,
         context: &crate::mission::MissionContext,

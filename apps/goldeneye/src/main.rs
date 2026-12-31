@@ -17,6 +17,7 @@ mod frontend_title;
 mod frontend_title_audit;
 mod frontend_window;
 mod game;
+mod game_audio;
 mod gameplay_input;
 mod geometry_source;
 mod goal_request;

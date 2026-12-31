@@ -42,6 +42,8 @@ pub(super) struct Counts {
     pub maps: usize,
     pub start_points: usize,
     pub world: Option<WorldEvidence>,
+    /// The selected level's sound banks.
+    pub sound_banks: Vec<u32>,
 }
 
 pub(super) trait Retained {
@@ -73,6 +75,10 @@ pub(super) trait Retained {
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
+    }
+    /// The audible events since the last frame.
+    fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
+        Vec::new()
     }
     fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         None
@@ -106,6 +112,7 @@ struct LoadedMission {
     world: OwnedWorld,
     render_world: Option<presentation::World>,
     movement: super::live_movement::LiveMovement,
+    sounds: super::sounds::Sounds,
     /// The other local player of a split screen.
     second: Option<super::second::Second>,
     /// The match on its own map. While present, that map replaces the
@@ -140,6 +147,7 @@ impl LoadedMission {
         let player = self.world.hud_player();
         self.hud
             .advance(player, hud_device(request), &inputs, seconds);
+        self.sounds.hud(self.hud.take_sounds());
     }
 
     pub fn player_pose(&self, slot: usize) -> Option<PlayerPose> {
@@ -191,6 +199,10 @@ impl LoadedMission {
                 crouched: movement.crouch().crouched(),
             };
             weapon.aim(held, stance, dt);
+            if let Some(pose) = view.pose {
+                self.sounds
+                    .weapon(slot, pose.position, weapon.held_key(), weapon.events());
+            }
         }
         let map = stage(&self.context, self.versus.as_ref());
         let targets = if self.versus.is_none() {
@@ -202,6 +214,7 @@ impl LoadedMission {
         let mut hits = Vec::new();
         for shot in shots {
             let (end, board) = self.weapons[shot.shooter].resolve(map, &shot, &bodies, &boards);
+            self.sounds.impact(&end);
             if let Some(board) = board {
                 self.world.board_shot(targets[board].0);
             }
@@ -289,6 +302,9 @@ impl LoadedMission {
                 .is_some_and(|second| second.movement.grounded()),
         ];
         let events = versus.step(seconds, [first, second], grounded, hits)?;
+        self.sounds
+            .versus(&events, [first.position, second.position]);
+        self.sounds.clock(versus.status(0));
         let mut spawned = false;
         for event in events {
             match event {
@@ -341,6 +357,9 @@ impl LoadedMission {
             };
             let weapon = &mut self.weapons[slot];
             let taken = self.pickups.step(slot, weapon, pose, held, seconds);
+            if let Some(pose) = pose {
+                self.sounds.pickup(slot, pose.position, taken);
+            }
             if slot == 0 {
                 self.collect.reached(taken);
             }
@@ -363,6 +382,7 @@ impl Retained for LoadedMission {
             maps: self.context.retained_map_count(),
             start_points: self.context.prepared_start_point_count(),
             world: Some(self.world.evidence().clone()),
+            sound_banks: super::sounds::level_banks(stage(&self.context, self.versus.as_ref())),
         }
     }
     fn take_render_world(&mut self) -> Option<presentation::World> {
@@ -444,6 +464,7 @@ impl Retained for LoadedMission {
         let requests = self.world.trigger_pass(&input.step, stance, &mut hands)?;
         let taken = hands.taken;
         self.pickups.placed(0, taken);
+        self.sounds.triggers(self.world.take_trigger_sounds());
         let request = self
             .frame_input
             .as_ref()
@@ -505,12 +526,14 @@ impl Retained for LoadedMission {
         let elapsed = Duration::from_secs_f32(input.step.seconds_step);
         self.world
             .movement_pass(context, &mut self.movement, players[0], probes[0], elapsed)?;
+        self.sounds.movement(0, self.movement.feet());
         // Movement runs first so the pose and eye read the moved player item.
         self.world.item_handler_passes()?;
         let first = feet(self.player_pose(0));
         if let Some(second) = &mut self.second {
             second.movement.set_neighbour(first);
             second.step(context, &mut self.world, players[1], probes[1], elapsed)?;
+            self.sounds.movement(1, second.movement.feet());
         }
         if self.versus.is_none() {
             self.hud_pass(&request, input.step.seconds_step);
@@ -541,6 +564,9 @@ impl Retained for LoadedMission {
     }
     fn movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.movement.evidence().clone())
+    }
+    fn take_sounds(&mut self) -> Vec<ge_core::sound::SoundEvent> {
+        self.sounds.queue.take()
     }
     fn second_movement_evidence(&self) -> Option<super::live_movement::Evidence> {
         Some(self.second.as_ref()?.evidence().clone())
@@ -685,6 +711,7 @@ pub(super) fn spawn(
             world,
             render_world: Some(render_world),
             movement,
+            sounds: Default::default(),
             second,
             versus,
             frame_input: None,
@@ -881,6 +908,7 @@ fn after_frame(retained: &mut impl Retained, receipt: &mut frame::Receipt) -> Re
     receipt.weapons = retained.weapon_evidence();
     receipt.pickups = retained.pickup_evidence();
     receipt.movement = retained.movement_evidence();
+    receipt.sounds = retained.take_sounds();
     receipt.versus = retained.versus_evidence();
     receipt.player = retained.player_progress();
     receipt.triggers = retained.trigger_evidence();

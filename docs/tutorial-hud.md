@@ -91,7 +91,7 @@ left mouse button, or the bottom or right face button of an Xbox-layout pad.
 The owner mode is player `+0x704`. The body variant uses user bytes `+0x136` and
 `+0x137` and the default preset of the device in use, so its text names the
 original controller's buttons even on a keyboard. The controller kind has no
-producer and is passed as 0. Reveal sounds are counted, not played.
+producer and is passed as 0. Reveal sounds go to the mission sound queue.
 
 A bounded probe shows the text without triggers. Rows index the sorted table:
 
