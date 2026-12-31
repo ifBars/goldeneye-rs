@@ -349,7 +349,8 @@ fn square() -> Model {
         index_format_raw: 0,
         binding_index: 0,
         raw_binding_index: 0,
-        flags: 0,
+        // Seen from both sides.
+        flags: 0x40,
         transparency: 0,
         declared_triangles: 2,
         unknown_words: [0; 5],
