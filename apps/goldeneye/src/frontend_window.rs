@@ -139,7 +139,7 @@ pub fn run(
         retry_at: None,
         #[cfg(windows)]
         gamepads: start_gamepads(options),
-        phones: session.phones.and_then(|address| start_phones(address)),
+        phones: session.phones.and_then(start_phones),
         pads: Default::default(),
         menu_pad: Default::default(),
         last_pump: Instant::now(),
