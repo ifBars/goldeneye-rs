@@ -199,10 +199,14 @@ impl Services for Host<'_> {
             .map(|inside| inside.then_some(PLAYER))
     }
     fn kind_query(&mut self, trigger: TriggerId, effect: KindEffect) -> Option<KindReply> {
-        let KindEffect::Radius03Spawn { .. } = effect else {
+        let sequence = match effect {
+            KindEffect::Radius03Spawn { .. } => self.level.sequences.get(&trigger).cloned(),
+            _ => None,
+        };
+        let Some(sequence) = sequence else {
+            self.state.tally.unanswered(effect);
             return None;
         };
-        let sequence = self.level.sequences.get(&trigger)?.clone();
         let item = self.instance();
         self.state
             .playing

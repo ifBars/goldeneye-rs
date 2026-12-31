@@ -165,6 +165,7 @@ fn level() -> LiveTriggers {
             requested_start: 1,
             programs: HashMap::from([(id(GOAL), goal_program())]),
             unread_programs: Vec::new(),
+            unread_sequences: Vec::new(),
             volumes,
             start_points: HashMap::new(),
             sequences: HashMap::from([(id(CUE), sequence)]),
@@ -256,7 +257,7 @@ fn an_unreadable_sequence_stalls_its_trigger_and_never_opens_the_exit() {
         level
             .evidence()
             .stalls
-            .contains_key("ActiveUpdate KindStep")
+            .contains_key("Radius03 ActiveUpdate KindStep")
     );
     assert_eq!(
         level.evidence().objectives_by_state,
@@ -317,8 +318,39 @@ fn a_shape_gate_narrows_the_exit_and_an_unreadable_one_keeps_it_shut() {
     assert!(
         shut.evidence()
             .stalls
-            .contains_key("InactivePoll Occupants")
+            .contains_key("Radius1b InactivePoll Occupants")
     );
+}
+
+#[test]
+fn the_timeline_names_each_first_step_and_the_one_that_stalled() {
+    let mut level = level();
+    level.level.sequences.clear();
+    run(&mut level, 50.0, 2);
+    run(&mut level, 0.0, 20);
+    let evidence = level.evidence();
+    let of = |ordinal: u64| -> Vec<(u64, &str)> {
+        let moments = evidence.timeline.iter();
+        moments
+            .filter(|moment| u64::from(moment.trigger.ordinal) == ordinal)
+            .map(|moment| (moment.pass, moment.what.as_str()))
+            .collect()
+    };
+    assert_eq!(of(GOAL), [(3, "activated")]);
+    assert_eq!(
+        of(CUE),
+        [
+            (3, "message 41080022 from 1"),
+            (3, "activated"),
+            (3, "stalled: Radius03 ActiveUpdate KindStep"),
+        ],
+        "a stall that repeats is listed once"
+    );
+    assert_eq!(
+        evidence.unanswered.get("Radius03Spawn"),
+        evidence.stalls.get("Radius03 ActiveUpdate KindStep")
+    );
+    assert_eq!(evidence.timeline_dropped, 0);
 }
 
 #[test]

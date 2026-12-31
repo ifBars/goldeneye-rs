@@ -139,6 +139,11 @@ objective starts and no trigger asks for a hint. Triggers stall on the kind step
 of the character spawns and on kind Radius88, which has no rules yet, and two
 trigger sequences could not be read.
 
+The session evidence's `triggers` table shows where a chain stops. `stalls` names
+the kind, slot and missing input, `unanswered` the question behind it,
+`unread_sequences` each sequence with its reason, and `timeline` the pass at
+which each trigger first activated, received a message, finished or stalled.
+
 Hints and notices go to the [text HUD](tutorial-hud.md). A level change ends the
 mission: no more frames run and the screen says the next mission is not
 available.

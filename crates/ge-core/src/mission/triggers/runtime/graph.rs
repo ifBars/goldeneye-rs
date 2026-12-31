@@ -60,6 +60,13 @@ impl Node {
     pub fn kind(&self) -> TriggerKind {
         self.kind
     }
+    pub fn map(&self) -> MapContext {
+        self.map
+    }
+    /// Row number in the source map.
+    pub fn ordinal(&self) -> u16 {
+        self.ordinal
+    }
     pub fn header(&self) -> u32 {
         self.header
     }

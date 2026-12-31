@@ -1,15 +1,20 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use ge_core::mission::{
     trigger_handlers::{LevelChange, Request},
-    triggers::runtime::{Halt, PassReport, Pending, Work},
+    triggers::{
+        TriggerId,
+        runtime::{Event, Graph, Halt, PassReport, Pending, Work},
+    },
 };
 use serde::Serialize;
 
 /// Distinct names retained per table; later new names share one entry.
 const NAME_LIMIT: usize = 64;
+/// First occurrences retained in the timeline; later ones are counted only.
+const TIMELINE_LIMIT: usize = 256;
 
-pub(super) const SCOPE: &str = "Triggers, scripts and objectives run on the live player. The reference point is the player item, every room counts as visible, box shapes use an undecoded host test, occupants are the player only and sequences play without pictures or sound. Stalls name inputs nobody supplies; omitted names work that was reached and not done. No comparison with the original was made.";
+pub(super) const SCOPE: &str = "Triggers, scripts and objectives run on the live player. The reference point is the player item, every room counts as visible, box shapes use an undecoded host test, occupants are the player only and sequences play without pictures or sound. Stalls name inputs nobody supplies, unanswered names the questions behind them and omitted names work that was reached and not done. The timeline holds only the first time each thing happened to a trigger. No comparison with the original was made.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct LevelExit {
@@ -26,6 +31,32 @@ impl From<LevelChange> for LevelExit {
     }
 }
 
+/// A trigger as its source names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Source {
+    pub map_selector: i8,
+    pub ordinal: u16,
+    pub kind: String,
+}
+
+/// The first time one thing happened to one trigger.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Moment {
+    pub pass: u64,
+    pub trigger: Source,
+    pub what: String,
+}
+
+/// A sequence that will stall its trigger, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnreadSequence {
+    pub map_selector: i8,
+    pub ordinal: u16,
+    pub resource: u32,
+    pub definition: u32,
+    pub reason: &'static str,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct Evidence {
     pub passes: u64,
@@ -36,6 +67,7 @@ pub struct Evidence {
     pub halted_scripts: usize,
     /// Map scripts that exist but could not be read.
     pub unread_scripts: usize,
+    pub unread_sequences: Vec<UnreadSequence>,
     pub objective_rows: usize,
     /// Objectives with a nonzero state, counted by that state.
     pub objectives_by_state: BTreeMap<u16, usize>,
@@ -45,7 +77,12 @@ pub struct Evidence {
     pub sequence_busy: bool,
     pub level_exit: Option<LevelExit>,
     pub stalls: BTreeMap<String, u64>,
+    /// Kind-specific questions the host has no answer for.
+    pub unanswered: BTreeMap<String, u64>,
     pub omitted: BTreeMap<String, u64>,
+    pub timeline: Vec<Moment>,
+    /// Later moments, repeats included.
+    pub timeline_dropped: u64,
     /// Why no trigger runs in this mission.
     pub unavailable: Option<&'static str>,
     pub scope: &'static str,
@@ -64,7 +101,11 @@ impl Evidence {
 #[derive(Default)]
 pub(super) struct Tally {
     pub stalls: BTreeMap<String, u64>,
+    pub unanswered: BTreeMap<String, u64>,
     pub omitted: BTreeMap<String, u64>,
+    pub timeline: Vec<Moment>,
+    pub timeline_dropped: u64,
+    seen: HashSet<(TriggerId, String)>,
 }
 
 fn count(table: &mut BTreeMap<String, u64>, name: String, by: u64) {
@@ -86,12 +127,25 @@ fn variant(value: impl std::fmt::Debug) -> String {
     text[..end].to_owned()
 }
 
-fn stall_name(halt: &Halt) -> String {
+fn source(graph: &Graph, id: TriggerId) -> Option<Source> {
+    let node = graph.get(id)?;
+    Some(Source {
+        map_selector: node.map().map_selector,
+        ordinal: node.ordinal(),
+        kind: format!("{:?}", node.kind()),
+    })
+}
+
+fn stall_name(graph: &Graph, halt: &Halt) -> String {
+    let kind = |name: String| match graph.get(halt.trigger) {
+        Some(node) => format!("{:?} {name}", node.kind()),
+        None => name,
+    };
     match halt.reason {
         Pending::Unavailable(what) | Pending::NotDerived(what) => what.to_owned(),
         Pending::UnsupportedKind(kind) => format!("kind {kind:?}"),
         Pending::Handler(pending) => {
-            format!("{:?} {}", pending.slot, variant(pending.missing))
+            kind(format!("{:?} {}", pending.slot, variant(pending.missing)))
         }
         Pending::Script(missing) => format!("script {}", variant(missing)),
         other => variant(other),
@@ -103,9 +157,50 @@ impl Tally {
         count(&mut self.omitted, name.into(), 1);
     }
 
-    pub fn record(&mut self, report: &PassReport) {
+    pub fn unanswered(&mut self, question: impl std::fmt::Debug) {
+        count(&mut self.unanswered, variant(question), 1);
+    }
+
+    fn moment(&mut self, graph: &Graph, pass: u64, id: TriggerId, what: String) {
+        if self.timeline.len() == TIMELINE_LIMIT {
+            if !self.seen.contains(&(id, what)) {
+                self.timeline_dropped += 1;
+            }
+            return;
+        }
+        if self.seen.insert((id, what.clone()))
+            && let Some(trigger) = source(graph, id)
+        {
+            self.timeline.push(Moment {
+                pass,
+                trigger,
+                what,
+            });
+        }
+    }
+
+    pub fn record(&mut self, graph: &Graph, pass: u64, report: &PassReport) {
+        for event in &report.events {
+            let (id, what) = match *event {
+                Event::Activated(id) => (id, "activated".to_owned()),
+                Event::Deactivated(id) => (id, "deactivated".to_owned()),
+                Event::Killed(id) => (id, "finished".to_owned()),
+                Event::ScriptRejected { trigger, .. } => (trigger, "script rejected".to_owned()),
+                Event::SequenceIgnored(id) => (id, "sequence message ignored".to_owned()),
+                Event::Delivered {
+                    from, to, message, ..
+                } => {
+                    let sender = source(graph, from).map_or(0, |sender| sender.ordinal);
+                    (to, format!("message {:08x} from {sender}", message.raw()))
+                }
+                Event::Updated { .. } | Event::ScriptDiagnostic { .. } => continue,
+            };
+            self.moment(graph, pass, id, what);
+        }
         for halt in report.stalls.iter().chain(&report.halted) {
-            count(&mut self.stalls, stall_name(halt), 1);
+            let name = stall_name(graph, halt);
+            self.moment(graph, pass, halt.trigger, format!("stalled: {name}"));
+            count(&mut self.stalls, name, 1);
         }
         if report.stalls_dropped != 0 {
             count(

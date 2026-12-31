@@ -16,7 +16,7 @@ use ge_core::mission::{
     },
 };
 
-use super::{Level, LiveTriggers, Sequence, Shape, Volume};
+use super::{Level, LiveTriggers, Sequence, Shape, UnreadSequence, Volume};
 use crate::{
     game::world::factory,
     mission::{MissionContext, world::TriggerMap},
@@ -53,11 +53,11 @@ pub(in crate::game) fn build(
         requested_start: request.start_point,
         programs: HashMap::new(),
         unread_programs: Vec::new(),
+        unread_sequences: Vec::new(),
         volumes: HashMap::new(),
         start_points: HashMap::new(),
         sequences: HashMap::new(),
     };
-    let mut unread_sequences = 0usize;
     for seed in &seeds {
         let trigger = registry.trigger(seed.id)?;
         let map = maps
@@ -88,19 +88,28 @@ pub(in crate::game) fn build(
             }
             TriggerKind::Radius03 => {
                 match sequence(context, map.source, seed.word74, seed.word78) {
-                    Some(sequence) => {
+                    Ok(Some(sequence)) => {
                         level.sequences.insert(seed.id, sequence);
                     }
-                    None => unread_sequences += 1,
+                    Ok(None) => {}
+                    Err(reason) => level.unread_sequences.push(UnreadSequence {
+                        map_selector: seed.map.map_selector,
+                        ordinal: seed.ordinal,
+                        resource: seed.word74,
+                        definition: seed.word78,
+                        reason,
+                    }),
                 }
             }
             _ => {}
         }
     }
-    if unread_sequences != 0 {
-        // Their triggers stall when they reach the spawn, which the evidence
-        // counts; this names the cause once.
-        eprintln!("{unread_sequences} trigger sequence(s) could not be read");
+    for unread in &level.unread_sequences {
+        // Its trigger stalls when it reaches the spawn.
+        eprintln!(
+            "the sequence of trigger {} could not be read: {}",
+            unread.ordinal, unread.reason
+        );
     }
     let objectives = match objectives(assets) {
         Ok(objectives) => Some(objectives),
@@ -133,27 +142,32 @@ fn shape(map: &TriggerMap<'_>, trigger: &Trigger) -> Shape {
 }
 
 /// The definition's script, from the resource the token names or, for an
-/// untyped token, the trigger's own map file.
+/// untyped token, the trigger's own map file. `None` when the trigger creates
+/// no sequence, which is not an error.
 fn sequence(
     context: &MissionContext,
     owner: &Edb,
     token: u32,
     definition: u32,
-) -> Option<Sequence> {
+) -> Result<Option<Sequence>, &'static str> {
     if definition & 0x7f00_0000 != 0x0400_0000 {
-        return None;
+        return Ok(None);
     }
     let source = if token >> 24 == 0x01 {
         context
             .retained_resources()
             .iter()
-            .find(|edb| edb.header.hash == token)?
+            .find(|edb| edb.header.hash == token)
+            .ok_or("its resource is not loaded with the level")?
     } else {
         owner
     };
-    TriggerSequence::read(source, definition, SEQUENCE_COMMANDS)
-        .ok()?
-        .and_then(Sequence::new)
+    let script = TriggerSequence::read(source, definition, SEQUENCE_COMMANDS)
+        .map_err(|_| "its script is malformed")?
+        .ok_or("its file has no such script")?;
+    Sequence::new(script)
+        .map(Some)
+        .ok_or("a trigger message in its script has unknown operands")
 }
 
 /// The native objective load, run once per level start.

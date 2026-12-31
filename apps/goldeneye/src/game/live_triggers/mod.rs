@@ -32,6 +32,7 @@ pub use evidence::Evidence;
 #[cfg(test)]
 pub use evidence::LevelExit;
 use evidence::Tally;
+pub(super) use evidence::UnreadSequence;
 use host::Host;
 use sequence::Playing;
 pub(super) use sequence::Sequence;
@@ -104,6 +105,7 @@ pub(super) struct Level {
     pub programs: HashMap<TriggerId, Arc<Program>>,
     /// Triggers whose map script exists but could not be read.
     pub unread_programs: Vec<TriggerId>,
+    pub unread_sequences: Vec<UnreadSequence>,
     pub volumes: HashMap<TriggerId, Volume>,
     /// Numeric 0 of every StartPoint.
     pub start_points: HashMap<TriggerId, u32>,
@@ -248,7 +250,9 @@ impl LiveTriggers {
             },
         );
         for report in &reports {
-            self.state.tally.record(report);
+            self.state
+                .tally
+                .record(self.runtime.graph(), self.passes, report);
         }
     }
 
@@ -271,6 +275,7 @@ impl LiveTriggers {
             scripts: count(|node| node.script().is_some()),
             halted_scripts: count(|node| node.script_halted()),
             unread_scripts: self.level.unread_programs.len(),
+            unread_sequences: self.level.unread_sequences.clone(),
             objective_rows: self
                 .state
                 .objectives
@@ -282,7 +287,10 @@ impl LiveTriggers {
             sequence_busy: self.state.sequence_busy,
             level_exit: self.exit.map(evidence::LevelExit::from),
             stalls: self.state.tally.stalls.clone(),
+            unanswered: self.state.tally.unanswered.clone(),
             omitted: self.state.tally.omitted.clone(),
+            timeline: self.state.tally.timeline.clone(),
+            timeline_dropped: self.state.tally.timeline_dropped,
             unavailable: None,
             scope: evidence::SCOPE,
         }
