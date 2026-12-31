@@ -81,7 +81,7 @@ pub(super) fn transform(geometry: Geometry, placement: &[u32; 16]) -> Result<Geo
 }
 
 /// Serialized A/B/C inputs, source Rx(A)*Ry(B)*Rz(C), no scale concatenate.
-pub(super) fn placement(position_bits: [u32; 3], rotation_bits: [u32; 3]) -> Result<[u32; 16]> {
+pub fn placement(position_bits: [u32; 3], rotation_bits: [u32; 3]) -> Result<[u32; 16]> {
     ensure!(
         finite(&position_bits) && finite(&rotation_bits),
         "nonfinite subtype71 placement outside host support"

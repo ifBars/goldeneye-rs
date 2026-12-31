@@ -1,7 +1,9 @@
 //! Authored level: every identity, key, token and program here is invented.
 use std::collections::BTreeMap;
 
-use ge_assets::mission::trigger_sequences::{SequenceHold, SequenceMessage, TriggerSequence};
+use ge_assets::mission::trigger_sequences::{
+    SequenceAction, SequenceCommand, TriggerSequence, Wait,
+};
 use ge_core::mission::{
     objectives::{COMPLETED_NOTICE_TOKEN, LoadSource, ObjectiveRow},
     trigger_scripts::{
@@ -141,6 +143,7 @@ fn level() -> LiveTriggers {
             let volume = Volume {
                 row: seed.ordinal,
                 position: [f32::from_bits(seed.position_bits[0]), 0.0, 0.0],
+                yaw: 0.5,
                 radius_squared: seed.radius_squared_bits.map(f32::from_bits),
                 shape: None,
             };
@@ -150,12 +153,13 @@ fn level() -> LiveTriggers {
     let sequence = Sequence::new(TriggerSequence {
         duration_frames: 60,
         frames_per_second: 30.0,
-        messages: vec![SequenceMessage {
+        commands: vec![SequenceCommand {
             frame: 30,
-            message: ENABLE,
-            selector: 0x4901_0000,
+            action: SequenceAction::Message {
+                message: ENABLE,
+                selector: 0x4901_0000,
+            },
         }],
-        holds: Vec::new(),
         unread_commands: 0,
     })
     .unwrap();
@@ -171,6 +175,8 @@ fn level() -> LiveTriggers {
             volumes,
             start_points: HashMap::new(),
             sequences: HashMap::from([(id(CUE), sequence)]),
+            guns: HashMap::new(),
+            default_guns: Vec::new(),
         },
         Some(objectives),
     )
@@ -194,7 +200,7 @@ fn at(x: f32) -> Frame {
 fn run(level: &mut LiveTriggers, x: f32, passes: usize) -> Vec<HudRequest> {
     let mut values = Values::default();
     (0..passes)
-        .flat_map(|_| level.pass(&at(x), &mut values))
+        .flat_map(|_| level.pass(&at(x), &mut values, None))
         .collect()
 }
 
@@ -299,15 +305,19 @@ fn a_generics_sequence_drives_its_own_script() {
     let sequence = Sequence::new(TriggerSequence {
         duration_frames: 30,
         frames_per_second: 30.0,
-        messages: vec![SequenceMessage {
-            frame: 15,
-            message: 0x4108_007d,
-            selector: 0x4901_0008,
-        }],
-        holds: vec![SequenceHold {
-            frame: 10,
-            resource: FLAG,
-        }],
+        commands: vec![
+            SequenceCommand {
+                frame: 10,
+                action: SequenceAction::Wait(Wait::Resource(FLAG)),
+            },
+            SequenceCommand {
+                frame: 15,
+                action: SequenceAction::Message {
+                    message: 0x4108_007d,
+                    selector: 0x4901_0008,
+                },
+            },
+        ],
         unread_commands: 0,
     })
     .unwrap();
@@ -315,7 +325,7 @@ fn a_generics_sequence_drives_its_own_script() {
 
     let mut values = Values::default();
     for _ in 0..200 {
-        level.pass(&at(500.0), &mut values);
+        level.pass(&at(500.0), &mut values, None);
     }
     let evidence = level.evidence();
     assert_eq!(evidence.active_triggers, 1);
@@ -324,7 +334,7 @@ fn a_generics_sequence_drives_its_own_script() {
 
     values.write(FLAG, 1);
     for _ in 0..60 {
-        level.pass(&at(500.0), &mut values);
+        level.pass(&at(500.0), &mut values, None);
     }
     let evidence = level.evidence();
     assert_eq!(evidence.objectives_by_state, BTreeMap::from([(1, 1)]));
@@ -345,8 +355,7 @@ fn a_sequence_with_unread_messages_is_refused() {
         Sequence::new(TriggerSequence {
             duration_frames: 10,
             frames_per_second: 30.0,
-            messages: Vec::new(),
-            holds: Vec::new(),
+            commands: Vec::new(),
             unread_commands: 1,
         })
         .is_none()
@@ -467,4 +476,229 @@ fn omissions_are_counted_by_name() {
     assert_eq!(evidence.omitted.get("after tutorial hint"), Some(&1));
     let text = serde_json::to_string(&evidence).unwrap();
     assert!(text.contains("\"omitted\""));
+}
+
+/// A gun on the ground, whose script completes the goal when it ends.
+#[test]
+fn a_placed_gun_is_drawn_taken_once_and_completes_its_objective() {
+    use ge_core::combat::{Arsenal, Ground, GunId, STAND_IN_PISTOL, Taken};
+    const P99: u32 = 0x0200_0001;
+
+    let mut level = level();
+    let mut gun = seed(GOAL, TriggerKind::Range27, 0.0);
+    gun.property_mask = property::ANIMATOR;
+    gun.animator_index_raw = 0;
+    gun.header = header::SKIP_ROOM_GATE;
+    gun.numeric[2] = 1.0f32.to_bits();
+    gun.numeric[5] = 6;
+    gun.numeric[6] = 5;
+    gun.numeric[7] = 9;
+    gun.links[0] = Link::Null;
+    level.runtime = Runtime::new(Graph::new(vec![gun]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    let mut program = (*goal_program()).clone();
+    program.event_states = [0xff; EVENT_SLOTS];
+    // Event 0x101, which follows the trigger's end.
+    program.event_states[2] = 0;
+    program.instructions = vec![
+        // The original asks which checkpoint the attempt began at first.
+        Instruction::new(0xbb, 0, 0x1b, 0x17, 0, 0),
+        Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
+        Instruction::new(0x17, 0, 0, 0, 0, 0),
+    ];
+    level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+    level.level.guns = HashMap::from([(
+        id(GOAL),
+        Placed {
+            inventory_key: P99,
+            spec: STAND_IN_PISTOL,
+        },
+    )]);
+    level.level.default_guns = vec![P99];
+
+    let (mut guns, mut ground) = (Arsenal::default(), Ground::default());
+    let mut values = Values::default();
+    let mut walk = |level: &mut LiveTriggers, x: f32, passes: usize| {
+        let mut all = Vec::new();
+        for _ in 0..passes {
+            let mut hands = Hands {
+                guns: &mut guns,
+                ground: &mut ground,
+                use_pressed: false,
+                taken: Taken::Nothing,
+            };
+            level.pass(&at(x), &mut values, Some(&mut hands));
+            let holds = hands.holds(&level.level.default_guns);
+            if hands.taken != Taken::Nothing {
+                all.push((hands.taken, holds));
+            }
+        }
+        all
+    };
+    assert!(walk(&mut level, 50.0, 3).is_empty());
+    assert_eq!(level.lying().count(), 0);
+    // Near enough to see it, then near enough to take it.
+    assert!(walk(&mut level, 1.5, 3).is_empty());
+    assert_eq!(level.lying().collect::<Vec<_>>(), [[0.0; 3]]);
+    assert!(level.evidence().objectives_by_state.is_empty());
+    let id = GunId {
+        inventory_key: P99,
+        attachments: 6,
+    };
+    assert_eq!(walk(&mut level, 0.5, 10), [(Taken::Added(id), true)]);
+    assert_eq!(level.lying().count(), 0);
+    let evidence = level.evidence();
+    assert_eq!(evidence.finished_triggers, 1);
+    assert!(evidence.stalls.is_empty(), "{:?}", evidence.stalls);
+    let ammo = guns.held().unwrap().ammo();
+    assert_eq!((ammo.magazine, ammo.reserve), (5, 9));
+    assert_eq!(evidence.objectives_by_state, BTreeMap::from([(2, 1)]));
+
+    // A script takes every other gun away.
+    let other = GunId {
+        inventory_key: 7,
+        attachments: 0,
+    };
+    let other = ge_core::combat::Gun::full(other, STAND_IN_PISTOL).unwrap();
+    guns.pick_up(other);
+    let mut level = strip_level(P99);
+    let mut hands = Hands {
+        guns: &mut guns,
+        ground: &mut ground,
+        use_pressed: false,
+        taken: Taken::Nothing,
+    };
+    level.pass(&at(0.0), &mut values, Some(&mut hands));
+    assert_eq!(guns.guns().len(), 1);
+    assert_eq!(guns.held().unwrap().id().inventory_key, P99);
+}
+
+/// A trigger whose script strips the player to the default gun.
+fn strip_level(default_gun: u32) -> LiveTriggers {
+    let mut level = level();
+    let mut program = (*goal_program()).clone();
+    program.instructions = vec![
+        Instruction::new(0x79, 0, 0, 0, 0, 0),
+        Instruction::new(0x17, 0, 0, 0, 0, 0),
+    ];
+    level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+    level.level.default_guns = vec![default_gun];
+    level
+}
+
+/// A target that waits for a shot, then completes the goal.
+#[test]
+fn a_shot_target_reports_its_hit_once() {
+    let mut level = level();
+    let mut target = seed(GOAL, TriggerKind::Generic, 0.0);
+    target.radius_squared_bits = Some(f32::MAX.to_bits());
+    target.kind_seed = KindSeed::Generic {
+        radius_bits: 0,
+        resource: 0,
+    };
+    target.word78 = DEFINITION;
+    target.links[0] = Link::Trigger(id(TIP));
+    let mut tip = seed(TIP, TriggerKind::CommonBe, 0.0);
+    tip.header = header::DISABLED;
+    tip.numeric[0] = HINT;
+    level.runtime = Runtime::new(Graph::new(vec![target, tip]).unwrap(), Kinds::tutorial());
+    level.runtime.set_halt_policy(HaltPolicy::Continue);
+    let command = |frame, action| SequenceCommand { frame, action };
+    let sequence = Sequence::new(TriggerSequence {
+        duration_frames: 30,
+        frames_per_second: 30.0,
+        commands: vec![
+            command(5, SequenceAction::Wait(Wait::Shot(4))),
+            command(
+                6,
+                SequenceAction::Message {
+                    message: ENABLE,
+                    selector: 0x4901_0000,
+                },
+            ),
+        ],
+        unread_commands: 0,
+    })
+    .unwrap();
+    level.level.sequences = HashMap::from([(id(GOAL), sequence)]);
+
+    run(&mut level, 0.0, 5);
+    assert!(level.boards().is_empty(), "it is not up yet");
+    assert!(run(&mut level, 0.0, 60).is_empty());
+    let boards = level.boards();
+    assert_eq!(boards.len(), 1);
+    assert_eq!(boards[0].0, id(GOAL));
+    level.shot(id(GOAL));
+    level.shot(id(TIP));
+    let shown = run(&mut level, 0.0, 10);
+    assert_eq!(shown, [HudRequest::ShowHint(HINT)]);
+    assert!(level.boards().is_empty());
+    assert_eq!(level.evidence().targets_shot, 1);
+}
+
+/// Its script completes the goal when the character dies.
+#[test]
+fn a_spawned_character_is_ordered_heard_and_removed() {
+    let spawner = |level: &mut LiveTriggers| {
+        let mut seed = seed(GOAL, TriggerKind::Actor12, 0.0);
+        seed.property_mask = property::ANIMATOR;
+        seed.animator_index_raw = 0;
+        level.runtime = Runtime::new(Graph::new(vec![seed]).unwrap(), Kinds::tutorial());
+        level.runtime.set_halt_policy(HaltPolicy::Continue);
+        let mut program = (*goal_program()).clone();
+        program.event_states = [0xff; EVENT_SLOTS];
+        program.event_states[4] = 0; // 0x103
+        program.instructions = vec![
+            Instruction::new(0xba, 0, 0, 0x0f, 2, GOAL_KEY),
+            Instruction::new(0x17, 0, 0, 0, 0, 0),
+        ];
+        level.level.programs = HashMap::from([(id(GOAL), Arc::new(program))]);
+        level.serve_characters();
+    };
+    let mut level = level();
+    spawner(&mut level);
+    run(&mut level, 0.0, 4);
+    let orders = level.take_character_orders();
+    let [
+        CharacterOrder::Spawn {
+            trigger,
+            row: 1,
+            position,
+            yaw,
+        },
+    ] = orders[..]
+    else {
+        panic!("{orders:?}");
+    };
+    assert_eq!((trigger, position, yaw), (id(GOAL), [0.0; 3], 0.5));
+    run(&mut level, 0.0, 20);
+    assert!(level.take_character_orders().is_empty(), "one at a time");
+    assert_eq!(level.evidence().active_triggers, 1);
+
+    let death = CharacterReport::Event {
+        event: 0x103,
+        word: 0,
+    };
+    level.report_character(id(GOAL), CharacterReport::Moved([1.0, 0.0, 0.0]));
+    level.report_character(id(GOAL), death);
+    level.report_character(id(GOAL), CharacterReport::Gone);
+    level.report_character(id(GOAL), death);
+    run(&mut level, 0.0, 1);
+    let evidence = level.evidence();
+    assert_eq!(evidence.objectives_by_state, BTreeMap::from([(2, 1)]));
+    assert_eq!(evidence.active_triggers, 0);
+    run(&mut level, 0.0, 20);
+    assert!(level.take_character_orders().is_empty(), "it stays dead");
+    assert!(level.evidence().stalls.is_empty());
+
+    // Everybody walks away, so it fades and is taken away.
+    spawner(&mut level);
+    run(&mut level, 0.0, 4);
+    level.take_character_orders();
+    level.report_character(id(GOAL), CharacterReport::Moved([4.0, 0.0, 0.0]));
+    run(&mut level, 50.0, 40);
+    assert!(level.take_character_orders().is_empty());
+    run(&mut level, 50.0, 20);
+    let orders = level.take_character_orders();
+    assert_eq!(orders, [CharacterOrder::Remove(id(GOAL))]);
 }

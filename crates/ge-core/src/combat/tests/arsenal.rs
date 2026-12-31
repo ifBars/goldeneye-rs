@@ -182,6 +182,34 @@ fn another_press_while_lowering_only_changes_the_next_gun() {
 }
 
 #[test]
+fn guns_can_be_taken_away_all_but_some() {
+    let ids = |guns: &Arsenal| -> Vec<u32> {
+        guns.guns()
+            .iter()
+            .map(|gun| gun.id().inventory_key)
+            .collect()
+    };
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
+    guns.keep_only(&[1, 2, 3]);
+    assert!(guns.ready() && guns.guns().len() == 3);
+    // The one in hand stays in hand.
+    guns.switch_next();
+    wait(&mut guns);
+    guns.keep_only(&[2]);
+    assert_eq!(ids(&guns), [2]);
+    assert!(guns.ready());
+    // The one in hand goes, in the middle of a switch to another that goes too.
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0), gun(3, 0)]).unwrap();
+    guns.switch_next();
+    guns.keep_only(&[3]);
+    assert!(guns.switching());
+    wait(&mut guns);
+    assert_eq!(guns.held().unwrap().id().inventory_key, 3);
+    guns.keep_only(&[]);
+    assert!(guns.held().is_none() && !guns.switching());
+}
+
+#[test]
 fn a_switch_and_a_reload_report_their_seconds() {
     let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0)]).unwrap();
     assert_eq!(

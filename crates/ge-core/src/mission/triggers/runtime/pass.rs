@@ -234,6 +234,26 @@ impl Runtime {
         })
     }
 
+    /// An event of the character a trigger spawned, for its script. A trigger
+    /// without a running script ignores it.
+    pub fn character_event(
+        &mut self,
+        host: &mut dyn Host,
+        owner: TriggerId,
+        event: u32,
+        word: u32,
+    ) -> PassReport {
+        self.with_trigger(host, owner, |cx| {
+            let node = cx.graph.node(owner);
+            if node.script.is_none() || node.property_mask & flags::property::ANIMATOR == 0 {
+                return Ok(());
+            }
+            cx.run_script(owner, |vm, host| {
+                vm.character_event(event, word, host).map(drop)
+            })
+        })
+    }
+
     /// The owned sequence ended or was destroyed (`80019760`).
     pub fn sequence_finished(&mut self, host: &mut dyn Host, owner: TriggerId) -> PassReport {
         self.with_trigger(host, owner, |cx| cx.sequence_finished(owner))
@@ -270,6 +290,19 @@ impl Runtime {
         }
         self.graph.node_mut(id).attached = Some(item);
         true
+    }
+
+    /// Whether a trigger is marked as having got a nonzero message.
+    pub fn messaged(&self, id: TriggerId) -> bool {
+        let node = self.graph.get(id);
+        node.is_some_and(|node| node.state & flags::state::MESSAGED != 0)
+    }
+
+    /// Its sequence used the mark up.
+    pub fn clear_messaged(&mut self, id: TriggerId) {
+        if self.graph.get(id).is_some() {
+            self.graph.node_mut(id).state &= !flags::state::MESSAGED;
+        }
     }
 
     /// The host destroyed an item a trigger owns. False when it was not

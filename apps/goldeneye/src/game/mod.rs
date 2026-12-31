@@ -2,6 +2,7 @@
 //! All non-Send source ownership remains in its worker; only typed state/counts
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
+mod bodies;
 mod duel;
 mod duel_collect;
 mod evidence;

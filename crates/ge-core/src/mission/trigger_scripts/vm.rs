@@ -2,7 +2,7 @@
 //! thread scheduler and the per-thread instruction loop.
 
 use super::host::{CreateGate, Missing, Pending, ScriptHost, pending};
-use super::program::{MESSAGE_VARIABLE, PROGRAM_VERSION, Program, events};
+use super::program::{MESSAGE_VARIABLE, PROGRAM_VERSION, Program, STATE_VARIABLE, events};
 use crate::mission::trigger_handlers::Link;
 
 /// Native thread slots (VM +0xd4..+0x110).
@@ -246,6 +246,21 @@ impl Vm {
         let current = self.current;
         self.set_var(current, MESSAGE_VARIABLE, msg);
         self.post(events::MESSAGE, host)
+    }
+
+    /// An event of the trigger's character. Only [`events::REACTION`] carries
+    /// the state it is about; the others leave the variable as it was.
+    pub fn character_event<H: ScriptHost + ?Sized>(
+        &mut self,
+        event: u32,
+        word: u32,
+        host: &mut H,
+    ) -> Result<u8, Pending> {
+        if event == events::REACTION {
+            let current = self.current;
+            self.set_var(current, STATE_VARIABLE, word);
+        }
+        self.post(event, host)
     }
 
     pub fn program(&self) -> &Program {

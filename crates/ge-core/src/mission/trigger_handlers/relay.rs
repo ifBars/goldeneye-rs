@@ -4,7 +4,8 @@
 //!
 //! - Active91 (`8056d7d0`): starts active unless disabled; toggles on
 //!   messages 0x22/0x21 and relays messages to its links.
-//! - Common09 (`8056d9b8`): message 0x10 delivers numeric0 to its links.
+//! - Common09 (`8056d9b8`): message 0x10 delivers numeric0 to link 0, numeric1 to
+//!   link 1 and so on.
 use super::contract::*;
 
 /// Constant active-update result shared by these kinds (`8001bf00`).
@@ -57,9 +58,9 @@ pub fn active91_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: M
 pub fn common09_receive<H: Host + ?Sized>(rt: &mut Runtime, host: &mut H, msg: Message) -> Outcome {
     base_message(host, rt, msg)?;
     if msg.low() == 0x10 {
-        let out = Message(rt.numeric[0]);
         let links: Vec<usize> = rt.relay_links().collect();
         for index in links {
+            let out = Message(rt.numeric[index]);
             host.deliver(rt, Target::Link(index), out);
         }
     }

@@ -37,7 +37,10 @@ side, so it cannot start inside a wall. Its camera uses the ordinary eye rules o
 a copy of the first-person skeleton's idle pose.
 
 The second player is not in the world's item lists. Triggers and actors do not
-see it, and the two players pass through each other.
+see it. `game/bodies.rs` keeps two living players one body width apart, before the
+walls are resolved: walking into the other stops or slides, bodies that overlap
+after a respawn drift apart, and walking away always works. The drift speed is
+authored, and the original's own contact between players is not reconstructed.
 
 `LoadedMission` offers each slot's pose, placement and an input freeze for match
 rules. Movement, zones and scenes only read the `MissionContext` they are given.
@@ -63,8 +66,9 @@ Each player then carries one gun and the second one's changes every spawn, so
 ## Views
 
 `game/split.rs` divides the window into a top and a bottom half with a two-pixel
-gap. The vertical field of view narrows and the horizontal one widens by the same
-factor. The frame receipt carries one `PlayerView` per player: camera, aim point,
+gap. Each half is magnified 1.5 times, as static reading suggests the original
+does for stacked views: 49 degrees top to bottom becomes 33.8. The scale itself is
+confirmed there; that it magnifies the picture is inferred. The frame receipt carries one `PlayerView` per player: camera, aim point,
 pose, shot marks and the health, ammunition and score its half shows.
 
 ## Characters
