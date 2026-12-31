@@ -40,11 +40,12 @@ fn fixture() -> Vec<u8> {
     }
     let row = 0x204 + 0x44;
     b[row + 0x0d] = 12;
+    b[row + 0x0e] = 5;
     for (at, v) in [(0x10, 4f32), (0x14, 200.), (0x40, 1.)] {
         put(&mut b, row + at, v.to_bits());
     }
     for at in 0..4 {
-        put(&mut b, row + 0x28 + at * 4, 0x4b10_0000 + at as u32);
+        put(&mut b, row + 0x28 + at * 4, 0x4b10_0001 + at as u32);
         put(
             &mut b,
             0x404 + 0x84 + 4 + at * 4,
@@ -65,7 +66,7 @@ fn fixture() -> Vec<u8> {
 fn every_field_comes_from_its_own_group_and_row() {
     let edb = Edb::parse(fixture()).unwrap();
     let row = find_combat(&edb, ITEM + 1, 4).unwrap().unwrap();
-    assert_eq!(row.magazine, 12);
+    assert_eq!((row.magazine, row.reserve_magazines), (12, 5));
     assert_eq!(
         (
             row.rounds_per_second,
@@ -76,7 +77,7 @@ fn every_field_comes_from_its_own_group_and_row() {
     );
     assert_eq!(
         row.modes_raw,
-        [0x4b10_0000, 0x4b10_0001, 0x4b10_0002, 0x4b10_0003]
+        [0x4b10_0001, 0x4b10_0002, 0x4b10_0003, 0x4b10_0004]
     );
     let set = |first: f32| Damage {
         near: first,
@@ -90,6 +91,28 @@ fn every_field_comes_from_its_own_group_and_row() {
         (0x0200_0aa1, 0x0200_0aa2)
     );
     assert!(find_combat(&edb, 0x0200_0001, 4).unwrap().is_none());
+}
+
+#[test]
+fn the_first_mode_word_is_the_starting_mode() {
+    let edb = Edb::parse(fixture()).unwrap();
+    let row = find_combat(&edb, ITEM + 1, 4).unwrap().unwrap();
+    let mode = |raw| {
+        let mut row = row;
+        row.modes_raw[0] = raw;
+        row.first_mode()
+    };
+    for (raw, expected) in [
+        (0x4b10_0001, Some(Mode::Semi)),
+        (0x4b10_0002, Some(Mode::Automatic)),
+        (0x4b10_0003, Some(Mode::Burst(3))),
+        (0x4b10_0004, Some(Mode::Burst(5))),
+        (0x4b10_0005, Some(Mode::Launcher)),
+        (u32::MAX, None),
+    ] {
+        assert_eq!(mode(raw).unwrap(), expected);
+    }
+    assert!(mode(0).is_err());
 }
 
 #[test]

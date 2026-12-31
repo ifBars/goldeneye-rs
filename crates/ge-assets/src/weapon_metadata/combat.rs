@@ -3,13 +3,14 @@
 //! The runtime concatenates the sheet's groups into one row, and every group
 //! after zero drops its leading key word: group one (single player) starts at
 //! runtime `+0x44`, group two (multiplayer) at `+0xc4` and group four at
-//! `+0x174`. Group two's place is inferred from the constant `0x80` between the
-//! two sets of fields.
+//! `+0x174`. The groups' sizes add up to exactly the runtime row; the loader's
+//! own copy has not been traced.
 use super::*;
+use anyhow::bail;
 
 const NORMAL_BYTES: usize = 0x84;
 
-/// Damage by distance, in the sheet's own unit.
+/// Damage by distance. Full health is 100.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Damage {
     pub near: f32,
@@ -24,13 +25,16 @@ pub struct CombatRow {
     pub inventory_key: u32,
     /// `+0x0d`: rounds in a full magazine.
     pub magazine: u8,
+    /// `+0x0e`: full magazines carried as reserve.
+    pub reserve_magazines: u8,
     /// `+0x10`.
     pub rounds_per_second: f32,
     /// `+0x14`, in units per second.
     pub projectile_speed: f32,
     /// `+0x40`, in seconds.
     pub projectile_life: f32,
-    /// `+0x28..=+0x34`: the firing modes the weapon offers, as raw words.
+    /// `+0x28..=+0x34`: the firing modes the weapon offers, as raw words. It
+    /// starts in the first.
     pub modes_raw: [u32; 4],
     /// `+0x44..=+0x50`.
     pub single_player: Damage,
@@ -39,6 +43,30 @@ pub struct CombatRow {
     /// `+0x188` and `+0x18c`: the ammunition items' inventory keys.
     pub reserve_key: u32,
     pub magazine_key: u32,
+}
+
+/// A firing mode a weapon row can offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Semi,
+    Automatic,
+    Burst(u8),
+    Launcher,
+}
+
+impl CombatRow {
+    /// The mode the weapon starts in; `None` if it has none.
+    pub fn first_mode(&self) -> Result<Option<Mode>> {
+        Ok(Some(match self.modes_raw[0] {
+            u32::MAX => return Ok(None),
+            0x4b10_0001 => Mode::Semi,
+            0x4b10_0002 => Mode::Automatic,
+            0x4b10_0003 => Mode::Burst(3),
+            0x4b10_0004 => Mode::Burst(5),
+            0x4b10_0005 => Mode::Launcher,
+            raw => bail!("unknown weapon firing mode {raw:#010x}"),
+        }))
+    }
 }
 
 /// The first registered row for an inventory key.
@@ -84,6 +112,7 @@ pub fn find_combat(edb: &Edb, key: u32, maximum_rows: usize) -> Result<Option<Co
     let row = CombatRow {
         inventory_key: inventory.inventory_key,
         magazine: primary.row(index)?[0x0d],
+        reserve_magazines: primary.row(index)?[0x0e],
         rounds_per_second: f32::from_bits(words[0x10 / 4]),
         projectile_speed: f32::from_bits(words[0x14 / 4]),
         projectile_life: f32::from_bits(words[0x40 / 4]),

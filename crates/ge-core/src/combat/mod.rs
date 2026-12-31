@@ -7,7 +7,9 @@ mod shot;
 mod weapon;
 
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
-pub use weapon::{Ammo, Controls, Falloff, STAND_IN_PISTOL, StepEvents, Weapon, WeaponSpec};
+pub use weapon::{
+    Ammo, Controls, Falloff, FireMode, STAND_IN_PISTOL, StepEvents, Weapon, WeaponSpec,
+};
 
 #[cfg(test)]
 mod tests;

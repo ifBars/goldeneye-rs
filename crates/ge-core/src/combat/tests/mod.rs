@@ -24,7 +24,7 @@ fn spec() -> WeaponSpec {
         shot_interval: 0.1,
         reload_time: 0.5,
         range: 50.,
-        automatic: false,
+        mode: FireMode::Semi,
     }
 }
 
@@ -51,13 +51,33 @@ fn a_semi_automatic_weapon_fires_once_per_pull() {
 #[test]
 fn an_automatic_weapon_keeps_its_interval() {
     let mut weapon = Weapon::new(WeaponSpec {
-        automatic: true,
+        mode: FireMode::Automatic,
         magazine: 100,
         ..spec()
     })
     .unwrap();
     let shots = (0..60).filter(|_| weapon.step(HOLD, DT).fired).count();
     assert!((8..=10).contains(&shots), "{shots}");
+}
+
+#[test]
+fn a_burst_finishes_by_itself_and_stops_with_the_magazine() {
+    let fired = |magazine| {
+        let mut weapon = Weapon::new(WeaponSpec {
+            mode: FireMode::Burst(3),
+            magazine,
+            ..spec()
+        })
+        .unwrap();
+        assert!(weapon.step(PULL, DT).fired);
+        let rest = (0..60)
+            .map(|_| weapon.step(Controls::default(), DT))
+            .inspect(|events| assert!(!events.reload_started && !events.dry))
+            .filter(|events| events.fired)
+            .count();
+        1 + rest
+    };
+    assert_eq!((fired(10), fired(2)), (3, 2));
 }
 
 #[test]
@@ -119,6 +139,10 @@ fn unusable_numbers_are_rejected() {
         },
         WeaponSpec {
             range: f32::NAN,
+            ..spec()
+        },
+        WeaponSpec {
+            mode: FireMode::Burst(0),
             ..spec()
         },
         WeaponSpec {

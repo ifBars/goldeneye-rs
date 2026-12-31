@@ -34,6 +34,18 @@ impl Falloff {
     }
 }
 
+/// What one trigger pull does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FireMode {
+    /// One round per pull.
+    Semi,
+    /// Keeps firing while the trigger is held.
+    Automatic,
+    /// This many rounds per pull, even if the trigger is let go.
+    Burst(u32),
+}
+
 /// Weapon numbers. Times are in seconds, distances in world units.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct WeaponSpec {
@@ -45,8 +57,7 @@ pub struct WeaponSpec {
     pub shot_interval: f32,
     pub reload_time: f32,
     pub range: f32,
-    /// Keeps firing while the trigger is held.
-    pub automatic: bool,
+    pub mode: FireMode,
 }
 
 /// A made-up pistol, not the original's numbers.
@@ -57,7 +68,7 @@ pub const STAND_IN_PISTOL: WeaponSpec = WeaponSpec {
     shot_interval: 0.2,
     reload_time: 1.5,
     range: 200.,
-    automatic: false,
+    mode: FireMode::Semi,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -90,6 +101,8 @@ pub struct Weapon {
     cooldown: f32,
     /// Seconds left of a running reload.
     reload: Option<f32>,
+    /// Rounds still owed by a running burst.
+    burst: u32,
 }
 
 impl Weapon {
@@ -110,6 +123,10 @@ impl Weapon {
             "weapon numbers must be finite and not negative"
         );
         ensure!(spec.magazine > 0, "weapon magazine holds no rounds");
+        ensure!(
+            spec.mode != FireMode::Burst(0),
+            "weapon burst holds no rounds"
+        );
         Ok(Self {
             spec,
             ammo: Ammo {
@@ -118,6 +135,7 @@ impl Weapon {
             },
             cooldown: 0.,
             reload: None,
+            burst: 0,
         })
     }
 
@@ -151,11 +169,18 @@ impl Weapon {
             self.ammo.reserve -= moved;
             events.reload_finished = true;
         }
-        let trigger = controls.fire_pressed || (self.spec.automatic && controls.fire_held);
+        let held = self.spec.mode == FireMode::Automatic && controls.fire_held;
+        let trigger = controls.fire_pressed || held || self.burst > 0;
         if trigger && self.ammo.magazine > 0 {
             if self.cooldown <= 0. {
                 self.ammo.magazine -= 1;
                 self.cooldown = self.spec.shot_interval;
+                self.burst = match self.spec.mode {
+                    // The magazine running out ends a burst.
+                    _ if self.ammo.magazine == 0 => 0,
+                    FireMode::Burst(rounds) if self.burst == 0 => rounds - 1,
+                    _ => self.burst.saturating_sub(1),
+                };
                 events.fired = true;
             }
             return events;

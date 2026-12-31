@@ -9,6 +9,7 @@ mod live_input;
 mod live_movement;
 pub(crate) mod live_weapon;
 mod loading;
+pub(crate) mod original_gun;
 mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
