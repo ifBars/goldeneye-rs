@@ -229,6 +229,15 @@ fn the_result_gives_way_to_the_final_scoreboard() {
 }
 
 #[test]
+fn either_player_who_aims_has_a_reticle() {
+    for slot in 0..2 {
+        let player = status(VersusStatus { slot, ..PLAYING }, &[frame()]);
+        let (layers, _) = draw(&player, SPLIT, 0.);
+        assert_eq!(picture(&layers, Art::ReticleArm, SPLIT).len(), 4);
+    }
+}
+
+#[test]
 fn the_reticle_keeps_its_shape_and_its_gap_in_any_view() {
     for size in [SPLIT, [640, 480], [500, 900]] {
         let (layers, _) = draw(&status(PLAYING, &[frame()]), size, 0.);
