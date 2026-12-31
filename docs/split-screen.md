@@ -61,8 +61,24 @@ count hits, deaths, spawns and scores.
 `game/split.rs` divides the window into a top and a bottom half with a two-pixel
 gap. The vertical field of view narrows and the horizontal one widens by the same
 factor. The frame receipt carries one `PlayerView` per player: camera, aim point,
-pose, shot marks and the health, ammunition and score its half shows. The other player is drawn as a plain box figure
-(`ge-render/src/figure.rs`) until characters can be drawn.
+pose, shot marks and the health, ammunition and score its half shows.
+
+## Characters
+
+Each half shows the other player as James Bond holding a pistol, posed on the CPU
+from decoded clips (`character.rs`). They stand, crouch, run at the speed they
+really move, step backwards when they back away, and fall where they died. If the
+model cannot load, a plain box figure (`ge-render/src/figure.rs`) stands in.
+
+Several choices here are stand-ins:
+
+- The clips were picked by looking at them. The original chooses them through its
+  script and layer system, which does not drive drawn characters yet.
+- The forward run was made for a rifle, so the upper body holds the pistol stance.
+  Sideways movement also uses the run.
+- Aiming up or down does not move the arms.
+- Lighting is missing. Vertex colors are doubled instead.
+- The pistol has no muzzle flash, and every weapon looks like it.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second
 player itself needs the disc image to run.

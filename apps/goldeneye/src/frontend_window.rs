@@ -1,5 +1,6 @@
 //! Native menu window. Window lifecycle stays separate from frontend assets and pure state.
-use crate::game::split::{self, PlayerView};
+use crate::character::{DrawnPlayers, Placement, Stance};
+use crate::game::split::{self, PlayerPose, PlayerView};
 use crate::gameplay_input::{aim::AimStyle, local_players::LocalPlayers, player::MenuPress};
 use crate::menu::{
     session::Session,
@@ -242,7 +243,10 @@ struct Native {
 
 struct GameplayGpu {
     scenes: Vec<GpuScene>,
+    /// Drawn for a player without a character model.
     figures: Figures,
+    characters: Option<DrawnPlayers>,
+    last_encode: Instant,
 }
 
 struct GameplayPresentation<'a> {
@@ -269,6 +273,23 @@ impl GameplayGpu {
         views: &[PlayerView],
     ) -> Result<()> {
         let rects = split::views(size, views.len());
+        // A stall must not skip through a clip.
+        let seconds = self.last_encode.elapsed().as_secs_f32().min(0.1);
+        self.last_encode = Instant::now();
+        if let Some(characters) = &mut self.characters {
+            for (player, view) in views.iter().enumerate() {
+                let stance = if view.crouched {
+                    Stance::Crouched
+                } else {
+                    Stance::Standing
+                };
+                let pose = view.pose.map(|pose| {
+                    let PlayerPose { position, yaw } = pose;
+                    (Placement { position, yaw }, stance)
+                });
+                characters.update(queue, player, pose, seconds)?;
+            }
+        }
         let mut clear = true;
         for (index, (view, rect)) in views.iter().zip(rects).enumerate() {
             // The second player can appear a frame after the first.
@@ -282,19 +303,18 @@ impl GameplayGpu {
                 scene.encode_view(encoder, color, depth, clear, target);
                 clear = false;
             }
-            let others = views
-                .iter()
-                .enumerate()
-                .filter(|&(other, _)| other != index)
-                .filter_map(|(other, view)| {
-                    let pose = view.pose?;
-                    Some(Figure {
+            let mut others = Vec::new();
+            for (other, view) in views.iter().enumerate().filter(|&(i, _)| i != index) {
+                if let Some(characters) = &self.characters {
+                    characters.encode(queue, encoder, [color, depth], other, matrix, target)?;
+                } else if let Some(pose) = view.pose {
+                    others.push(Figure {
                         feet: pose.position,
                         yaw: pose.yaw,
                         color: PLAYER_COLORS[other],
-                    })
-                })
-                .collect::<Vec<_>>();
+                    });
+                }
+            }
             self.figures.update(queue, index, matrix, &others)?;
             self.figures.encode(encoder, color, depth, target);
         }
@@ -414,9 +434,23 @@ impl Native {
         }
         ensure!(!scenes.is_empty(), "gameplay render payload is empty");
         let count = scenes.len();
+        let characters = world
+            .character
+            .map(|model| {
+                DrawnPlayers::upload(
+                    &self.device,
+                    &self.queue,
+                    model,
+                    self.config.format,
+                    split::MAX_PLAYERS,
+                )
+            })
+            .transpose()?;
         self.gameplay = Some(GameplayGpu {
             scenes,
             figures: Figures::new(&self.device, self.config.format),
+            characters,
+            last_encode: Instant::now(),
         });
         self.gameplay_scene_uploads += u32::try_from(count)?;
         Ok(count)

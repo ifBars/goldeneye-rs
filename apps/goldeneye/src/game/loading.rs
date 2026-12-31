@@ -314,6 +314,7 @@ impl Retained for LoadedMission {
             },
             aim: self.movement.aim_point(),
             pose: self.world.player_pose(),
+            crouched: self.movement.crouched(),
             ..PlayerView::default()
         };
         let second = self.second.as_ref().map(|second| second.view());
@@ -495,7 +496,7 @@ pub(super) fn spawn(
             let scenes = presentation::World::prepare(&versus.map)?;
             Ok::<_, anyhow::Error>((versus, scenes))
         });
-        let (versus, render_world) = match versus {
+        let (versus, mut render_world) = match versus {
             Some(Ok((versus, scenes))) => (Some(versus), scenes),
             Some(Err(error)) => {
                 eprintln!(
@@ -506,6 +507,16 @@ pub(super) fn spawn(
             }
             None => (None, presentation::World::prepare(&context)?),
         };
+        // Only another player's view shows a player's character.
+        if local.players > 1 {
+            render_world.character =
+                crate::character::Model::load(&mut assets, crate::character::PLAYER)
+                    .inspect_err(|error| {
+                        eprintln!("player character unavailable; drawing box figures: {error:#}");
+                    })
+                    .ok()
+                    .map(Box::new);
+        }
         let stage = stage(&context, versus.as_ref());
         let movement = super::live_movement::LiveMovement::build(stage)?;
         let second = (local.players > 1)

@@ -110,10 +110,10 @@
       "domain": "Rendering",
       "title": "Characters and first-person weapons",
       "acceptance": "Render posed, skinned characters, hands and weapons with matching attachments.",
-      "state": "not_started",
+      "state": "in_progress",
       "weight": 4,
-      "progress": 0,
-      "basis": ""
+      "progress": 10,
+      "basis": "Split screen poses the other player's skinned model with a pistol from hand-picked clips; no first-person arms, enemies, original clip selection or lighting. Not yet seen in the real game."
     },
     {
       "id": "render.ui",

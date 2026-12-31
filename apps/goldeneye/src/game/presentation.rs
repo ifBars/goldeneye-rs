@@ -20,6 +20,8 @@ pub(crate) struct ScenePayload {
 
 pub(crate) struct World {
     pub scenes: Vec<ScenePayload>,
+    /// What other players see of a player; `None` leaves box figures.
+    pub character: Option<Box<crate::character::Model>>,
     developer_startpoint_pose: Option<ge_core::mission::spawn::Pose>,
 }
 
@@ -45,6 +47,7 @@ impl World {
         );
         Ok(Self {
             scenes,
+            character: None,
             developer_startpoint_pose: context.source_spawn_plan().pose(),
         })
     }

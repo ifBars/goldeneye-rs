@@ -3,6 +3,7 @@ mod actor_goal_request;
 mod actor_target_request;
 mod bounds_audit;
 mod candidates;
+mod character;
 mod collision_audit;
 mod frame_audit;
 mod frontend;

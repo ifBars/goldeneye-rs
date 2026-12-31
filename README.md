@@ -35,8 +35,9 @@ of the N64 game.
 > **Early prototype, not a playable game yet.** The current build runs the
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
 > where you can walk and look around with keyboard and mouse. A split
-> screen lets two players shoot each other on a multiplayer map. There are no
-> visible weapons or characters and no objectives.
+> screen lets two players shoot each other on a multiplayer map. Each sees
+> the other as a character with a pistol. There are no first-person weapons,
+> enemies or objectives.
 
 ## Status
 
@@ -62,7 +63,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
 | Campaign missions | ⬜ Unavailable |
-| Multiplayer | 🟨 **Partial**: two players can fight a match on a [split screen](docs/split-screen.md) with stand-in weapon handling and box figures; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
+| Multiplayer | 🟨 **Partial**: two players can fight a match on a [split screen](docs/split-screen.md) with stand-in weapon handling; online is unavailable ([networking foundation](docs/networking-crate-plan.md) in progress) |
 
 ### Road to the first playable Tutorial
 

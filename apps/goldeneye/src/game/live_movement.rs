@@ -249,6 +249,7 @@ pub(super) struct LiveMovement {
     input: LiveInput,
     host_aim: HostAim,
     aim_point: Option<AimPoint>,
+    crouched: bool,
     /// The latest aim settings, kept while the player has no device.
     last_aim: AimInput,
     frozen: bool,
@@ -269,6 +270,7 @@ impl LiveMovement {
             input: LiveInput::new(),
             host_aim: HostAim::default(),
             aim_point: None,
+            crouched: false,
             last_aim: AimInput::default(),
             frozen: false,
             held: None,
@@ -289,6 +291,11 @@ impl LiveMovement {
 
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
+    }
+
+    /// Whether the player crouched in the last step.
+    pub fn crouched(&self) -> bool {
+        self.crouched
     }
 
     /// Where the player aims in the view this frame commits.
@@ -392,6 +399,7 @@ impl LiveMovement {
             remote.pointer_valid = 1;
         }
         let settings = player_turn_settings(&facts, aim_mode, dual)?;
+        self.crouched = facts.crouched;
         let reset_word = |offset: u16| -> Result<f32> {
             Ok(f32::from_bits(owners.reset.word(offset).with_context(
                 || format!("player word {offset:#x} is unknown"),
