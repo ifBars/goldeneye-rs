@@ -7,6 +7,7 @@ mod contact;
 mod crouch;
 mod fall;
 mod locomotion;
+mod vault;
 
 use super::body::{ItemPose, PathBody};
 use super::math::ZERO;

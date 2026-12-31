@@ -218,6 +218,17 @@ impl Edb {
         reference: u32,
         budget: crate::skeletal_animation::Budget,
     ) -> Result<Option<crate::skeletal_animation::Animation>> {
+        self.skeletal_animation_in(reference, crate::skeletal_animation::Sections::Base, budget)
+    }
+
+    /// Like [`Self::skeletal_animation`], choosing which sections may be read.
+    /// Most first-person clips live outside the base section.
+    pub fn skeletal_animation_in(
+        &self,
+        reference: u32,
+        sections: crate::skeletal_animation::Sections,
+        budget: crate::skeletal_animation::Budget,
+    ) -> Result<Option<crate::skeletal_animation::Animation>> {
         ensure!(
             self.header.version == 263,
             "skeletal animation requires supported EDB version"
@@ -228,6 +239,7 @@ impl Edb {
             self.header.hash,
             self.header.payload_bytes,
             reference,
+            sections,
             budget,
         )
     }
@@ -436,6 +448,24 @@ impl Edb {
         budget: crate::mission::startpoints::Budget,
     ) -> Result<Option<Vec<crate::mission::startpoints::StartPoint>>> {
         crate::mission::startpoints::read_type(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            native_type_index,
+            budget,
+        )
+    }
+
+    /// Objects named by one map's trigger records of one native type.
+    pub fn mission_trigger_objects(
+        &self,
+        reference: u32,
+        native_type_index: u32,
+        budget: crate::mission::TriggerBudget,
+    ) -> Result<Option<Vec<crate::mission::common_triggers::TriggerObject>>> {
+        crate::mission::common_triggers::read_objects(
             &self.data,
             self.tables
                 .get(6)
@@ -810,6 +840,17 @@ impl Edb {
             policy,
         )
     }
+    /// Separately placed entities of this file as one scene without a map.
+    pub fn objects_scene(&self, objects: &[(u32, [f32; 16])]) -> Result<crate::scene::Scene> {
+        let mut entities = Vec::with_capacity(objects.len());
+        for &(reference, model) in objects {
+            let entity = self
+                .entity_reference(reference)?
+                .context("scene object is absent")?;
+            entities.push((entity.entity.address as usize, model));
+        }
+        crate::scene::read_objects(&self.data, &self.tables, &self.textures, &entities)
+    }
     pub fn map_placements(&self, hash: u32) -> Result<Vec<crate::scene::Placement>> {
         crate::scene::read_placements(&self.data, &self.tables, hash)
     }
@@ -843,6 +884,10 @@ impl Edb {
     /// infer live animator transforms, portal clearance or collision results.
     pub fn map_spatial(&self, hash: u32) -> Result<crate::spatial::MapSpatial> {
         crate::spatial::read(&self.data, &self.tables, hash)
+    }
+    /// The edges of a map that players can vault or climb.
+    pub fn map_edge_lines(&self, hash: u32) -> Result<Vec<crate::edge_lines::EdgeLine>> {
+        crate::edge_lines::read_map(&self.data, &self.tables, hash)
     }
     /// Only the selected zone reference, without decoding BSPs or other zones.
     pub fn map_zone_entity_reference(&self, hash: u32, zone: usize) -> Result<u32> {

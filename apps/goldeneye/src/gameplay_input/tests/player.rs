@@ -222,3 +222,36 @@ fn one_pad_holding_confirm_does_not_mask_another() {
         confirm
     );
 }
+
+#[test]
+fn the_scoreboard_buttons_follow_each_device() {
+    let mut keyboard = KeyboardMouse::new(Bindings::default().keyboard);
+    assert!(!PlayerInput::keyboard_mouse(keyboard.sample()).scoreboard());
+    keyboard.key(KeyCode::Tab, true);
+    assert!(PlayerInput::keyboard_mouse(keyboard.sample()).scoreboard());
+
+    let pad = |hold| {
+        let mut sample = RemoteStatus::from_hold(0, 0, DeviceType::Classic);
+        sample.extension = RemoteExtension::Classic(ge_core::input::ClassicStatus {
+            hold,
+            ..Default::default()
+        });
+        PlayerInput::keyboard_mouse(sample).scoreboard()
+    };
+    assert!(pad(ClassicButton::Minus.kpad_bit()));
+    assert!(!pad(ClassicButton::Plus.kpad_bit()));
+
+    let rest = PlayerInput::keyboard_mouse(keyboard.sample());
+    let gamecube = |buttons| {
+        PlayerInput {
+            sample: ChannelInput::GameCube(ge_core::input::GameCubeStatus {
+                buttons,
+                ..Default::default()
+            }),
+            ..rest
+        }
+        .scoreboard()
+    };
+    let [z, a] = [0x0010, 0x0100];
+    assert!([gamecube(z), gamecube(a), gamecube(z | a)] == [false, false, true]);
+}

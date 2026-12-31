@@ -19,13 +19,17 @@ use ge_core::mission::{
 };
 
 use super::{CharacterOrder, character::Character};
-use super::{Frame, Hands, HudRequest, Level, Resources, State, pickup, sequence::Playing};
+use super::{
+    Frame, Hands, HudRequest, Level, Resources, State, TriggerSound, pickup, sequence::Playing,
+};
 
 /// Identities made here start above every item and registration-time animator.
 pub(super) const FIRST_INSTANCE: u64 = 1 << 40;
 const PLAYER: Occupant = Occupant(1);
 /// Occupant query bit under which Radius1b looks for the player.
 const PLAYER_BIT: u32 = 1;
+/// Resource tokens that name one sound.
+const SOUND_CLASS: u32 = 0x2d70;
 /// StartPoint checkpoint: shown unless option bit 5 is set.
 const CHECKPOINT_NOTICE: u32 = 0x4300_0007;
 const CHECKPOINT_SILENT: u32 = 0x20;
@@ -153,8 +157,16 @@ impl Environment for Host<'_, '_> {
 }
 
 impl Effects for Host<'_, '_> {
-    fn play_sound(&mut self, _: TriggerId, _: u32, _: i32) -> Applied {
-        self.state.tally.omit("sound");
+    fn play_sound(&mut self, trigger: TriggerId, resource: u32, _: i32) -> Applied {
+        if resource >> 16 == SOUND_CLASS {
+            let at = self.level.volumes.get(&trigger).map(|v| v.position);
+            self.state.sounds.push(TriggerSound { resource, at });
+        } else {
+            // The index picks from a list whose format is not known.
+            self.state
+                .tally
+                .omit(format!("sound list {resource:#010x}"));
+        }
         Applied::Done
     }
     fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome {

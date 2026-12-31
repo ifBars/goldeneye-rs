@@ -91,6 +91,11 @@ impl Pickups {
         self.hands[slot].offer = offer;
     }
 
+    /// A button or a door in the level has this player's Use.
+    pub fn offers_use(&self, slot: usize) -> bool {
+        self.hands[slot].offer.is_some()
+    }
+
     /// One frame for a player. `pose` is `None` for a player who cannot act.
     pub fn step(
         &mut self,

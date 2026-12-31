@@ -28,8 +28,26 @@ fn malformed_events_are_rejected() {
         "down:KeyW",
         "1:down:NoSuchKey",
         "1:cursor:2,0",
+        "1:mouse:inf,0",
         "1:jump:KeyW",
     ] {
         assert!(Script::parse(&[text.to_owned()]).is_err(), "{text}");
     }
+}
+
+#[test]
+fn authored_mouse_counts_move_a_held_pointer() {
+    use crate::gameplay_input::keyboard::HeldPointer;
+    let mut script = Script::parse(&["1:mouse:30,900".to_owned()]).unwrap();
+    let mut mapper = KeyboardMouse::new(Bindings::default().keyboard);
+    mapper.focus(true);
+    mapper.hold_pointer(Some(HeldPointer {
+        area: [0, 0, 100, 50],
+        window: [100, 100],
+        speed: 1.,
+    }));
+    script.apply(1, [100, 100], &mut mapper);
+    let pointer = mapper.sample().pointer;
+    assert!((pointer[0] - 0.6).abs() < 1e-6);
+    assert!((pointer[1] + 0.02).abs() < 1e-6, "{pointer:?}");
 }

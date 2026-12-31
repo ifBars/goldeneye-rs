@@ -23,6 +23,7 @@ struct NonSendMission {
 impl loading::Retained for NonSendMission {
     fn counts(&self) -> Counts {
         Counts {
+            sound_banks: vec![0x2d50_1234],
             resources: 3,
             maps: 2,
             start_points: 4,
@@ -458,6 +459,7 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
             weapons: Default::default(),
             pickups: None,
             second_movement: None,
+            sounds: Vec::new(),
             versus: None,
             loader: None,
             movement: None,
@@ -485,4 +487,43 @@ fn a_level_exit_ends_the_mission_and_does_not_reach_the_next_one() {
     assert!(controller.cancel(), "Back returns to the menu");
     assert!(!controller.frame.level_exited(), "a new game starts fresh");
     controller.shutdown().unwrap();
+}
+
+#[test]
+fn a_match_that_was_left_does_not_end_the_next_one() {
+    let mut frame = super::frame::Evidence {
+        versus: Some(super::versus::Evidence {
+            left: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(frame.match_left());
+    frame.cancelled();
+    assert!(!frame.match_left());
+}
+
+/// Creates the session's player as far as its shared storage, and returns how
+/// many players that storage has counted.
+fn count_players(controller: &Controller, identity: u64) -> usize {
+    use ge_core::mission::player::identity::PlayerId;
+    let attempt = controller.world_hooks.begin(identity).unwrap();
+    let player = PlayerId::new(identity).unwrap();
+    let lease = attempt.begin_player_constructor(player).unwrap();
+    attempt.player_constructor_snapshot(lease).unwrap().count
+}
+
+#[test]
+fn a_second_session_starts_without_the_first_ones_player() {
+    // A mission left and started again, then two matches in a row.
+    for players in [1, split::MAX_PLAYERS] {
+        let mut controller = controller();
+        for identity in 1..=2 {
+            controller.start(request(), players).unwrap();
+            assert!(controller.start(request(), players).is_err());
+            assert_eq!(count_players(&controller, identity), 1);
+            assert!(controller.cancel());
+        }
+        controller.shutdown().unwrap();
+    }
 }

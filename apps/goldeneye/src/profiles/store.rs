@@ -4,7 +4,10 @@
 //! plays as each local player. A malformed file is reported and left as it is,
 //! never replaced.
 use crate::{
-    gameplay_input::{aim::AimStyle, bindings::Bindings},
+    gameplay_input::{
+        aim::{AimStyle, StickSettings},
+        bindings::Bindings,
+    },
     menu::preferences::write_atomic,
 };
 use anyhow::{Context, Result, ensure};
@@ -26,12 +29,16 @@ const MAX_PROFILES: usize = 64;
 /// Mouse speeds a file may hold; 1 is the ordinary speed.
 const MOUSE_SPEED: RangeInclusive<f64> = 0.01..=100.;
 
+/// Stick look speeds in the original menu's units.
+const STICK_SPEED: RangeInclusive<f32> = 0.1..=2.;
+
 /// How a player controls the game. `None` means not chosen, so later changes to
 /// the defaults still reach the player.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
     pub aim_style: Option<AimStyle>,
     pub mouse_speed: Option<f64>,
+    pub stick: Option<StickSettings>,
     pub bindings: Option<Bindings>,
 }
 
@@ -65,6 +72,8 @@ struct ProfileDocument {
     aim_style: Option<AimStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mouse_speed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stick: Option<StickSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bindings: Option<Bindings>,
 }
@@ -164,6 +173,7 @@ impl Store {
                 name: profile.name.to_string(),
                 aim_style: settings.aim_style,
                 mouse_speed: settings.mouse_speed,
+                stick: settings.stick,
                 bindings: settings.bindings,
             },
         )
@@ -244,6 +254,17 @@ fn load_profile(path: &Path) -> Result<Profile> {
         "mouse speed out of range in {}",
         path.display()
     );
+    ensure!(
+        document.stick.is_none_or(|stick| {
+            let speeds = [stick.hip, stick.aimed];
+            speeds
+                .iter()
+                .flatten()
+                .all(|speed| STICK_SPEED.contains(speed))
+        }),
+        "stick look speed out of range in {}",
+        path.display()
+    );
     let id = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -254,6 +275,7 @@ fn load_profile(path: &Path) -> Result<Profile> {
         settings: Settings {
             aim_style: document.aim_style,
             mouse_speed: document.mouse_speed,
+            stick: document.stick,
             bindings: document.bindings,
         },
     })

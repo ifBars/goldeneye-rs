@@ -68,7 +68,8 @@ pub struct PlayOptions {
     pub dev_movement_stick: Vec<f32>,
     /// Developer-only authored keyboard and mouse events for the ordinary
     /// input path, counted from the first gameplay view:
-    /// FRAME:down:KEY, FRAME:up:KEY or FRAME:cursor:X,Y (window fractions).
+    /// FRAME:down:KEY, FRAME:up:KEY, FRAME:cursor:X,Y (window fractions) or
+    /// FRAME:mouse:X,Y (raw counts, y down, as from a held mouse).
     #[arg(
         long,
         value_name = "EVENT",
@@ -79,6 +80,10 @@ pub struct PlayOptions {
     /// shoots the second, who follows it to every spawn.
     #[arg(long, requires_all = ["frames", "mute", "hidden"])]
     pub dev_versus_duel: bool,
+    /// Makes the first player of `--dev-versus-duel` a gamepad that aims down
+    /// the sights and sidesteps, with aim assist `on` or `off`.
+    #[arg(long, value_name = "ASSIST", requires = "dev_versus_duel", conflicts_with = "dev_duel_collect", value_parser = ["on", "off"])]
+    pub dev_duel_pad: Option<String>,
     /// Sends the first player of `--dev-versus-duel` to every gun the second
     /// one drops. Both carry one gun, and the second one's changes each time,
     /// so drops give ammunition and ask for swaps in turn.
@@ -128,6 +133,14 @@ pub struct PlayOptions {
         default_missing_value = "p99"
     )]
     pub stand_in_weapon: Option<crate::game::original_gun::StartingGuns>,
+    /// Let phones on the home network join as touch controllers. The game then
+    /// accepts connections on this computer's local address; the main menu
+    /// shows how to join.
+    #[arg(long)]
+    pub phones: bool,
+    /// The local address phones connect to, if the detected one is wrong.
+    #[arg(long, value_name = "ADDRESS", requires = "phones")]
+    pub phone_address: Option<std::net::Ipv4Addr>,
     #[command(flatten)]
     pub profiles: crate::profiles::ProfileOptions,
     #[command(flatten)]
@@ -178,6 +191,8 @@ pub struct Assets {
     pub credits: crate::menu::credits::Credits,
     pub credits_font: FrontendFont,
     pub credits_texture: u32,
+    /// What the match display draws with.
+    pub match_kit: crate::hud::MatchKit,
 }
 impl Assets {
     pub fn load(assets: &mut GameAssets) -> Result<Self> {
@@ -222,12 +237,8 @@ impl Assets {
             credits_texture,
             fonts.decode_texture(credits_texture, 0, 0)?,
         );
-        // The in-mission HUD draws with these atlases on the same device. Its
-        // absence must not stop the menus; the mission reports the HUD fault.
-        match crate::hud::font_images(&fonts) {
-            Ok(hud) => images.extend(hud),
-            Err(error) => eprintln!("mission HUD fonts unavailable: {error:#}"),
-        }
+        // The in-mission HUD draws with these on the same device.
+        let match_kit = crate::hud::MatchKit::load(assets, &fonts, &mut images);
         images.insert(
             0,
             RgbaImage {
@@ -253,13 +264,8 @@ impl Assets {
             credits,
             credits_font,
             credits_texture,
+            match_kit,
         })
-    }
-    pub(crate) fn text_width(&self, text: &str, height: f32) -> f32 {
-        text.encode_utf16()
-            .filter_map(|code| self.font.body.glyph(code))
-            .map(|g| f32::from(g.width) * height / f32::from(g.height.max(1)))
-            .sum()
     }
     pub(crate) fn text(
         &self,
@@ -418,8 +424,13 @@ pub fn run(options: PlayOptions) -> Result<()> {
     let developer_camera =
         crate::game::presentation::CameraSnapshot::developer_probe(&options.dev_gameplay_camera)?;
     let interactive = !options.window.hidden && options.window.frames.is_none();
-    let session = crate::menu::session::Session::open(
+    let saved_setup = crate::menu::match_setup::SavedSetup::open(crate::menu::match_setup::path(
+        options.settings_file.as_deref(),
+        interactive,
+    ));
+    let mut session = crate::menu::session::Session::open(
         options.settings_file,
+        saved_setup,
         options.menu_inputs,
         crate::profiles::Profiles::open(options.profiles, interactive),
     )?;
@@ -449,6 +460,10 @@ pub fn run(options: PlayOptions) -> Result<()> {
             crate::game::original_gun::stand_in()?
         }
     };
+    let loadouts = crate::game::original_gun::choices(&mut source).unwrap_or_else(|error| {
+        eprintln!("loadouts are unavailable: {error:#}");
+        Vec::new()
+    });
     drop(source);
     let mut playback = super::frontend_playback::Playback::new(
         path.clone(),
@@ -458,10 +473,40 @@ pub fn run(options: PlayOptions) -> Result<()> {
         options.start_at,
     )?;
     playback.set_settings(*session.state.settings())?;
+    playback.expect_guns(
+        weapon
+            .iter()
+            .chain([&versus_guns])
+            .flat_map(|guns| guns.guns())
+            .map(|gun| gun.id().inventory_key),
+    );
     let mut game = crate::game::Controller::new(path, profile).with_hud_probe(hud_probe);
     game.arm(weapon);
     game.arm_versus(versus_guns);
-    game.set_duel_probe(options.dev_versus_duel);
+    session.state.set_loadouts(
+        loadouts
+            .iter()
+            .map(|loadout| ge_core::versus::Listed {
+                key: loadout.key,
+                name: loadout.name.clone(),
+            })
+            .collect(),
+    );
+    game.set_loadouts(
+        loadouts
+            .into_iter()
+            .map(|loadout| (loadout.key, loadout.guns)),
+    );
+    game.set_duel_probe(
+        options
+            .dev_versus_duel
+            .then_some(match options.dev_duel_pad.as_deref() {
+                Some(assist) => crate::game::duel::DuelProbe::Pad {
+                    assist: assist == "on",
+                },
+                None => crate::game::duel::DuelProbe::Pointer,
+            }),
+    );
     game.set_duel_collect(options.dev_duel_collect);
     game.set_tour(visits, options.dev_aim_targets);
     if let Some(level) = options.versus_level {
@@ -480,6 +525,7 @@ pub fn run(options: PlayOptions) -> Result<()> {
             aim_mode: options.aim_mode,
             aim_style: options.aim_style,
             mouse_sensitivity: options.mouse_sensitivity,
+            phones: options.phones.then_some(options.phone_address),
             gameplay_input: crate::gameplay_input::script::Script::parse(
                 &options.dev_gameplay_input,
             )?,

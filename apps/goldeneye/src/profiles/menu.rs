@@ -6,7 +6,7 @@
 //! another page or with [`Menu::set_notice`].
 use super::store::{Profile, Settings};
 use crate::gameplay_input::{
-    aim::AimStyle,
+    aim::{AimStyle, StickSettings},
     bindings::Bindings,
     controls::{Control, Device, Pressed},
 };
@@ -99,6 +99,8 @@ enum Page {
     /// Edits the draft settings of a profile, like the pages below it.
     Controls(usize),
     Bindings(usize, Device),
+    /// How the right stick looks around.
+    Look(usize),
     /// Waiting for the key or button to bind.
     Listen(usize, Device, Control),
 }
@@ -118,14 +120,38 @@ enum Setting {
     AimStyle,
     MouseSpeed,
     Bindings(Device),
+    Look,
     Reset,
 }
 
-const SETTINGS: [Setting; 5] = [
+/// Rows of the Controller Look page. Speeds name the pair, then the axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Hip(usize),
+    Aimed(usize),
+    Invert,
+    Assist,
+}
+
+const LOOKS: [(Look, &str); 6] = [
+    (Look::Hip(0), "Turn Sideways"),
+    (Look::Hip(1), "Turn Up and Down"),
+    (Look::Aimed(0), "Aimed Sideways"),
+    (Look::Aimed(1), "Aimed Up and Down"),
+    (Look::Invert, "Invert Up and Down"),
+    (Look::Assist, "Aim Assist"),
+];
+
+/// The original menu's stick speeds run from 0.1 to 2, in fortieths.
+const LOOK_STEPS: f32 = 40.;
+const LOOK_RANGE: [i32; 2] = [4, 80];
+
+const SETTINGS: [Setting; 6] = [
     Setting::AimStyle,
     Setting::MouseSpeed,
     Setting::Bindings(Device::KeyboardMouse),
     Setting::Bindings(Device::Gamepad),
+    Setting::Look,
     Setting::Reset,
 ];
 
@@ -227,6 +253,7 @@ impl Menu {
             Page::Controls(_) => "Controls",
             Page::Bindings(_, Device::KeyboardMouse) => "Keyboard and Mouse",
             Page::Bindings(_, Device::Gamepad) => "Controller Buttons",
+            Page::Look(_) => "Controller Look",
             Page::Listen(_, Device::KeyboardMouse, _) => "Press a Key",
             Page::Listen(_, Device::Gamepad, _) => "Press a Button",
         };
@@ -304,6 +331,7 @@ impl Menu {
                     },
                     Setting::Bindings(Device::KeyboardMouse) => row("Keyboard and Mouse"),
                     Setting::Bindings(Device::Gamepad) => row("Controller Buttons"),
+                    Setting::Look => row("Controller Look"),
                     Setting::Reset => row("Reset Controls"),
                 })
                 .collect(),
@@ -311,6 +339,26 @@ impl Menu {
                 .controls()
                 .iter()
                 .map(|control| marked(control.label(), Some(self.bound(*control, *device))))
+                .collect(),
+            Page::Look(_) => LOOKS
+                .iter()
+                .map(|&(look, label)| {
+                    let mut stick = self.stick();
+                    match speed(&mut stick, look) {
+                        Some(speed) => Row {
+                            slider: true,
+                            ..marked(label, Some(format!("{speed:.3}")))
+                        },
+                        None => {
+                            let on = if look == Look::Invert {
+                                stick.invert
+                            } else {
+                                stick.assist
+                            };
+                            marked(label, Some(if on { "On" } else { "Off" }.into()))
+                        }
+                    }
+                })
                 .collect(),
             Page::Listen(_, device, control) => {
                 vec![marked(control.label(), Some(self.bound(*control, *device)))]
@@ -342,9 +390,18 @@ impl Menu {
                     "How fast the mouse aims with the Centred style. 100 is normal. Left and Right change it."
                 }
                 Setting::Bindings(_) => "Choose what each control uses.",
+                Setting::Look => "How a controller's right stick looks around.",
                 Setting::Reset => {
-                    "Put the speed, keys and buttons back to normal. Keeps the aiming style."
+                    "Put the speeds, keys and buttons back to normal. Keeps the aiming style."
                 }
+            },
+            Page::Look(_) => match LOOKS[self.cursor].0 {
+                Look::Hip(_) => "How fast the right stick turns. Left and Right change it.",
+                Look::Aimed(_) => {
+                    "How fast the right stick turns while you aim. Left and Right change it."
+                }
+                Look::Invert => "When on, pushing the right stick up looks down.",
+                Look::Assist => "Helps a controller stay on a target.",
             },
             Page::Bindings(..) => {
                 "Select a control to change it. If another control uses the same one, they swap."
@@ -428,6 +485,9 @@ impl Menu {
 
     /// Moves a speed to the next step. Normal speed is stored as no choice.
     fn adjust(&mut self, up: bool) -> Outcome {
+        if matches!(self.page, Page::Look(_)) {
+            return self.adjust_look(up);
+        }
         let on_speed =
             matches!(self.page, Page::Controls(_)) && SETTINGS[self.cursor] == Setting::MouseSpeed;
         let percent = self.mouse_percent();
@@ -441,6 +501,35 @@ impl Menu {
             return Outcome::Effect(Effect::None);
         }
         self.draft.mouse_speed = (next != 100).then(|| f64::from(next) / 100.);
+        Outcome::Effect(Effect::Adjust)
+    }
+
+    fn stick(&self) -> StickSettings {
+        self.draft.stick.unwrap_or_default()
+    }
+
+    /// Moves a speed one step, or flips a switch.
+    fn adjust_look(&mut self, up: bool) -> Outcome {
+        let mut stick = self.stick();
+        let look = LOOKS[self.cursor].0;
+        if let Some(speed) = speed(&mut stick, look) {
+            // A hand-edited speed between two steps moves to the nearer one that way.
+            let at = *speed * LOOK_STEPS;
+            let next = if up {
+                (at + 0.001).floor() as i32 + 1
+            } else {
+                (at - 0.001).ceil() as i32 - 1
+            };
+            if !(LOOK_RANGE[0]..=LOOK_RANGE[1]).contains(&next) {
+                return Outcome::Effect(Effect::None);
+            }
+            *speed = next as f32 / LOOK_STEPS;
+        } else if look == Look::Invert {
+            stick.invert = !stick.invert;
+        } else {
+            stick.assist = !stick.assist;
+        }
+        self.draft.stick = (stick != StickSettings::default()).then_some(stick);
         Outcome::Effect(Effect::Adjust)
     }
 
@@ -534,6 +623,7 @@ impl Menu {
                 }
             }
             Page::Bindings(index, device) => self.open_setting(index, Setting::Bindings(device)),
+            Page::Look(index) => self.open_setting(index, Setting::Look),
             Page::Listen(index, device, control) => self.open_control(index, device, control),
         }
         Outcome::Effect(Effect::Back)
@@ -606,12 +696,13 @@ impl Menu {
                     self.open(Page::Aim(AimFor::Profile(index)), saved.unwrap_or(0));
                 }
                 Setting::Bindings(device) => self.open(Page::Bindings(index, device), 0),
+                Setting::Look => self.open(Page::Look(index), 0),
                 Setting::Reset => {
                     self.draft = Settings {
                         aim_style: self.draft.aim_style,
                         ..Settings::default()
                     };
-                    self.notice = Some("Speed, keys and buttons are back to normal.".into());
+                    self.notice = Some("Speeds, keys and buttons are back to normal.".into());
                 }
                 Setting::MouseSpeed => {
                     return Outcome::Effect(Effect::None);
@@ -620,6 +711,10 @@ impl Menu {
             Page::Bindings(index, device) => {
                 self.open(Page::Listen(index, device, device.controls()[cursor]), 0);
             }
+            Page::Look(_) if matches!(LOOKS[cursor].0, Look::Invert | Look::Assist) => {
+                return self.adjust_look(true);
+            }
+            Page::Look(_) => return Outcome::Effect(Effect::None),
             Page::Name { .. } | Page::Listen(..) => return Outcome::Effect(Effect::None),
         }
         Outcome::Effect(Effect::Accept)
@@ -698,6 +793,15 @@ impl Menu {
         };
         self.notice = Some(refusal);
         Outcome::Effect(Effect::None)
+    }
+}
+
+/// The speed a row changes; `None` for a switch.
+fn speed(stick: &mut StickSettings, look: Look) -> Option<&mut f32> {
+    match look {
+        Look::Hip(axis) => Some(&mut stick.hip[axis]),
+        Look::Aimed(axis) => Some(&mut stick.aimed[axis]),
+        Look::Invert | Look::Assist => None,
     }
 }
 

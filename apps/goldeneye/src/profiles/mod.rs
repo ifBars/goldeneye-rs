@@ -7,7 +7,7 @@ pub mod menu;
 pub mod store;
 
 use crate::gameplay_input::{
-    aim::AimStyle,
+    aim::{AimStyle, StickSettings},
     bindings::{self, Bindings},
 };
 use anyhow::Result;
@@ -156,6 +156,12 @@ impl Profiles {
         self.settings(player)
             .and_then(|settings| settings.mouse_speed)
             .unwrap_or(1.)
+    }
+
+    pub fn stick(&self, player: usize) -> StickSettings {
+        self.settings(player)
+            .and_then(|settings| settings.stick)
+            .unwrap_or_default()
     }
 
     pub fn bindings(&self, player: usize) -> &Bindings {

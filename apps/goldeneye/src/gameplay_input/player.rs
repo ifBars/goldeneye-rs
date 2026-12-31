@@ -5,13 +5,17 @@
 //! follows the last device used. The chosen record still goes through the
 //! original channel reader.
 use super::{
+    bindings::{ClassicButton, RemoteButton},
     channel::HostChannel,
     devices::{ChannelFrame, ChannelInput, Family, PadSnapshot, WiiAttachment, button},
     keyboard::Activity,
 };
 use ge_core::{
     frontend::Input as MenuInput,
-    input::{Buttons, ControlDevice, DEFAULT_AXIS_REMAP, RemoteFrameContext, RemoteStatus},
+    input::{
+        Buttons, ControlDevice, DEFAULT_AXIS_REMAP, RemoteExtension, RemoteFrameContext,
+        RemoteStatus,
+    },
 };
 use std::time::Duration;
 
@@ -28,6 +32,10 @@ pub enum Source {
     /// The gamepad on this input-manager channel.
     Pad(u8),
 }
+
+/// Z and A in the PAD button word.
+const GAMECUBE_Z_A: u16 = 0x0110;
+const GAMECUBE_A: u16 = 0x0100;
 
 /// One frame of the active device for the local player.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +57,44 @@ impl PlayerInput {
             sample: ChannelInput::Remote(sample),
         }
     }
+
+    /// The original's A, which is the bottom face button of a generic pad and
+    /// the E key.
+    pub fn confirming(&self) -> bool {
+        match &self.sample {
+            ChannelInput::Remote(remote) => match remote.extension {
+                RemoteExtension::Classic(classic) => {
+                    let either = ClassicButton::A.kpad_bit() | ClassicButton::B.kpad_bit();
+                    classic.hold & either != 0
+                }
+                _ => remote.hold & RemoteButton::A.kpad_bit() != 0,
+            },
+            ChannelInput::GameCube(pad) => pad.buttons & GAMECUBE_Z_A == GAMECUBE_A,
+        }
+    }
+
+    pub fn confirm_label(&self) -> &'static str {
+        match self.source {
+            Source::KeyboardMouse => "E",
+            Source::Pad(_) => "A",
+        }
+    }
+
+    /// The scoreboard button is down: the Remote's 2 (the Tab key), a Classic's
+    /// Minus (Back on a generic pad) or the GameCube's Z and A, as in the
+    /// original's default layouts. It is read here rather than with the
+    /// mission's buttons because it also works for a dead player.
+    pub fn scoreboard(&self) -> bool {
+        match &self.sample {
+            ChannelInput::Remote(remote) => match remote.extension {
+                RemoteExtension::Classic(classic) => {
+                    classic.hold & ClassicButton::Minus.kpad_bit() != 0
+                }
+                _ => remote.hold & RemoteButton::Two.kpad_bit() != 0,
+            },
+            ChannelInput::GameCube(pad) => pad.buttons & GAMECUBE_Z_A == GAMECUBE_Z_A,
+        }
+    }
 }
 
 /// Follows the last device used. A gamepad takes over on a fresh button press
@@ -68,10 +114,13 @@ impl Default for ActiveDevice {
     }
 }
 
-/// Fresh presses on every gamepad channel. A full stick push counts.
+/// Fresh presses on every gamepad channel. A full stick push counts, and so
+/// does a drag on a touch controller.
 pub struct PadPresses {
     channels: [HostChannel; 8],
     instances: [Option<u32>; 8],
+    /// Each touch controller's last drag total.
+    drags: [Option<[f64; 2]>; 8],
 }
 
 impl Default for PadPresses {
@@ -79,6 +128,7 @@ impl Default for PadPresses {
         Self {
             channels: std::array::from_fn(|_| HostChannel::new(DEFAULT_AXIS_REMAP)),
             instances: [None; 8],
+            drags: [None; 8],
         }
     }
 }
@@ -94,9 +144,13 @@ impl PadPresses {
                 // A replacement must not inherit the old device's held state.
                 *channel = HostChannel::new(DEFAULT_AXIS_REMAP);
                 self.instances[index] = pads.instances[index];
+                self.drags[index] = None;
             }
             channel.frame_device(sample.is_some(), sample, FRAME_CONTEXT);
-            pressed[index] = channel.state().pressed[0] != Buttons::NONE;
+            let drag = pads.motion[index];
+            let last = std::mem::replace(&mut self.drags[index], drag);
+            pressed[index] =
+                channel.state().pressed[0] != Buttons::NONE || last.is_some() && last != drag;
         }
         pressed
     }

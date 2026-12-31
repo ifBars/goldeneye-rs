@@ -175,6 +175,7 @@ fn place_guns(assets: &mut GameAssets, seeds: &[NodeSeed], level: &mut Level) {
             Ok((inventory_key, spec)) => {
                 let gun = Placed {
                     inventory_key,
+                    attachments: seed.numeric[5],
                     spec,
                 };
                 level.guns.insert(seed.id, gun);

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GoldenEye controller</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#06222b">
+<style>
+:root {
+  --deep: #06222b;
+  --panel: #0e3441;
+  --line: #3f7389;
+  --steel: #8cc4dc;
+  --ivory: #f7e8d1;
+  --fire: #e2593b;
+  --top: env(safe-area-inset-top);
+  --right: max(env(safe-area-inset-right), 14px);
+  --bottom: max(env(safe-area-inset-bottom), 14px);
+  --left: max(env(safe-area-inset-left), 14px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: var(--deep); color: var(--ivory);
+  font: 600 17px/1.35 "Avenir Next Condensed", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+}
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--steel); outline-offset: 3px; }
+
+/* Joining */
+#join { height: 100%; overflow: auto; display: grid; place-items: center; padding: 20px max(20px, var(--right)) 20px max(20px, var(--left)); }
+#join form { width: min(100%, 340px); }
+#join h1 { font-size: 30px; line-height: 1.1; margin: 0 0 8px; }
+#join p { margin: 0 0 18px; font-weight: 500; color: var(--steel); }
+#code {
+  -webkit-user-select: text; user-select: text;
+  width: 100%; height: 68px; padding: 0 0 0 .35em; text-align: center; font-size: 38px; letter-spacing: .35em;
+  font-variant-numeric: tabular-nums; background: var(--panel); border: 2px solid var(--line); border-radius: 12px;
+}
+#join button { width: 100%; height: 54px; margin-top: 12px; border: 0; border-radius: 12px; background: var(--ivory); color: var(--deep); font-size: 20px; }
+#join button:disabled { opacity: .55; }
+#error { min-height: 1.35em; margin: 12px 0 0 !important; color: #ffb09c !important; }
+
+/* Controller */
+#play { position: fixed; inset: 0; touch-action: none; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* Over a picture the controls let it show through. */
+.seeing .key:not(.held, .on) { background: rgba(6, 34, 43, .38); border-color: rgba(140, 196, 220, .6); }
+.seeing #fire:not(.held) { background: rgba(226, 89, 59, .5); color: var(--ivory); }
+.seeing #move:not(.held) #ring, .seeing #move:not(.held) #knob { opacity: .35; }
+.seeing #turn { display: none; }
+.zone { position: absolute; top: 0; bottom: 0; touch-action: none; }
+#move { left: 0; width: 44%; }
+#look { right: 0; width: 56%; }
+#ring, #knob { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); }
+#ring { width: 124px; height: 124px; border: 2px solid var(--line); background: rgba(14, 52, 65, .5); }
+#knob { width: 56px; height: 56px; background: var(--line); }
+#move.held #ring { border-color: var(--steel); }
+#move.held #knob { background: var(--steel); }
+.key {
+  position: absolute; right: calc(var(--right) + var(--x)); bottom: calc(var(--bottom) + var(--y));
+  width: var(--d, 58px); height: var(--d, 58px); border-radius: 50%; border: 2px solid var(--line);
+  background: var(--panel); display: grid; place-items: center; text-align: center; padding: 0;
+  font-size: 15px; line-height: 1; touch-action: none;
+}
+.key.held, .key.on { background: var(--ivory); border-color: var(--ivory); color: var(--deep); }
+#fire { background: var(--fire); border-color: var(--fire); color: #240a04; font-size: 22px; }
+#fire.held { background: var(--ivory); border-color: var(--ivory); }
+.pad .key { right: auto; left: calc(var(--left) + var(--x)); border-radius: 14px; font-size: 24px; }
+#continue { position: absolute; left: 50%; bottom: calc(var(--bottom) + 4px); transform: translateX(-50%); height: 60px; padding: 0 44px; border: 0; border-radius: 14px; background: var(--ivory); color: var(--deep); font-size: 22px; touch-action: none; }
+#continue.held { background: var(--fire); }
+#bar { position: absolute; top: calc(var(--top) + 10px); left: var(--left); right: var(--right); display: flex; gap: 10px; align-items: center; pointer-events: none; }
+#bar button { pointer-events: auto; height: 40px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--line); background: var(--deep); font-size: 15px; white-space: nowrap; touch-action: none; }
+#status { font-size: 15px; color: var(--steel); }
+#status.bad { color: #ffb09c; }
+#leave { margin-left: auto; background: linear-gradient(var(--fire), var(--fire)) left / 0 100% no-repeat var(--deep) !important; }
+#leave.held { background-size: 100% 100% !important; transition: background-size .8s linear; }
+#turn { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: 80%; text-align: center; color: var(--steel); pointer-events: none; }
+@media (orientation: landscape) { #turn { display: none; } }
+@media (orientation: portrait) {
+  #move { width: 40%; }
+  #look { width: 60%; }
+  #detonate { --x: 88px !important; --y: 212px !important; }
+  #mode { --x: 164px !important; --y: 216px !important; }
+}
+
+/* Settings */
+dialog { border: 2px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ivory); width: min(92vw, 400px); max-height: 92vh; overflow: auto; padding: 18px 20px; }
+dialog::backdrop { background: rgba(3, 17, 22, .7); }
+dialog h2 { margin: 0 0 10px; font-size: 22px; }
+dialog label { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; }
+dialog input[type=range] { flex: 1; max-width: 190px; accent-color: var(--ivory); }
+dialog input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--ivory); }
+dialog button { width: 100%; height: 48px; margin-top: 10px; border: 0; border-radius: 12px; background: var(--ivory); color: var(--deep); font-size: 18px; }
+</style>
+</head>
+<body>
+<main id="join">
+  <form>
+    <h1>Join the game</h1>
+    <p>Type the six digits shown on the game's screen.</p>
+    <input id="code" aria-label="Join code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required>
+    <button id="enter">Join</button>
+    <p id="error" role="alert"></p>
+  </form>
+</main>
+
+<main id="play" hidden>
+  <canvas id="view" hidden></canvas>
+  <div id="mission">
+    <div class="zone" id="look"></div>
+    <div class="zone" id="move"><div id="ring"></div><div id="knob"></div></div>
+    <button class="key" id="fire" data-bit="7" style="--x:6px;--y:10px;--d:96px">Fire</button>
+    <button class="key" id="aim" data-bit="6" style="--x:116px;--y:0px;--d:68px">Aim</button>
+    <button class="key" data-bit="2" style="--x:98px;--y:80px;--d:62px">Reload</button>
+    <button class="key" data-bit="0" style="--x:20px;--y:120px">Use</button>
+    <button class="key" data-bit="1" style="--x:194px;--y:0px;--d:66px">Crouch</button>
+    <button class="key" data-bit="3" style="--x:88px;--y:146px">Swap</button>
+    <button class="key" data-bit="5" style="--x:168px;--y:76px">Throw</button>
+    <button class="key" data-bit="4" style="--x:158px;--y:146px">Melee</button>
+    <button class="key" data-bit="8" style="--x:228px;--y:146px">Scores</button>
+    <button class="key" data-bit="14" style="--x:228px;--y:76px">Item</button>
+    <button class="key" id="detonate" data-bit="13" style="--x:266px;--y:0px;--d:66px;font-size:13px">Detonate</button>
+    <button class="key" id="mode" data-bit="12" style="--x:298px;--y:76px">Mode</button>
+    <p id="turn">Turn your phone sideways for more room.</p>
+  </div>
+  <button id="continue" data-bit="0" hidden>Continue</button>
+  <div id="menu" hidden>
+    <div class="pad">
+      <button class="key" aria-label="Up" data-bit="12" style="--x:62px;--y:124px;--d:60px">▲</button>
+      <button class="key" aria-label="Left" data-bit="14" style="--x:0px;--y:62px;--d:60px">◀</button>
+      <button class="key" aria-label="Right" data-bit="15" style="--x:124px;--y:62px;--d:60px">▶</button>
+      <button class="key" aria-label="Down" data-bit="13" style="--x:62px;--y:0px;--d:60px">▼</button>
+    </div>
+    <button class="key" data-bit="0" style="--x:10px;--y:70px;--d:100px;font-size:20px">Select</button>
+    <button class="key" data-bit="1" style="--x:110px;--y:4px;--d:76px;font-size:17px">Back</button>
+  </div>
+  <div id="bar">
+    <button id="options">Settings</button>
+    <span id="status" role="status"></span>
+    <button id="leave" data-hold="9">Hold to leave</button>
+  </div>
+</main>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label>Show my view on this phone <input type="checkbox" id="picture"></label>
+  <label>Look speed <input type="range" id="speed" min="0.3" max="2.5" step="0.1"></label>
+  <label>Tap Aim to keep aiming <input type="checkbox" id="sticky"></label>
+  <label>Invert up and down <input type="checkbox" id="invert"></label>
+  <button id="done">Done</button>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { /* private browsing */ } },
+};
+
+/* Settings */
+const settings = Object.assign({ picture: true, speed: 1, sticky: true, invert: false }, (() => {
+  try { return JSON.parse(store.get('settings')) || {}; } catch { return {}; }
+})());
+$('picture').checked = settings.picture; $('speed').value = settings.speed; $('sticky').checked = settings.sticky; $('invert').checked = settings.invert;
+$('settings').addEventListener('input', () => {
+  settings.picture = $('picture').checked;
+  askForView();
+  settings.speed = Number($('speed').value);
+  settings.sticky = $('sticky').checked;
+  settings.invert = $('invert').checked;
+  $('aim').classList.remove('on');
+  store.set('settings', JSON.stringify(settings));
+});
+$('options').addEventListener('click', () => { releaseAll(); $('settings').showModal(); });
+$('done').addEventListener('click', () => $('settings').close());
+
+/* Controls */
+const RADIANS_PER_PIXEL = 0.25 * Math.PI / 180;
+const STICK_RADIUS = 56;
+const held = new Map();   // pointer id -> what it is doing
+let stick = [0, 0];
+let look = [0, 0];        // radians not sent yet
+let queued = false;
+
+function buttons() {
+  let bits = 0;
+  for (const touch of held.values()) if (touch.bit !== undefined) bits |= 1 << touch.bit;
+  if ($('aim').classList.contains('on')) bits |= 1 << Number($('aim').dataset.bit);
+  return bits;
+}
+function changed() {
+  if (queued) return;
+  queued = true;
+  queueMicrotask(() => { queued = false; send(); });
+}
+function drawStick(base, knob) {
+  const zone = $('move');
+  // Upright, the buttons need the bottom of the screen.
+  const up = innerHeight > innerWidth ? 330 : 110;
+  const rest = [zone.clientWidth * 0.5, zone.clientHeight - up];
+  const at = base || rest;
+  for (const [element, point] of [[$('ring'), at], [$('knob'), knob || at]]) {
+    element.style.left = point[0] + 'px';
+    element.style.top = point[1] + 'px';
+  }
+  zone.classList.toggle('held', Boolean(base));
+}
+function turn(touch, event) {
+  const gain = RADIANS_PER_PIXEL * settings.speed;
+  look[0] += (event.clientX - touch.x) * gain;
+  look[1] += (event.clientY - touch.y) * gain * (settings.invert ? 1 : -1);
+  touch.x = event.clientX; touch.y = event.clientY;
+}
+function push(touch, event) {
+  let x = event.clientX - touch.x, y = event.clientY - touch.y;
+  const length = Math.hypot(x, y);
+  if (length > STICK_RADIUS) { x *= STICK_RADIUS / length; y *= STICK_RADIUS / length; }
+  // A small dead zone hides a resting thumb; the rest covers the full range.
+  const travel = Math.min(length / STICK_RADIUS, 1), DEAD = 0.1;
+  const scale = travel <= DEAD ? 0 : (travel - DEAD) / (1 - DEAD) / Math.min(length, STICK_RADIUS);
+  stick = [x * scale, y * scale];
+  drawStick([touch.x, touch.y], [touch.x + x, touch.y + y]);
+}
+function release(id) {
+  const touch = held.get(id);
+  if (!touch) return;
+  held.delete(id);
+  clearTimeout(touch.timer);
+  if (touch.element && ![...held.values()].some(other => other.element === touch.element)) {
+    touch.element.classList.remove('held');
+  }
+  if (touch.kind === 'move') { stick = [0, 0]; drawStick(); }
+  changed();
+}
+function releaseAll() {
+  for (const id of [...held.keys()]) release(id);
+  $('aim').classList.remove('on');
+  look = [0, 0];
+  changed();
+}
+$('play').addEventListener('pointerdown', event => {
+  const target = event.target.closest('[data-bit], [data-hold], .zone');
+  if (!target || event.button > 0) return;
+  event.preventDefault();
+  const touch = { x: event.clientX, y: event.clientY };
+  if (target.id === 'move') {
+    if ([...held.values()].some(other => other.kind === 'move')) return;
+    touch.kind = 'move';
+    drawStick([touch.x, touch.y]);
+  } else if (target.dataset.hold) {
+    touch.element = target;
+    target.classList.add('held');
+    touch.timer = setTimeout(() => { touch.bit = Number(target.dataset.hold); changed(); }, 800);
+  } else {
+    // Dragging from a button also turns, so one thumb can fire and aim.
+    touch.kind = 'look';
+    if (target.dataset.bit) {
+      touch.element = target;
+      target.classList.add('held');
+      if (target.id === 'aim' && settings.sticky) target.classList.toggle('on');
+      else touch.bit = Number(target.dataset.bit);
+    }
+  }
+  held.set(event.pointerId, touch);
+  try { event.target.setPointerCapture(event.pointerId); } catch { /* already gone */ }
+  changed();
+});
+$('play').addEventListener('pointermove', event => {
+  const touch = held.get(event.pointerId);
+  if (!touch) return;
+  if (touch.kind === 'move') push(touch, event);
+  else if (touch.kind === 'look' && screenName === 'mission') turn(touch, event);
+  changed();
+});
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  $('play').addEventListener(name, event => release(event.pointerId));
+}
+// Safari's own scroll, zoom, magnifier and back-swipe gestures.
+for (const name of ['touchstart', 'touchmove', 'touchend']) {
+  $('play').addEventListener(name, event => { if (!event.target.closest('#options')) event.preventDefault(); }, { passive: false });
+}
+for (const name of ['gesturestart', 'dblclick', 'contextmenu']) {
+  document.addEventListener(name, event => event.preventDefault(), { passive: false });
+}
+
+/* The player's own view */
+const canvas = $('view'), painter = canvas.getContext('2d', { alpha: false });
+let newest = 0, viewing = false;
+
+function askForView() {
+  const wanted = viewing = settings.picture && screenName !== 'menu' && !document.hidden;
+  if (!wanted) { newest++; canvas.hidden = true; $('play').classList.remove('seeing'); }
+  if (!joined || socket.readyState !== WebSocket.OPEN) return;
+  const view = new DataView(new ArrayBuffer(5)), pixels = Math.min(devicePixelRatio, 3);
+  view.setUint8(0, 3);
+  view.setUint16(1, wanted ? Math.round(innerWidth * pixels) : 0, true);
+  view.setUint16(3, wanted ? Math.round(innerHeight * pixels) : 0, true);
+  socket.send(view);
+}
+async function showPicture(from, data) {
+  const number = ++newest;
+  let picture = null;
+  try { picture = await createImageBitmap(new Blob([data], { type: 'image/jpeg' })); } catch { /* skip a bad picture */ }
+  // Decoding can finish out of order, and a picture can arrive or finish after
+  // the view was turned off.
+  if (picture && viewing && number === newest) {
+    if (canvas.width !== picture.width || canvas.height !== picture.height) {
+      canvas.width = picture.width; canvas.height = picture.height;
+    }
+    painter.drawImage(picture, 0, 0);
+    canvas.hidden = false;
+    $('play').classList.add('seeing');
+  }
+  picture?.close();
+  // The game sends the next picture once this one has been handled.
+  if (from.readyState === WebSocket.OPEN) from.send(new Uint8Array([2]));
+}
+
+/* Connection */
+let socket = null, joined = false, wanted = false, screenName = 'mission', retry = 0, retryTimer = 0, code = null;
+
+function send() {
+  if (!joined || socket.readyState !== WebSocket.OPEN) { look = [0, 0]; return; }
+  // On a stalled network, keep only the newest state instead of a backlog.
+  if (socket.bufferedAmount > 300) return;
+  const view = new DataView(new ArrayBuffer(15));
+  const limit = angle => Math.max(-3, Math.min(3, angle));
+  view.setUint8(0, 1);
+  view.setUint16(1, buttons(), true);
+  view.setInt16(3, Math.round(stick[0] * 32767), true);
+  view.setInt16(5, Math.round(stick[1] * 32767), true);
+  view.setFloat32(7, limit(look[0]), true);
+  view.setFloat32(11, limit(look[1]), true);
+  look = [0, 0];
+  socket.send(view);
+}
+setInterval(send, 300);
+
+function status(text, bad) { $('status').textContent = text; $('status').classList.toggle('bad', Boolean(bad)); }
+function show(name) {
+  if (name === screenName) return;
+  releaseAll();
+  screenName = name;
+  $('mission').hidden = name !== 'mission';
+  $('menu').hidden = name !== 'menu';
+  $('continue').hidden = name !== 'continue';
+  $('leave').hidden = name === 'menu';
+  askForView();
+  drawStick();
+}
+function askForCode(message) {
+  wanted = joined = false;
+  clearTimeout(retryTimer);
+  code = null;
+  releaseAll();
+  if ($('settings').open) $('settings').close();
+  $('play').hidden = true; $('join').hidden = false;
+  $('enter').disabled = false;
+  $('error').textContent = message;
+}
+const REFUSED = {
+  code: 'That code is not right. Check the digits on the game\'s screen.',
+  wait: 'Too many wrong codes. Wait a minute, then try again.',
+  full: 'Two phones are already playing. Close the page on one of them first.',
+};
+function connect() {
+  clearTimeout(retryTimer);
+  wanted = true; joined = false;
+  if (socket) { socket.onclose = null; socket.close(); }
+  const current = socket = new WebSocket('ws://' + location.host + '/controller');
+  current.binaryType = 'arraybuffer';
+  // A phone that left the Wi-Fi can wait minutes for the system to give up.
+  const patience = setTimeout(() => current.close(), 5000);
+  current.onopen = () => {
+    const request = {}, token = store.get('token');
+    if (token) request.token = token;
+    if (code) request.code = code;
+    current.send(JSON.stringify(request));
+  };
+  current.onmessage = event => {
+    if (current !== socket) return;
+    if (typeof event.data !== 'string') { showPicture(current, event.data); return; }
+    const message = JSON.parse(event.data);
+    if (message.type === 'joined') {
+      clearTimeout(patience);
+      joined = true; retry = 0; code = null;
+      store.set('token', message.token);
+      $('join').hidden = true; $('play').hidden = false;
+      document.activeElement?.blur();
+      status('');
+      drawStick(); send(); askForView();
+    } else if (message.type === 'screen') {
+      show(message.screen);
+    } else if (message.type === 'refused') {
+      clearTimeout(patience);
+      const typed = code !== null;
+      if (message.reason === 'code') store.set('token', null);
+      askForCode(message.reason === 'code' && !typed ? '' : REFUSED[message.reason]);
+    }
+  };
+  current.onclose = () => {
+    clearTimeout(patience);
+    if (current !== socket || !wanted) return;
+    const playing = !$('play').hidden;
+    joined = false;
+    releaseAll();
+    if (!playing && ++retry >= 2) {
+      askForCode('Can\'t reach the game. Check that it is running and this phone is on the same Wi-Fi.');
+      return;
+    }
+    status('Reconnecting. Check that the game is still running.', true);
+    retryTimer = setTimeout(connect, 700);
+  };
+}
+$('join').firstElementChild.addEventListener('submit', event => {
+  event.preventDefault();
+  $('error').textContent = '';
+  $('enter').disabled = true;
+  code = $('code').value; retry = 0;
+  connect();
+});
+$('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, ''); });
+document.addEventListener('visibilitychange', () => {
+  releaseAll();
+  askForView();
+  if (!document.hidden && wanted && (!socket || socket.readyState !== WebSocket.OPEN)) connect();
+});
+addEventListener('blur', releaseAll);
+addEventListener('resize', () => { askForView(); if (stick[0] === 0 && stick[1] === 0) drawStick(); });
+
+function start() {
+  const scanned = /^#(\d{6})$/.exec(location.hash);
+  if (scanned) { code = scanned[1]; history.replaceState(null, '', '/'); }
+  if (scanned || store.get('token')) { $('enter').disabled = true; connect(); }
+}
+addEventListener('hashchange', start);
+show('menu');
+start();
+</script>
+</body>
+</html>
