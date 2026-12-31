@@ -12,6 +12,7 @@ mod map;
 mod setup;
 mod spawn;
 
+use crate::combat::Cause;
 use anyhow::{Result, ensure};
 pub use ending::Choice as EndingChoice;
 pub use map::VersusMap;
@@ -114,6 +115,7 @@ pub struct Damage {
     pub attacker: Option<usize>,
     pub victim: usize,
     pub amount: f32,
+    pub cause: Cause,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

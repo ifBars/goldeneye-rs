@@ -397,7 +397,9 @@ impl GameplayGpu {
                 color: BOARD_COLOR,
             }
         }));
-        self.figures.update(queue, index, matrix, &others)?;
+        let blocks = crate::game::live_grenades::blocks(&views[index].grenades);
+        self.figures
+            .update(queue, index, matrix, &others, &blocks)?;
         self.figures.encode(encoder, color, depth, target);
         // A living player with a weapon sees their own hands.
         let view = &views[index];

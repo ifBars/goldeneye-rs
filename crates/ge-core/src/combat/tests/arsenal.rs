@@ -182,6 +182,75 @@ fn another_press_while_lowering_only_changes_the_next_gun() {
 }
 
 #[test]
+fn a_gun_put_away_does_nothing_until_it_is_taken_out() {
+    let mut guns = Arsenal::new(vec![gun(1, 0), gun(2, 0)]).unwrap();
+    guns.put_away();
+    wait(&mut guns);
+    assert!(!guns.ready() && !guns.switch_next());
+    assert_eq!(guns.step(PULL, DT), StepEvents::default());
+    guns.take_out();
+    assert!(!guns.ready());
+    wait(&mut guns);
+    assert_eq!((holding(&guns), guns.ready()), (1, true));
+}
+
+#[test]
+fn the_mode_button_goes_round_and_the_launcher_has_its_own_rounds() {
+    let id = GunId {
+        inventory_key: 1,
+        attachments: 0,
+    };
+    let rifle = WeaponSpec {
+        mode: FireMode::Automatic,
+        ..STAND_IN_PISTOL
+    };
+    let launcher = WeaponSpec {
+        magazine: 1,
+        reserve: 2,
+        ..STAND_IN_PISTOL
+    };
+    let gun = Gun::full(id, rifle)
+        .unwrap()
+        .with_modes([FireMode::Automatic, FireMode::Semi], Some(launcher))
+        .unwrap();
+    let mut guns = Arsenal::new(vec![gun]).unwrap();
+    let now = |guns: &Arsenal| {
+        let gun = guns.held().unwrap();
+        (gun.spec().mode, gun.launching(), gun.ammo().magazine)
+    };
+    assert_eq!(now(&guns), (FireMode::Automatic, false, 7));
+    assert!(guns.next_mode());
+    assert_eq!(now(&guns), (FireMode::Semi, false, 7));
+    assert!(guns.next_mode());
+    assert_eq!(now(&guns), (FireMode::Semi, true, 1));
+    let pull = Controls {
+        fire_pressed: true,
+        ..Controls::default()
+    };
+    assert!(guns.step(pull, 0.01).fired);
+    assert!(!guns.next_mode(), "still firing");
+    for _ in 0..300 {
+        guns.step(Controls::default(), 0.01);
+    }
+    let left = guns.held().unwrap().ammo();
+    assert_eq!((left.magazine, left.reserve), (1, 1), "reloads by itself");
+    assert!(guns.next_mode());
+    assert_eq!(now(&guns), (FireMode::Automatic, false, 7));
+    guns.put_away();
+    assert!(!guns.next_mode());
+}
+
+#[test]
+fn a_gun_with_one_mode_ignores_the_button() {
+    let id = GunId {
+        inventory_key: 1,
+        attachments: 0,
+    };
+    let gun = Gun::full(id, STAND_IN_PISTOL).unwrap();
+    assert!(!Arsenal::new(vec![gun]).unwrap().next_mode());
+}
+
+#[test]
 fn guns_can_be_taken_away_all_but_some() {
     let ids = |guns: &Arsenal| -> Vec<u32> {
         guns.guns()

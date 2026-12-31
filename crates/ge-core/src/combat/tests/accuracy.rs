@@ -60,7 +60,7 @@ fn stances_blend_and_crouching_never_passes_full_accuracy() {
     let aimed = Steadiness { still: 1., ..GUN };
     assert_eq!(GUN.blend(&aimed, 0.), GUN);
     assert!((GUN.blend(&aimed, 0.5).still - 0.95).abs() < 1e-6);
-    let low = GUN.crouched(1.5);
+    let low = GUN.scaled(1.5);
     assert_eq!((low.moving, low.kick), (0.75, GUN.kick));
     assert_eq!(Accuracy::default().value(&low), 1.);
 }

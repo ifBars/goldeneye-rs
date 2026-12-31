@@ -33,6 +33,8 @@ pub(crate) struct PlayerView {
     /// Where this player's recent shots landed.
     pub impacts: super::live_weapon::Impacts,
     pub status: super::status::PlayerStatus,
+    /// Grenades and blasts, the same for every player.
+    pub grenades: super::live_grenades::AllDrawn,
     /// Guns on the ground, the same for every player.
     pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
     /// Target boards that wait for a shot.

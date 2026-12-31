@@ -151,11 +151,20 @@ impl Props {
 
     /// Where a line first meets an object, as a fraction of its length.
     pub fn line(&self, context: &MissionContext, line: &LineSnapshot) -> Result<Option<f32>> {
+        Ok(self.contact(context, line)?.map(|(parameter, _)| parameter))
+    }
+
+    /// Like [`Self::line`], with the unit normal there.
+    pub fn contact(
+        &self,
+        context: &MissionContext,
+        line: &LineSnapshot,
+    ) -> Result<Option<(f32, [f32; 3])>> {
         if self.placed.is_empty() {
             return Ok(None);
         }
         let maps = context.trigger_maps()?;
-        let mut nearest: Option<f32> = None;
+        let mut nearest: Option<(f32, [f32; 3])> = None;
         for prop in &self.placed {
             let Some(root) = prop.solid else { continue };
             let corner = |[x, y, z, _]: [f32; 4]| [x, y, z];
@@ -167,8 +176,11 @@ impl Props {
                 continue;
             }
             let source = maps[prop.map].source;
-            let hit = crate::world_line::object_parameter(source, root, &prop.model, line)?;
-            nearest = [nearest, hit].into_iter().flatten().reduce(f32::min);
+            let hit = crate::world_line::object_contact(source, root, &prop.model, line)?;
+            nearest = [nearest, hit]
+                .into_iter()
+                .flatten()
+                .min_by(|a, b| a.0.total_cmp(&b.0));
         }
         Ok(nearest)
     }

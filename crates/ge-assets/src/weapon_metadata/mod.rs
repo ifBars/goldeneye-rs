@@ -7,9 +7,14 @@ mod combat;
 mod default;
 mod loadout;
 mod sounds;
-pub use combat::{AccuracyRow, CombatRow, Damage, Mode, find_combat, find_combat_row};
+pub use combat::{
+    AccuracyRow, CombatRow, Damage, Mode, Variant, find_combat, find_combat_row,
+    find_combat_variant,
+};
 pub use default::{DefaultMetadata, find_default_inventory, has_alternate_forms};
-pub use loadout::{LOADOUT_RESOURCE, Loadout, LoadoutGun, SPLIT_SCREEN_LOADOUTS, find_loadout};
+pub use loadout::{
+    LOADOUT_RESOURCE, Loadout, LoadoutGun, MAX_PERKS, SPLIT_SCREEN_LOADOUTS, find_loadout,
+};
 pub use sounds::{WeaponSounds, weapon_sounds};
 
 pub const RESOURCE: u32 = 0x0109_000f;
@@ -21,6 +26,9 @@ pub struct InventoryMetadata {
     pub primary_key: u32,
     pub type_key: u32,
     pub category_key: u32,
+    /// 1 for the row of a silenced gun.
+    pub byte_8_raw: u8,
+    /// 1 for the row of a grenade launcher under a gun.
     pub byte_9_raw: u8,
     pub ammunition_raw: [u32; 2],
     pub source_index: usize,
@@ -35,14 +43,14 @@ pub fn find_inventory(
     key: u32,
     maximum_rows: usize,
 ) -> Result<Option<InventoryMetadata>> {
-    find_registered(edb, maximum_rows, |_, inventory_key| inventory_key == key)
+    find_registered(edb, maximum_rows, |row| row.inventory_key == key)
 }
 
-/// The first registered row whose primary and inventory keys are `wanted`.
+/// The first registered row that is `wanted`.
 fn find_registered(
     edb: &Edb,
     maximum_rows: usize,
-    wanted: impl Fn(u32, u32) -> bool,
+    wanted: impl Fn(&InventoryMetadata) -> bool,
 ) -> Result<Option<InventoryMetadata>> {
     ensure!(
         edb.header.hash == RESOURCE && edb.header.version == 263,
@@ -73,21 +81,22 @@ fn find_registered(
     }
     for (primary_key, index) in registered {
         let item = inventory.words::<9>(index)?;
-        if !wanted(primary_key, item[1]) {
-            continue;
-        }
         let row = primary.words::<17>(index)?;
-        return Ok(Some(InventoryMetadata {
+        let found = InventoryMetadata {
             inventory_key: item[1],
             primary_key,
             type_key: row[1],
             category_key: row[10],
+            byte_8_raw: primary.row(index)?[8],
             byte_9_raw: primary.row(index)?[9],
             ammunition_raw: [item[6], item[7]],
             source_index: index,
             group_zero_address: primary.block_address + 4 + index * 0x44,
             group_four_address: inventory.block_address + 4 + index * 0x24,
-        }));
+        };
+        if wanted(&found) {
+            return Ok(Some(found));
+        }
     }
     Ok(None)
 }

@@ -11,7 +11,7 @@ pub mod parts;
 mod preload;
 mod remap;
 mod tables;
-pub use arms::{ARMS_RESOURCE, ActionClip, ArmTimes};
+pub use arms::{ARMS_RESOURCE, ActionClip, ArmTimes, ReloadTimes, ShellTimes};
 pub use remap::MappingKind;
 
 pub use tables::{MapLookup, MapRef, Remap, RemapStep, WeaponOrder, WeaponRecord, WeaponTables};

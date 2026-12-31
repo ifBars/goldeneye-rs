@@ -8,6 +8,7 @@ use super::split::{MAX_PLAYERS, PlayerPose};
 use crate::mission::{MissionContext, arena};
 use anyhow::{Context, Result, ensure};
 use ge_assets::resource::GameAssets;
+use ge_core::combat::Cause;
 use ge_core::versus::{Damage, Event, Match, Pose, Rules, VersusStatus};
 use serde::Serialize;
 
@@ -131,6 +132,7 @@ impl Versus {
                     attacker: None,
                     victim,
                     amount: 1.,
+                    cause: Cause::Fall,
                 });
             }
         }

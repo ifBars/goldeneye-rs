@@ -100,6 +100,7 @@ fn a_hit_marks_both_players_and_a_death_reaches_both_message_lists() {
         attacker: Some(0),
         victim: 1,
         amount: 1.,
+        cause: ge_core::combat::Cause::Bullet { head: false },
     }];
     let events = [versus::Event::Died {
         slot: 1,
@@ -110,6 +111,7 @@ fn a_hit_marks_both_players_and_a_death_reaches_both_message_lists() {
         attacker: None,
         victim: 0,
         amount: 0.2,
+        cause: ge_core::combat::Cause::Fall,
     }];
     let mut display = MatchDisplay::default();
     step(&mut display, &views, |happened| {

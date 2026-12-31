@@ -90,6 +90,8 @@ pub struct Raised {
     /// Size of the view over its size at the hip. Turning slows with it, so a
     /// target crosses the screen at the same speed.
     pub zoom: f32,
+    /// Times every walking speed, for the perk that quickens it.
+    pub pace: f32,
 }
 
 impl Default for Raised {
@@ -97,6 +99,7 @@ impl Default for Raised {
         Self {
             aiming: false,
             zoom: 1.,
+            pace: 1.,
         }
     }
 }

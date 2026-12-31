@@ -26,8 +26,8 @@ and the modifiers are not offered yet.
 
 A Players row opens a page where each player picks a loadout and a character. Each
 row shows only when it has something to choose. `original_gun::choices` reads the
-original's 15 split-screen loadouts and offers those whose guns
-`original_gun::plays_right` names; a run prints any of the 15 it cannot read.
+original's 15 split-screen loadouts; a run prints any it cannot read and leaves
+it out.
 Characters are not offered until matches can draw them. `actor_definitions::playable` reads the original's 52
 characters from the disc. Two players cannot pick the same one.
 
