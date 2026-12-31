@@ -1,0 +1,280 @@
+//! The live level's answers to trigger rules. Anything without an owner here
+//! stays unavailable, which stalls the trigger that asked.
+use std::sync::Arc;
+
+use ge_core::mission::{
+    objectives::ObjectiveRegistry,
+    trigger_handlers::{
+        ItemHandle as HandlerItem, KindEffect, KindReply, Occupant, OccupantQuery, PromptFade,
+        Request,
+    },
+    trigger_scripts::{CreateGate, ScriptQuery},
+    triggers::{
+        AnimatorId, AnimatorRequest, TriggerId,
+        runtime::{
+            AnimatorStart, Applied, AttachedOp, AttachedOutcome, Effects, Environment, HintOutcome,
+            ItemHandle, Message, Services, Work, creation_gate, distance_squared,
+        },
+    },
+};
+
+use super::{Frame, HudRequest, Level, Resources, State, TriggerSound, sequence::Playing};
+
+/// Identities made here start above every item and registration-time animator.
+pub(super) const FIRST_INSTANCE: u64 = 1 << 40;
+const PLAYER: Occupant = Occupant(1);
+/// Occupant query bit under which Radius1b looks for the player.
+const PLAYER_BIT: u32 = 1;
+/// Resource tokens that name one sound.
+const SOUND_CLASS: u32 = 0x2d70;
+/// StartPoint checkpoint: shown unless option bit 5 is set.
+const CHECKPOINT_NOTICE: u32 = 0x4300_0007;
+const CHECKPOINT_SILENT: u32 = 0x20;
+
+pub(super) struct Host<'a> {
+    pub level: &'a Level,
+    pub state: &'a mut State,
+    pub frame: &'a Frame,
+    pub resources: &'a mut dyn Resources,
+}
+
+impl Host<'_> {
+    fn instance(&mut self) -> u64 {
+        let id = self.state.next_instance;
+        self.state.next_instance += 1;
+        id
+    }
+
+    fn delete_sequence(&mut self, item: ItemHandle) -> bool {
+        let playing = self.state.playing.iter_mut().find(|p| p.item == item);
+        playing.map(|playing| playing.deleted = true).is_some()
+    }
+
+    fn player_inside(&mut self, trigger: TriggerId) -> Option<bool> {
+        let volume = self.level.volumes.get(&trigger)?;
+        let point = self.frame.player.position;
+        // NaN is outside.
+        if distance_squared(volume.position, point) <= volume.radius_squared? {
+            volume
+                .shape
+                .as_ref()
+                .map_or(Some(true), |shape| shape.contains(point))
+        } else {
+            Some(false)
+        }
+    }
+}
+
+impl Environment for Host<'_> {
+    fn reference_point(&mut self) -> Option<[f32; 3]> {
+        self.state.reference_point
+    }
+    /// Host adaptation: every map room is resident and drawn.
+    fn room_visible(&mut self, _: TriggerId, _: u16, _: Option<ItemHandle>) -> Option<bool> {
+        Some(true)
+    }
+    fn shape_contains(&mut self, trigger: TriggerId, point: [f32; 3]) -> Option<bool> {
+        self.level
+            .volumes
+            .get(&trigger)?
+            .shape
+            .as_ref()?
+            .contains(point)
+    }
+    fn sound_muted(&mut self) -> Option<bool> {
+        Some(false)
+    }
+    fn sound_variant(&mut self, resource: u32) -> Option<u32> {
+        self.resources.read(resource)
+    }
+}
+
+impl Effects for Host<'_> {
+    fn play_sound(&mut self, trigger: TriggerId, resource: u32, _: i32) -> Applied {
+        if resource >> 16 == SOUND_CLASS {
+            let at = self.level.volumes.get(&trigger).map(|v| v.position);
+            self.state.sounds.push(TriggerSound { resource, at });
+        } else {
+            // The index picks from a list whose format is not known.
+            self.state
+                .tally
+                .omit(format!("sound list {resource:#010x}"));
+        }
+        Applied::Done
+    }
+    fn show_tutorial_hint(&mut self, token: u32) -> HintOutcome {
+        self.state.hud.push(HudRequest::ShowHint(token));
+        HintOutcome::Done
+    }
+    fn after_tutorial_hint(&mut self) -> Applied {
+        self.state.tally.omit("after tutorial hint");
+        Applied::Done
+    }
+    fn hide_tutorial_hint(&mut self, token: u32) -> HintOutcome {
+        self.state.hud.push(HudRequest::HideHint(token));
+        HintOutcome::Done
+    }
+    fn start_animator(&mut self, request: AnimatorRequest) -> AnimatorStart {
+        if self.level.unread_programs.contains(&request.trigger) {
+            return AnimatorStart::Unavailable;
+        }
+        let Some(program) = self.level.programs.get(&request.trigger).map(Arc::clone) else {
+            return AnimatorStart::MapDataMissing;
+        };
+        let id = AnimatorId::new(self.instance()).expect("nonzero script instance");
+        AnimatorStart::Script { id, program }
+    }
+    fn animator_signal(&mut self, _: AnimatorId, _: u32) -> Applied {
+        Applied::Unavailable
+    }
+    fn animator_message(&mut self, _: AnimatorId, _: u32, _: Message) -> Applied {
+        Applied::Unavailable
+    }
+    /// Releases a registration-time placeholder, which runs nothing.
+    fn destroy_animator(&mut self, _: AnimatorId) -> Applied {
+        Applied::Done
+    }
+    fn attached(
+        &mut self,
+        _: TriggerId,
+        item: Option<ItemHandle>,
+        op: AttachedOp,
+    ) -> AttachedOutcome {
+        match op {
+            AttachedOp::Spawn { .. } => {
+                self.state.tally.omit("attached item spawn");
+                AttachedOutcome::NotSpawned
+            }
+            // Sequences have no item lists to leave.
+            AttachedOp::Detach => AttachedOutcome::Done,
+            AttachedOp::Release => {
+                if !item.is_some_and(|item| self.delete_sequence(item)) {
+                    self.state.tally.omit("attached item release");
+                }
+                AttachedOutcome::Done
+            }
+            AttachedOp::Message(_)
+            | AttachedOp::Hide
+            | AttachedOp::Wake
+            | AttachedOp::Fade { .. } => {
+                self.state.tally.omit("attached item update");
+                AttachedOutcome::Done
+            }
+        }
+    }
+}
+
+impl Services for Host<'_> {
+    fn perform(&mut self, _: TriggerId, work: Work) -> Applied {
+        match work {
+            Work::ResourceNotify { token, value, .. } if self.resources.write(token, value) => {}
+            Work::Notice(token) => self.state.hud.push(HudRequest::Notice(token)),
+            // The maps never move, so a placed shape is already current.
+            Work::RefreshShape => {}
+            // Nothing takes the lock here.
+            Work::ClearContextLock => {}
+            Work::Trigger(Request::SequenceBusy(busy)) => self.state.sequence_busy = busy,
+            Work::Trigger(Request::PromptFade(fade)) => {
+                self.state.prompt_fade = match fade {
+                    PromptFade::Begin { seconds_bits, .. } => f32::from_bits(seconds_bits),
+                    PromptFade::Reset => 0.0,
+                };
+            }
+            Work::Trigger(Request::ItemDelete(item))
+                if self.delete_sequence(ItemHandle(item.0)) => {}
+            Work::Kind(KindEffect::Checkpoint { options, .. }) => {
+                if options & CHECKPOINT_SILENT == 0 {
+                    self.state.hud.push(HudRequest::Notice(CHECKPOINT_NOTICE));
+                }
+                // The checkpoint itself is not stored.
+                return Applied::Unavailable;
+            }
+            _ => return Applied::Unavailable,
+        }
+        Applied::Done
+    }
+    fn resource_query(&mut self, token: u32) -> Option<u32> {
+        self.resources.read(token)
+    }
+    fn objectives(&mut self) -> Option<&mut ObjectiveRegistry> {
+        self.state.objectives.as_mut()
+    }
+    /// Only the player can occupy a volume: no other character is alive yet.
+    fn occupant(&mut self, trigger: TriggerId, query: OccupantQuery) -> Option<Option<Occupant>> {
+        let (OccupantQuery::Primary(flags) | OccupantQuery::Alternate(flags)) = query;
+        if flags & PLAYER_BIT == 0 {
+            return None;
+        }
+        self.player_inside(trigger)
+            .map(|inside| inside.then_some(PLAYER))
+    }
+    fn kind_query(&mut self, trigger: TriggerId, effect: KindEffect) -> Option<KindReply> {
+        let sequence = match effect {
+            KindEffect::Radius03Spawn { .. } => self.level.sequences.get(&trigger).cloned(),
+            _ => None,
+        };
+        let Some(sequence) = sequence else {
+            self.state.tally.unanswered(effect);
+            return None;
+        };
+        let item = self.instance();
+        self.state
+            .playing
+            .push(Playing::new(trigger, ItemHandle(item), sequence));
+        Some(KindReply::Spawned(Some(HandlerItem(item))))
+    }
+    fn player_exists(&mut self) -> Option<bool> {
+        Some(true)
+    }
+    fn sequence_blocked_by_player(&mut self) -> Option<bool> {
+        Some(self.frame.player.word_3a8 == 0.0 && !self.frame.player.byte_5e4)
+    }
+    fn prompt_fade_bits(&mut self) -> Option<u32> {
+        Some(self.state.prompt_fade.to_bits())
+    }
+    fn trigger_level(&mut self, _: TriggerId) -> Option<Option<u32>> {
+        Some(Some(self.level.hash))
+    }
+    fn level_resident(&mut self, token: u32) -> Option<bool> {
+        Some(token == self.level.hash)
+    }
+    fn frame_seconds_bits(&mut self) -> Option<u32> {
+        Some(self.frame.seconds.to_bits())
+    }
+    fn time_scale_bits(&mut self) -> Option<u32> {
+        Some(self.frame.time_scale.to_bits())
+    }
+    /// The New Game difficulty; its link to the byte the original compares is
+    /// not verified.
+    fn active_difficulty(&mut self) -> Option<u8> {
+        Some(self.level.difficulty)
+    }
+    fn script_query(&mut self, _: TriggerId, query: ScriptQuery) -> Option<u32> {
+        match query {
+            ScriptQuery::PlayerByteC54 => Some(u32::from(self.frame.player.byte_c54)),
+            ScriptQuery::PlayerByteD00 => Some(u32::from(self.frame.player.byte_d00)),
+            // After the load the original reads a different, unidentified word.
+            ScriptQuery::ProfileWord => self.state.starting.then_some(self.level.requested_start),
+            ScriptQuery::PlayerHoldsDefaultWeapon => None,
+        }
+    }
+    fn create_gate(&mut self, trigger: TriggerId) -> Option<CreateGate> {
+        let identity = self.level.start_points.get(&trigger);
+        Some(creation_gate(
+            identity.is_some(),
+            // Before play no item is linked. Afterwards only the player's own
+            // StartPoint passes the identity test.
+            !self.state.starting,
+            identity.copied().unwrap_or_default(),
+            self.level.requested_start,
+        ))
+    }
+    fn context_locked(&mut self) -> Option<bool> {
+        Some(false)
+    }
+    /// The hook's body is not decoded, so its work is an omission.
+    fn script_system_tick(&mut self, _: TriggerId) -> Option<()> {
+        self.state.tally.omit("script system tick");
+        Some(())
+    }
+}

@@ -7,7 +7,7 @@ use ge_core::{
     versus::{Event, VersusStatus},
 };
 
-use super::{live_fall::Landing, split::MAX_PLAYERS};
+use super::{live_fall::Landing, live_triggers::TriggerSound, split::MAX_PLAYERS};
 use crate::mission::MissionContext;
 
 /// The most local players one PC seats.
@@ -66,6 +66,24 @@ impl Sounds {
             if happened {
                 self.by_slot(cue, slot, at);
             }
+        }
+    }
+
+    pub fn triggers(&mut self, started: Vec<TriggerSound>) {
+        for TriggerSound { resource, at } in started {
+            let cue = Cue::Resource { sound: resource };
+            self.queue
+                .push(at.map_or_else(|| SoundEvent::everywhere(cue), |at| SoundEvent::at(cue, at)));
+        }
+    }
+
+    pub fn hud(&mut self, changes: Vec<ge_core::hud::notices::SoundEvent>) {
+        use ge_core::hud::notices::SoundEvent as Change;
+        for change in changes {
+            self.queue.push(SoundEvent::everywhere(match change {
+                Change::Start(sound) => Cue::Resource { sound },
+                Change::Stop(sound) => Cue::StopResource { sound },
+            }));
         }
     }
 

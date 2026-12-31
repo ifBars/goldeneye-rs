@@ -213,7 +213,7 @@
       "state": "in_progress",
       "weight": 5,
       "progress": 25,
-      "basis": "Tutorial triggers are constructed at load; the connected runtime, handlers and scripts are tested but unwired."
+      "basis": "Tutorial triggers are constructed at load; the runtime, handlers and scripts run in the live mission, but some kinds stall."
     },
     {
       "id": "sim.animation",
@@ -373,7 +373,7 @@
       "state": "in_progress",
       "weight": 8,
       "progress": 10,
-      "basis": "Objective and script rules are tested but unwired."
+      "basis": "Objectives and scripts run in the live mission, but none starts in the real Tutorial yet."
     },
     {
       "id": "campaign.gadgets",

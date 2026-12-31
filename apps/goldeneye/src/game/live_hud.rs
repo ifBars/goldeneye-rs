@@ -6,8 +6,8 @@
 //! never pauses the mission or reads a device: `show_hint` returns the pause
 //! request and `advance` takes the continue input.
 //!
-//! The panel's sprite elements, the reveal sound and the button highlight are
-//! counted, not presented.
+//! The panel's sprite elements and the button highlight are counted, not
+//! presented. The reveal sound waits for the caller to take it.
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
@@ -29,6 +29,7 @@ use serde::Serialize;
 use crate::hud::{CANVAS, HudAssets, HudLayers};
 
 pub(crate) mod probe;
+pub(super) mod stage;
 
 /// Host bounds, not source limits.
 const MAXIMUM_ROWS: usize = 4096;
@@ -76,10 +77,12 @@ pub struct Evidence {
     /// Panel sprites the latest frame asked for but the host cannot draw; a plain
     /// backing stands in for the backdrop.
     pub undrawn_panel_sprites: usize,
-    pub unplayed_sounds: u64,
+    /// Starts and stops of the notice reveal sound.
+    pub sound_requests: u64,
 }
 
 pub(super) struct LiveHud {
+    sounds: Vec<ge_core::hud::notices::SoundEvent>,
     assets: HudAssets,
     table: HintTable,
     panel: HintPanel,
@@ -129,6 +132,7 @@ impl LiveHud {
         let mut table = HintTable::new();
         table.load(HintSource::Rows(rows));
         Self {
+            sounds: Vec::new(),
             evidence: Evidence {
                 available: true,
                 hint_rows: table.rows().len(),
@@ -170,10 +174,6 @@ impl LiveHud {
     }
 
     /// True when the panel closed, which always releases the pause owner.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the live trigger pass once it lands")
-    )]
     pub fn hide_hint(&mut self, token: u32) -> bool {
         self.panel.hide(&self.table, token)
     }
@@ -191,10 +191,6 @@ impl LiveHud {
     }
 
     /// A hint that waits for the continue input is up.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the live trigger pass once it lands")
-    )]
     pub fn blocking_active(&self) -> bool {
         self.panel.blocking_active(&self.table)
     }
@@ -233,7 +229,8 @@ impl LiveHud {
                 |item| assets.measure(item),
             )
             .sounds;
-        self.evidence.unplayed_sounds += sounds.len() as u64;
+        self.evidence.sound_requests += sounds.len() as u64;
+        self.sounds.extend(sounds);
 
         self.panel.animate(inputs.seconds);
         let frame = layout(&self.panel, &self.table, variant, false)
@@ -250,6 +247,10 @@ impl LiveHud {
         self.take(panel, &mut layers);
         self.evidence.glyph_layers = layers.len();
         Ok((effects, layers))
+    }
+
+    pub fn take_sounds(&mut self) -> Vec<ge_core::hud::notices::SoundEvent> {
+        std::mem::take(&mut self.sounds)
     }
 
     fn take(&mut self, drawn: HudLayers, layers: &mut Vec<Layer>) {

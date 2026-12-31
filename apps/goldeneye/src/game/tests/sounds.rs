@@ -41,6 +41,25 @@ fn landings_are_heard_and_crouched_steps_are_not() {
 }
 
 #[test]
+fn triggers_and_notices_name_their_own_sounds() {
+    use ge_core::hud::notices::SoundEvent as Change;
+    let mut sounds = Sounds::default();
+    sounds.triggers(vec![TriggerSound {
+        resource: 5,
+        at: Some([1.; 3]),
+    }]);
+    sounds.hud(vec![Change::Start(6), Change::Stop(6)]);
+    assert_eq!(
+        sounds.queue.take(),
+        [
+            SoundEvent::at(Cue::Resource { sound: 5 }, [1.; 3]),
+            SoundEvent::everywhere(Cue::Resource { sound: 6 }),
+            SoundEvent::everywhere(Cue::StopResource { sound: 6 }),
+        ]
+    );
+}
+
+#[test]
 fn the_listener_faces_with_the_view() {
     let view = |target| CameraView {
         eye: [1., 2., 3.],

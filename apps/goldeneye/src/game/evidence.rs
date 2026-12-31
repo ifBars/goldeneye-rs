@@ -10,6 +10,8 @@ pub enum SessionStage {
     AwaitingPlayer,
     /// The player is created; loader phase 21 has not bound its camera.
     AwaitingCamera,
+    /// A trigger sent the player to another level, which is not built yet.
+    LevelExited,
     Failed,
 }
 

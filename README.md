@@ -36,7 +36,8 @@ of the N64 game.
 > startup sequence, menus, settings and Extras. **New Game** loads the Tutorial,
 > where you can walk and look around with keyboard and mouse. A split
 > screen lets two players shoot each other on a multiplayer map. There are no
-> visible weapons or characters and no objectives.
+> visible weapons or characters. Objectives and on-screen hints are connected,
+> but no objective starts in the real level yet.
 
 ## Status
 
@@ -58,7 +59,7 @@ the scope is not fully audited. See [what the numbers mean](docs/progress.md).
 | Settings and Extras | ✅ Sound/screen settings and Extras navigation |
 | New Game / Tutorial loading | 🟨 **Partial**: loads the Tutorial and creates the player and camera |
 | Movement and camera | 🟨 **Partial**: walking, looking and floor/wall collision run; parity unverified, not yet played through by hand |
-| Triggers, objectives and HUD | 🟨 **Rules only**: reconstructed and tested; the mission can draw hint and notice text, but no trigger requests it yet |
+| Triggers, objectives and HUD | 🟨 **Partial**: triggers, scripts, objectives and hint text run in the mission, but no objective starts in the real Tutorial yet |
 | In-game sound | 🟨 **Partial**: footsteps, gunfire, hits and [match sounds](docs/in-game-sound.md) play; not yet heard with the real game; no mission music |
 | Combat | ⬜ Not started |
 | Profiles and gamepads | ⬜ Planned: see the [next work plan](docs/next-work-plan.md) |
@@ -142,6 +143,7 @@ saves. See the [developer guide](docs/development.md) for other commands.
 | Strafe left / right | A / D | Left stick |
 | Turn | Move the cursor toward the left or right edge | Right stick |
 | Look up / down | Move the cursor toward the top or bottom edge | Right stick |
+| Continue past a hint | E or left click | A or B |
 | Change aiming style | F6 | |
 | Return to menu | Esc | Start |
 

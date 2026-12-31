@@ -10,7 +10,9 @@
 //! shape gates, sound and hint services, animators and attached items) comes
 //! through [`Host`]. An unavailable input stops the operation with a [`Halt`]
 //! and keeps the partial state reached so far, in source order. Kinds without a
-//! registered [`KindRuntime`] halt rather than being skipped.
+//! registered [`KindRuntime`] halt rather than being skipped. A host that must
+//! keep a level running can opt into [`HaltPolicy::Continue`], which confines a
+//! halt to the visit, delivery or script that reached it and reports it.
 //!
 //! Nothing here is registered as live gameplay. See `docs/trigger-runtime.md`.
 mod adapter;
@@ -39,7 +41,7 @@ pub use host::{
 };
 pub use kinds::{Cx, KindRuntime, Kinds, MAX_DELIVERY_DEPTH};
 pub use message::{Message, Response, code};
-pub use pass::{Event, PassReport, Runtime};
+pub use pass::{Event, HaltPolicy, PassReport, Runtime};
 pub use seed::{KindSeed, NodeSeed};
 pub use volume::{Inside, distance_squared};
 

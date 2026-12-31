@@ -38,7 +38,7 @@ pub(super) struct Request {
 }
 
 /// The HUD one in-mission frame produced.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct HudFrame {
     pub layers: Vec<ge_render::frontend::Layer>,
     pub evidence: super::live_hud::Evidence,
@@ -60,6 +60,7 @@ pub(super) struct Receipt {
     pub versus: Option<super::versus::Evidence>,
     /// Per-frame player update counts after this frame.
     pub player: Option<Progress>,
+    pub triggers: Option<super::live_triggers::Evidence>,
     /// Present when this request ran an in-mission frame with a loaded HUD.
     pub hud: Option<HudFrame>,
 }
@@ -132,6 +133,7 @@ impl<C> WorkerLoop<C> {
             movement: None,
             sounds: Vec::new(),
             player: None,
+            triggers: None,
             hud: None,
         }
     }
@@ -165,6 +167,7 @@ pub struct Evidence {
     pub weapons: [Option<super::live_weapon::Evidence>; MAX_PLAYERS],
     /// The player item's per-frame update, once phase 21 scheduled it.
     pub player: Option<Progress>,
+    pub triggers: Option<super::live_triggers::Evidence>,
     /// The text HUD, once a frame advanced it.
     pub hud: Option<super::live_hud::Evidence>,
     pub scope: &'static str,
@@ -173,7 +176,7 @@ pub struct Evidence {
 impl Evidence {
     pub(super) fn fresh() -> Self {
         Self {
-            scope: "Window requests drive the worker-owned frame driver. Only the player item's first-person update and the camera item pass run, and their slot stays pending; every other unbound subsystem remains Pending. Closed physics gates establish no manager absence in the original runtime. Late loader phases consume these in-mission updates; that is not gameplay readiness.",
+            scope: "Window requests drive the worker-owned frame driver. Only the trigger tree pass, the player item's first-person update and the camera item pass run, and their slots stay pending; every other unbound subsystem remains Pending. Closed physics gates establish no manager absence in the original runtime. Late loader phases consume these in-mission updates; that is not gameplay readiness.",
             ..Self::default()
         }
     }
@@ -207,6 +210,9 @@ impl Evidence {
         if receipt.player.is_some() {
             self.player = receipt.player;
         }
+        if receipt.triggers.is_some() {
+            self.triggers = receipt.triggers.clone();
+        }
         match &receipt.iteration {
             Iteration::NotDue { resynced } => {
                 self.not_due += 1;
@@ -227,7 +233,16 @@ impl Evidence {
         }
     }
 
+    /// A trigger ended this mission's level.
+    pub(super) fn level_exited(&self) -> bool {
+        self.triggers
+            .as_ref()
+            .is_some_and(|triggers| triggers.level_exit.is_some())
+    }
+
     pub(super) fn cancelled(&mut self) {
         self.in_flight = false;
+        // A level exit must not carry over to the next mission.
+        self.triggers = None;
     }
 }
