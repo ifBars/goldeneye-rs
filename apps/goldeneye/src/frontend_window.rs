@@ -414,8 +414,8 @@ impl Native {
                         &gameplay.status.unwrap_or_default(),
                         point,
                         size,
-                        |out: &mut Vec<Layer>, text: &str, right, y, height, color| {
-                            let x = right - assets.text_width(text, height);
+                        |out: &mut Vec<Layer>, text: &str, align, x, y, height, color| {
+                            let x = x - align * assets.text_width(text, height);
                             assets.text(out, text, x, y, height, color);
                         },
                     );

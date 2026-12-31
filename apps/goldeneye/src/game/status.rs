@@ -1,4 +1,5 @@
-//! Gameplay HUD: the reticle and the ammunition, health and armor readouts.
+//! Gameplay HUD: the reticle, the ammunition, health and armor readouts, and
+//! the versus match line.
 //!
 //! The original HUD's draw rules (constructor `8018b8d0`) are not
 //! reconstructed and its art is not located. The look and placement here are
@@ -7,6 +8,7 @@ use crate::{
     frontend::{BLUE, WHITE},
     menu::view::sprite,
 };
+use ge_core::versus::{MatchResult, VersusStatus};
 use ge_render::frontend::Layer;
 
 /// Rounds of the current weapon.
@@ -26,6 +28,8 @@ pub struct PlayerStatus {
     pub health: Option<f32>,
     /// Fraction of full body armor, 0 to 1.
     pub armor: Option<f32>,
+    /// Present in a versus match.
+    pub versus: Option<VersusStatus>,
 }
 
 const SHADOW: [f32; 4] = [0., 0., 0., 0.6];
@@ -34,9 +38,23 @@ const MARGIN: f32 = 28.;
 const BOTTOM: f32 = 40.;
 const BAR: [f32; 2] = [120., 7.];
 
-/// Draws a string ending at an x position: right, top, height, color.
-pub trait Text: Fn(&mut Vec<Layer>, &str, f32, f32, f32, [f32; 4]) {}
-impl<T: Fn(&mut Vec<Layer>, &str, f32, f32, f32, [f32; 4])> Text for T {}
+/// Draws a string: anchor x, top, height, color. The align fraction places the
+/// anchor on the string: 0 at its left end, 1 at its right.
+pub trait Text: Fn(&mut Vec<Layer>, &str, f32, f32, f32, f32, [f32; 4]) {}
+impl<T: Fn(&mut Vec<Layer>, &str, f32, f32, f32, f32, [f32; 4])> Text for T {}
+
+fn shadowed(
+    out: &mut Vec<Layer>,
+    text: &impl Text,
+    line: &str,
+    align: f32,
+    [x, top]: [f32; 2],
+    height: f32,
+    color: [f32; 4],
+) {
+    text(out, line, align, x + 1.5, top + 1.5, height, SHADOW);
+    text(out, line, align, x, top, height, color);
+}
 
 /// One player's reticle and readouts for a view of `size` pixels, to draw
 /// with `ge_render::frontend::Fit::Fill`. `aim` is a fraction of the view.
@@ -55,7 +73,10 @@ pub fn layers(
     if let Some(point) = aim {
         reticle(&mut out, [point[0] * extent[0], point[1] * extent[1]]);
     }
-    readouts(&mut out, status, extent, text);
+    readouts(&mut out, status, extent, &text);
+    if let Some(versus) = &status.versus {
+        match_lines(&mut out, versus, extent, &text);
+    }
     for layer in &mut out {
         if let Layer::Quad(quad) = layer {
             for (index, value) in quad.rect.iter_mut().enumerate() {
@@ -89,7 +110,7 @@ fn reticle(out: &mut Vec<Layer>, [x, y]: [f32; 2]) {
 }
 
 /// Health and armor bars at the lower left, ammunition at the lower right.
-fn readouts(out: &mut Vec<Layer>, status: &PlayerStatus, extent: [f32; 2], text: impl Text) {
+fn readouts(out: &mut Vec<Layer>, status: &PlayerStatus, extent: [f32; 2], text: &impl Text) {
     let baseline = extent[1] - BOTTOM;
     let bars = [(status.health, RED), (status.armor, BLUE)];
     let mut y = baseline - BAR[1];
@@ -114,10 +135,36 @@ fn readouts(out: &mut Vec<Layer>, status: &PlayerStatus, extent: [f32; 2], text:
             Some(reserve) => format!("{} / {reserve}", ammo.magazine),
             None => ammo.magazine.to_string(),
         };
-        let (right, top, height) = (extent[0] - MARGIN, baseline - 24., 24.);
-        text(out, &line, right + 1.5, top + 1.5, height, SHADOW);
-        text(out, &line, right, top, height, WHITE);
+        let position = [extent[0] - MARGIN, baseline - 24.];
+        shadowed(out, text, &line, 1., position, 24., WHITE);
     }
+}
+
+/// Scores and clock at the upper right, and the respawn countdown or the
+/// result across the middle.
+fn match_lines(out: &mut Vec<Layer>, versus: &VersusStatus, extent: [f32; 2], text: &impl Text) {
+    let score = format!(
+        "You {}   Rival {}   First to {}",
+        versus.score, versus.opponent_score, versus.target_score
+    );
+    let right = extent[0] - MARGIN;
+    shadowed(out, text, &score, 1., [right, 20.], 18., WHITE);
+    // Whole seconds, rounded up so that zero means time is out.
+    let whole = |seconds: f32| seconds.max(0.).ceil() as u32;
+    if let Some(remaining) = versus.remaining_seconds {
+        let remaining = whole(remaining);
+        let clock = format!("{}:{:02}", remaining / 60, remaining % 60);
+        shadowed(out, text, &clock, 1., [right, 42.], 18., WHITE);
+    }
+    let banner = match (versus.result, versus.respawn_seconds) {
+        (Some(MatchResult::Won), _) => "You win".to_owned(),
+        (Some(MatchResult::Lost), _) => "You lose".to_owned(),
+        (Some(MatchResult::Draw), _) => "Draw".to_owned(),
+        (None, Some(seconds)) => format!("Back in {}", whole(seconds)),
+        (None, None) => return,
+    };
+    let position = [extent[0] * 0.5, extent[1] * 0.5 - 60.];
+    shadowed(out, text, &banner, 0.5, position, 36., WHITE);
 }
 
 #[cfg(test)]

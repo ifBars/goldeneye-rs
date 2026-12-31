@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use super::{Ammo, PlayerStatus, layers};
+use ge_core::versus::{MatchResult, VersusStatus};
 use ge_render::frontend::Layer;
 
 fn rects(layers: &[Layer]) -> Vec<[f32; 4]> {
@@ -19,7 +20,7 @@ fn draw(status: PlayerStatus) -> (Vec<[f32; 4]>, Vec<String>) {
         &status,
         None,
         [640, 480],
-        |_: &mut Vec<Layer>, line: &str, _: f32, _: f32, _: f32, _: [f32; 4]| {
+        |_: &mut Vec<Layer>, line: &str, _: f32, _: f32, _: f32, _: f32, _: [f32; 4]| {
             lines.borrow_mut().push(line.to_owned());
         },
     );
@@ -39,7 +40,7 @@ fn empty_values_still_draw_their_readout() {
             reserve: Some(0),
         }),
         health: Some(0.),
-        armor: None,
+        ..Default::default()
     });
     // The empty bar's background, without a filled part.
     assert_eq!(bars.len(), 1);
@@ -76,7 +77,7 @@ fn ammunition_without_a_reserve_shows_only_the_magazine() {
     assert_eq!(lines, ["7", "7"]);
 }
 
-fn no_text(_: &mut Vec<Layer>, _: &str, _: f32, _: f32, _: f32, _: [f32; 4]) {}
+fn no_text(_: &mut Vec<Layer>, _: &str, _: f32, _: f32, _: f32, _: f32, _: [f32; 4]) {}
 
 #[test]
 fn reticle_covers_the_whole_view_and_keeps_its_shape() {
@@ -103,11 +104,45 @@ fn readouts_stay_inside_every_view() {
     let status = PlayerStatus {
         health: Some(1.),
         armor: Some(1.),
-        ammo: None,
+        ..Default::default()
     };
     for size in [[1920, 1080], [1920, 540], [960, 1080], [0, 0]] {
         for [x, y, w, h] in rects(&layers(&status, None, size, no_text)) {
             assert!(x >= 0. && y >= 0. && x + w <= 640. && y + h <= 480.);
         }
     }
+}
+
+#[test]
+fn match_lines_show_the_score_the_clock_and_one_banner() {
+    let versus = VersusStatus {
+        score: 3,
+        opponent_score: 4,
+        target_score: 10,
+        remaining_seconds: Some(64.2),
+        respawn_seconds: None,
+        result: None,
+    };
+    let lines = |versus| {
+        let (_, mut lines) = draw(PlayerStatus {
+            versus: Some(versus),
+            ..Default::default()
+        });
+        // Each line is drawn twice, its shadow first.
+        lines.dedup();
+        lines
+    };
+    let playing = lines(versus);
+    assert_eq!(playing, ["You 3   Rival 4   First to 10", "1:05"]);
+    let dead = VersusStatus {
+        respawn_seconds: Some(1.2),
+        ..versus
+    };
+    assert_eq!(lines(dead)[2..], ["Back in 2"]);
+    // The result replaces the countdown of a player who died last.
+    let ended = VersusStatus {
+        result: Some(MatchResult::Lost),
+        ..dead
+    };
+    assert_eq!(lines(ended)[2..], ["You lose"]);
 }
