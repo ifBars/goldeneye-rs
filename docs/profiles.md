@@ -1,16 +1,54 @@
 # Player profiles
 
-`ge-core::profile` holds what is known about the original profile record and the
-rules of a host Select Profile page. Nothing in the native app uses the page or
-stores a profile yet: Select Profile is still unavailable, and New Game keeps
-using the [fresh campaign profile name](player-creation.md#fresh-campaign-profile-name).
+Profiles save a name and an [aiming style](aiming.md) per player on this PC.
+The pages and storage are a [native extension](native-extensions.md): the
+original's profile pages and Wii save are not reconstructed.
 
-## Known record
+## First-time questions
+
+The first time the game reaches the main menu it asks player 1 to make a profile
+or play as a guest, and which aiming style to use. The first Split Screen game
+asks player 2 the same. Keyboard, mouse and gamepads all work; a gamepad steps
+through letters to enter a name.
+
+- Backing out of player 1's questions plays as a guest, and they are not asked
+  again. Backing out of player 2's cancels the split screen and asks next time.
+- Hidden and bounded runs (`--hidden`, `--frames`) never ask, and neither read
+  nor save profiles unless `--profiles-dir` names a folder.
+- `play --first-time-questions` asks again, in any run.
+
+## Changing it later
+
+Select Profile creates, renames and deletes profiles, sets a profile's aiming
+style, and chooses who plays as player 1 and player 2. A profile belongs to one
+player at a time. F6 and F7 change a player's style in a mission and save it, for
+guests too. `--aim-style` overrides the saved styles until then. With two players
+the original pointer still starts as centred; the saved choice is not changed.
+
+Player 1's name replaces the
+[fresh campaign profile name](player-creation.md#fresh-campaign-profile-name) in
+New Game. Names use the 15-character runtime limit and the characters the menu
+font has.
+
+## Files
+
+Under `%LOCALAPPDATA%\GoldenEyeRewrite`, or the `--profiles-dir` folder:
+
+| File | Contents |
+| --- | --- |
+| `profiles\<id>.json` | One profile: name and aiming style |
+| `players.json` | For each player: whether they were asked, their profile and the guest's aiming style |
+
+Writes replace a file only once complete. A damaged file is reported on the
+console and left unchanged; its profile is skipped. While `players.json` is
+damaged both players are guests and nothing is asked.
+
+## Known original record
 
 The shared owner has a `0xe8`-byte prefix and four records `0x590` bytes apart,
-one for each of the first four local users. `profile::record::Field` names the
-fields that a reconstructed reader or the new-profile initializer (`8022c160`)
-reaches. Offsets are within one record, in runtime memory:
+one for each of the first four local users. `ge_core::profile::record::Field`
+names the fields that a reconstructed reader or the new-profile initializer
+(`8022c160`) reaches. Offsets are within one record, in runtime memory:
 
 | Offset | Field | New-profile value |
 | --- | --- | --- |
@@ -22,14 +60,6 @@ reaches. Offsets are within one record, in runtime memory:
 | `+0x298` | Alternate name | empty |
 
 Every other byte is unknown. Four records do not mean four save slots.
-
-## Host page
-
-`profile::menu` lists profiles and creates, selects, renames and deletes them.
-Its rows and wording are the port's own, because the original pages are not
-reconstructed. Names use the 15-character runtime limit. They can be typed, or
-entered on a gamepad by stepping letters. The page asks for storage work through
-`Command` and does no file I/O.
 
 ## Needs analysis
 
@@ -46,9 +76,7 @@ These need the supplied image or the original program:
    where campaign progress is stored.
 7. Whether sound and screen settings belong to a profile.
 
-## Remaining work
+## Not done
 
-- The Windows store described in [the plan](next-work-plan.md), then wiring the
-  page into the menu and the selected name into New Game.
-- Control bindings per profile. This waits for split screen, which changes how
-  devices belong to players.
+- Control bindings, mouse sensitivity and campaign progress per profile.
+- Player 2's name in the game.
