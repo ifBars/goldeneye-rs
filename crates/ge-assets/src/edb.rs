@@ -342,8 +342,7 @@ impl Edb {
         );
         crate::skin::textures_read(&self.data, &self.tables, reference, budget)
     }
-    /// Mesh parts of a retained skin and the outline of their binding data.
-    /// No vertex-to-bone binding is decoded.
+    /// Mesh parts of a retained skin with the bones each position follows.
     pub fn skin_parts(
         &self,
         skin: &crate::skin::Skin,
@@ -355,6 +354,13 @@ impl Edb {
             skin,
             budget,
         )
+    }
+    /// A part's corners, in the bind pose, with one influence for each corner.
+    pub fn skinned_mesh(
+        &self,
+        part: &crate::skin::parts::Part,
+    ) -> Result<crate::skin::mesh::SkinnedMesh> {
+        crate::skin::mesh::assemble(self.entity_geometry_at(part.entity_index)?, part)
     }
     pub(crate) fn skin_texture_dependencies_for_skin(
         &self,
@@ -381,6 +387,14 @@ impl Edb {
         maximum_bones: usize,
     ) -> Result<crate::skin::TranslationDefaults> {
         crate::skin::fallback_translations(&self.data, skin, maximum_bones)
+    }
+
+    pub(crate) fn skin_bind_joints(
+        &self,
+        skin: &crate::skin::Skin,
+        maximum_bones: usize,
+    ) -> Result<Vec<[f32; 3]>> {
+        crate::skin::bind_joints(&self.data, skin, maximum_bones)
     }
 
     pub(crate) fn skeletal_animation_root_bias(
