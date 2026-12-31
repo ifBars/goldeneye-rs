@@ -87,7 +87,7 @@ animation tables. The rest is a stand-in:
   back, aiming slides the top of the gun onto the line of sight, and a reload or
   switch dips them out of sight. These movements are authored; the original plays
   a clip for each. The arms draw over walls.
-- Lighting is missing. Vertex colors are doubled instead.
+- Lighting is missing: characters show their own vertex colors only.
 - There is no muzzle flash, and every weapon looks like the pistol.
 
 Unit tests cover the menu, device assignment, layout and GPU drawing. The second

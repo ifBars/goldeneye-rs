@@ -1,8 +1,9 @@
-//! Native GPU map inspection. This shader is an unlit preview, not GX/TEV parity.
+//! Native GPU map inspection. Surfaces follow the original's basic texture stage and draw flags; fog, environment maps and dynamic lights do not.
 pub mod camera;
 pub mod figure;
 pub mod frontend;
 mod gpu;
+mod surface;
 use anyhow::{Context, Result, ensure};
 use camera::Camera;
 use ge_assets::{scene::Scene, tpl::RgbaImage};
@@ -106,7 +107,7 @@ pub async fn render(
             .chunks_exact(4)
             .filter(|p| *p != BACKGROUND)
             .count(),
-        scope: "Map inspection with shared geometry and model transforms; unlit texture*vertex-color preview with depth. Placement selection/rotation parity, unsupported entities, actors, sky, lighting/TEV, material-state parity and original-reference parity remain unverified.",
+        scope: "Map inspection with shared geometry and model transforms; surfaces use the original's doubled texture*vertex-color stage, hidden/two-sided/blend flags and sorted translucency. Placement selection/rotation parity, unsupported entities, actors, sky, fog, environment maps, dynamic lights and original-reference parity remain unverified.",
     };
     Ok(Rendered { image, evidence })
 }

@@ -156,15 +156,12 @@ impl Rig {
             .append(&mut weapon.texture_bindings);
         let mut target = Some(geometry);
         join(&mut target, weapon)?;
-        let mut geometry = target.context("skin geometry was lost")?;
+        let geometry = target.context("skin geometry was lost")?;
 
         ensure!(
             geometry.vertices.len() == influences.len(),
             "skin corners and influences differ"
         );
-        for vertex in &mut geometry.vertices {
-            brighten(&mut vertex.color);
-        }
         Ok(Self {
             scene: scene(geometry),
             influences,
@@ -230,14 +227,6 @@ fn carry(
         batch.binding_index += first_binding;
     }
     mesh.bounds = bounds(mesh);
-}
-
-/// The original lights its models; unlit, their vertex colors are very dark.
-/// Doubling them is a stand-in for that light.
-fn brighten(color: &mut [u8; 4]) {
-    for channel in &mut color[..3] {
-        *channel = channel.saturating_mul(2);
-    }
 }
 
 fn load_clip(edb: &Edb, skin: &Skin, owner: &Edb, reference: u32) -> Result<Clip> {

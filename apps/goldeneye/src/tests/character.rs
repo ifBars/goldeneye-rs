@@ -341,6 +341,7 @@ fn square() -> Model {
     model.rig.influences = vec![model.rig.influences[0]; 4];
     model.rig.scene.geometry.texture_bindings = vec![7];
     model.rig.scene.geometry.batches = vec![ge_assets::scene::Batch {
+        sort_priority: 0,
         model: std::array::from_fn(|i| if i % 5 == 0 { 1. } else { 0. }),
         placement_index: None,
         entity_address: 0,
@@ -549,11 +550,4 @@ fn a_carried_mesh_follows_its_bone_and_keeps_its_own_textures() {
     )
     .unwrap();
     near(posed, [2., 4., 0.]);
-}
-
-#[test]
-fn brightening_doubles_color_but_not_alpha() {
-    let mut color = [100, 200, 0, 100];
-    brighten(&mut color);
-    assert_eq!(color, [200, 255, 0, 100]);
 }

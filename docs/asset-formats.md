@@ -114,7 +114,7 @@ at +0xa4, position count +0xa8, and the raw index-format/UV-scale word +0xb0.
 Only the observed low-bit format 0x203 is accepted. UVs are signed i16 pairs
 scaled by 2^(16 - ((word >> 28) & 7)). Positions occupy 16 bytes: three floats
 and one preserved packed-normal/unknown word. Normal indices remain preserved;
-normal decoding and material lighting are not implemented.
+normal decoding and dynamic lighting are not implemented.
 
 Each batch has a 32-byte header and a declared stream byte length. The observed
 stream uses 16-bit 0x0098 commands, a corner count, then four u16 indices per
@@ -229,10 +229,37 @@ The first two print counts only. `render-skin` writes an unlit local PNG.
 ## Native inspection rendering
 
 `ge-render` uploads decoded corner attributes, triangle indices and padded TPL
-RGBA images through wgpu. The present WGSL shader samples the texture and
-multiplies by vertex color. It uses a depth buffer, alpha blending/discard and
-disabled culling. Sampler wrap modes are read from TPL, while exact filter/mip,
-GX/TEV, lighting, fog and transparency ordering behavior remain pending.
+RGBA images through wgpu, following the surface draw state below. Sampler wrap
+modes are read from TPL. Exact filters and mips, fog, environment maps, texture
+scrolling and dynamic lights remain pending.
+
+### Surface draw state
+
+Static reading of the mesh submitter (`802a0210`), its batch loop (`8029e0d0`)
+and the texture-stage setup (`802bc900`) establishes these rules:
+
+- Color and alpha are texture times vertex color times two, clamped to one. The
+  doubling flag at `806e9db8` is one in the image, so vertex color 128 is full
+  brightness. Map vertex colors already hold the baked light.
+- Mesh flag 0x400 and batch flag 0x10 mean the surface is never drawn.
+- The high byte of the batch transparency word selects the blend: 0 source
+  alpha, 1 additive with source alpha, 2 subtract, 3 multiply the target by the
+  source. Batches with 3 are light layers over the same corners, so equal depth
+  must pass. The low byte is a fade layer and does not affect a full-alpha view.
+- Alpha must exceed 185 of 255 on ordinary surfaces. It must only exceed 1 with
+  batch flag 0x8, any blend other than 0, or mesh flag 0x40000000.
+- Back faces are culled unless batch flag 0x40 is set. Fronts are clockwise.
+- Mesh flags 0x40000000 and 0x20000000 put a mesh in the list drawn after the
+  opaque one. Only 0x40000000 stops depth writes. Mesh flag 0x800 also stops
+  them, 0x8 forces them and 0x1000 disables the depth test.
+- A nonzero signed halfword at mesh +8 replaces distance in the sort key.
+
+The sort routine itself was not read. Drawing the later list far to near, with
+negative priorities first and positive ones last, is inferred from the key's
+values. Mesh flag 0x2 asks for the level's ambient and three directional lights;
+no mesh of the four multiplayer maps checked or the Tutorial sets it, and it is
+not implemented. Full-screen effects after the world were not examined, so
+overall brightness against the original is unverified.
 
 The local RTX 3060 Ti/Vulkan run confirms texture sampling, depth occlusion,
 alpha discard, shared geometry with distinct instance transforms, and padded
@@ -245,10 +272,9 @@ changes do not recreate model/geometry buffers. Decoded textures always upload a
 RGBA8; BGRA swapchain targets are handled independently, with normalized RGBA
 readback. The synthetic GPU check exercises that channel-order distinction.
 
-The fitted overview includes a large black surface with material 0, batch flags
-0x190 and geometry extending down to y=-224.631. Its original draw/cull treatment
-is unresolved. It is preserved in previews rather than hidden to improve their
-appearance. The documented close camera is an inspection viewpoint, not an
+The Dam's large black surface with material 0, batch flags 0x190 and geometry
+extending down to y=-224.631 carries the hidden batch flag, so previews no longer
+draw it. The documented close camera is an inspection viewpoint, not an
 inferred original spawn/cutscene camera.
 
 ## Format references
