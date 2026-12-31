@@ -411,9 +411,10 @@ impl Retained for LoadedMission {
         let requests = self.world.trigger_pass(&input.step)?;
         let request = self
             .frame_input
+            .as_ref()
             .context("mission frame input was not captured")?;
         self.hud
-            .request(self.world.hud_player(), hud_device(&request), &requests);
+            .request(self.world.hud_player(), hud_device(request), &requests);
         Ok(())
     }
     fn trigger_evidence(&self) -> Option<super::live_triggers::Evidence> {
