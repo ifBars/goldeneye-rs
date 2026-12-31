@@ -48,6 +48,10 @@ The original main menu has a Select Profile entry, and the player constructor
 reads the profile name. Profiles are therefore part of the reconstruction, not
 only a host feature. They also unblock the critical path.
 
+**Status:** the known record fields and the rules of a host profile page are in
+`ge-core::profile`; nothing stores or selects a profile yet. See
+[player profiles](profiles.md), which lists what still needs analysis.
+
 ### 1a. Reconstruct the original profile model
 
 - Reconstruct the local-user factory `801d04b0` and its callers (`80007e5c`,
