@@ -439,6 +439,14 @@ impl Retained for LoadedMission {
         // both players and the last committed cameras.
         if self.hud.holds_mission() {
             self.hud_pass(&request, input.step.seconds_step);
+            // The button that continues past the hint must not also act.
+            self.movement.forget_presses();
+            if let Some(second) = &mut self.second {
+                second.movement.forget_presses();
+            }
+            for weapon in &mut self.weapons {
+                weapon.forget_presses();
+            }
             return Ok(());
         }
         // Source order: the component tick (v19c) precedes the commit, then
