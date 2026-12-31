@@ -31,6 +31,8 @@ pub(crate) struct PlayerView {
     pub status: super::status::PlayerStatus,
     /// Grenades and blasts, the same for every player.
     pub grenades: super::live_grenades::AllDrawn,
+    /// Guns on the ground, the same for every player.
+    pub guns: [Option<[f32; 3]>; super::pickups::MAX_SHOWN],
 }
 
 /// Each player's part of the window in pixels: x, y, width, height. Two

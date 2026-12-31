@@ -132,7 +132,6 @@ impl LiveWeapon {
     }
 
     /// What the player carries, for pickups and drops.
-    #[expect(dead_code, reason = "Weapon pickups will use it.")]
     pub fn guns_mut(&mut self) -> &mut Arsenal {
         &mut self.guns
     }
@@ -190,6 +189,11 @@ impl LiveWeapon {
             aiming: self.sights.aiming(),
             zoom: self.sights.zoom(),
         }
+    }
+
+    /// The hands are switching guns, throwing or hitting.
+    pub fn busy(&self) -> bool {
+        self.guns.switching() || self.grenades.busy() || self.melee.swinging()
     }
 
     pub fn armed(&self) -> bool {

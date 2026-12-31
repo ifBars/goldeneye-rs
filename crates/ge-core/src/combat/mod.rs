@@ -8,6 +8,7 @@ mod arsenal;
 mod grenade;
 mod melee;
 mod pellets;
+mod pickup;
 mod rocket;
 mod shot;
 mod sights;
@@ -20,6 +21,7 @@ pub use grenade::{
 };
 pub use melee::{MELEE_DAMAGE, Melee, in_melee_reach};
 pub use pellets::{Pellets, Spray};
+pub use pickup::{DROPPED_REACH, Dropped, Ground, Reach, Taken, random_fill, take_placed};
 pub use rocket::{Flight, Rocket, RocketStep};
 pub use shot::{Body, HEAD_DAMAGE, Hit, LIMB_DAMAGE, STAND_IN_BODY, Shot, ShotEnd, resolve_shot};
 pub use sights::{HIP_VIEW_DEGREES, Sights};

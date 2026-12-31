@@ -3,6 +3,7 @@
 //! reach the window. Retained map data never promotes world/player readiness.
 mod actors;
 mod duel;
+mod duel_collect;
 mod evidence;
 mod frame;
 mod host_aim;
@@ -16,6 +17,7 @@ mod live_triggers;
 pub(crate) mod live_weapon;
 mod loading;
 pub(crate) mod original_gun;
+pub(crate) mod pickups;
 mod player;
 pub(crate) mod presentation;
 pub(crate) mod profile;
@@ -75,6 +77,7 @@ pub struct Controller {
     /// The guns split-screen players carry when no others are chosen.
     versus_guns: Option<std::sync::Arc<ge_core::combat::Arsenal>>,
     duel_probe: bool,
+    duel_collect: bool,
     /// The command line chose the level, so the menu does not.
     versus_level_fixed: bool,
     frame: frame::Evidence,
@@ -105,6 +108,7 @@ impl Controller {
             guns: None,
             versus_guns: None,
             duel_probe: false,
+            duel_collect: false,
             versus_level: ge_core::versus::VersusMap::Facility.level(),
             versus_level_fixed: false,
             frame: frame::Evidence::fresh(),
@@ -438,6 +442,7 @@ impl Controller {
                 .or(self.versus_guns.as_ref().filter(|_| self.players > 1))
                 .cloned(),
             duel_probe: self.duel_probe,
+            duel_collect: self.duel_collect,
             hud_event,
         }) {
             Ok(()) => {
@@ -475,6 +480,11 @@ impl Controller {
     /// Lets split-screen matches play themselves for a hidden check.
     pub fn set_duel_probe(&mut self, enabled: bool) {
         self.duel_probe = enabled;
+    }
+
+    /// Sends the duel's first player to the guns the second one drops.
+    pub fn set_duel_collect(&mut self, enabled: bool) {
+        self.duel_collect = enabled;
     }
 
     /// The gun split-screen players carry.

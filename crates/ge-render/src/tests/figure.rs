@@ -3,6 +3,7 @@ use crate::{camera::Camera, depth_texture, readback};
 
 fn figure() -> Figure {
     Figure {
+        shape: Shape::Player,
         feet: [0.; 3],
         yaw: 0.,
         height: 1.,
@@ -31,6 +32,16 @@ fn a_figure_stands_on_its_feet_and_points_its_gun_where_it_faces() {
     };
     assert!((bounds(&turned, 0)[1] - 5.75).abs() < 1e-5);
     assert_eq!(bounds(&turned, 1), [1., 2.75]);
+}
+
+#[test]
+fn a_gun_lies_on_the_ground() {
+    let gun = vertices(&Figure {
+        shape: Shape::Gun,
+        ..figure()
+    });
+    assert_eq!(gun.len(), GUN_PARTS.len() * FACES * 6);
+    assert!(gun.iter().all(|(p, _)| (0.0..0.2).contains(&p[1])));
 }
 
 #[test]
