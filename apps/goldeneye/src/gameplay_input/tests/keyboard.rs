@@ -95,3 +95,17 @@ fn background_cursor_event_does_not_resurface_after_focus_returns() {
     input.cursor_moved([100.0, 100.0], [640, 480]);
     assert_eq!(input.sample().pointer_valid, 1);
 }
+
+#[test]
+fn captured_mouse_motion_accumulates_and_counts_as_use() {
+    let mut input = device();
+    input.mouse_moved([10.0, -4.0]);
+    input.mouse_moved([5.0, 0.0]);
+    assert_eq!(input.motion(), [15.0, -4.0]);
+    assert_eq!(input.take_activity(), Activity::None, "sensor jitter");
+    input.mouse_moved([40.0, 0.0]);
+    assert_eq!(input.take_activity(), Activity::Cursor);
+    input.focus(false);
+    input.mouse_moved([40.0, 0.0]);
+    assert_eq!(input.motion(), [55.0, -4.0]);
+}

@@ -106,6 +106,19 @@ pub fn developer_render_probe_layers(assets: &Assets) -> Vec<Layer> {
     out
 }
 
+/// A plain dot where the player aims, until the original reticle is drawn.
+/// `point` is a fraction of the window.
+pub fn aim_marker(point: [f32; 2], size: [u32; 2]) -> Vec<Layer> {
+    let [width, height] = size.map(|n| n.max(1) as f32);
+    let scale = (width / 640.).min(height / 480.);
+    let x = (point[0] * width - (width - 640. * scale) * 0.5) / scale;
+    let y = (point[1] * height - (height - 480. * scale) * 0.5) / scale;
+    let mut out = Vec::new();
+    sprite(&mut out, 0, [x - 3., y - 3., 6., 6.], [0., 0., 0., 0.6]);
+    sprite(&mut out, 0, [x - 2., y - 2., 4., 4.], [1., 1., 1., 0.9]);
+    out
+}
+
 /// Same reference footer target and letterbox mapping as the normal menu.
 pub fn hit_back(position: [f64; 2], size: [u32; 2]) -> bool {
     let scale = (f64::from(size[0]) / 640.).min(f64::from(size[1]) / 480.);

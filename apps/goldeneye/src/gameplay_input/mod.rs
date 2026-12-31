@@ -18,6 +18,7 @@
         reason = "Bindings storage and the eight-channel reader are staged, and only Windows builds the SDL backend."
     )
 )]
+pub mod aim;
 pub mod bindings;
 pub mod channel;
 pub mod devices;
