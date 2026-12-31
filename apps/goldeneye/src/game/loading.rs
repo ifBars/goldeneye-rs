@@ -1195,6 +1195,13 @@ pub(super) fn spawn(
             .inspect_err(|error| eprintln!("mission HUD unavailable: {error:#}"))
             .ok();
         let enemies = super::enemies::Enemies::new(cast(&world, &mut assets), request.difficulty());
+        if versus.is_none() {
+            render_world.enemies = crate::character::load_enemies(&mut assets, &enemies.parts())
+                .inspect_err(|error| {
+                    eprintln!("enemies unavailable; drawing box figures: {error:#}");
+                })
+                .unwrap_or_default();
+        }
         Ok(LoadedMission {
             enemies,
             _assets: assets,

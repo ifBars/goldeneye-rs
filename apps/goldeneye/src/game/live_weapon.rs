@@ -214,6 +214,7 @@ impl LiveWeapon {
             shots: self.evidence.shots,
             switch: self.guns.switch_progress(),
             reload: self.guns.reload_seconds(),
+            hit: None,
             empty: self.ammo().is_some_and(|ammo| ammo.magazine == 0),
         }
     }
