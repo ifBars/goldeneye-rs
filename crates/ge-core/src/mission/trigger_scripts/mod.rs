@@ -31,7 +31,7 @@ pub use host::{
     CreateGate, Missing, Pending, ScriptDiagnostic, ScriptEffect, ScriptHost, ScriptQuery,
 };
 pub use program::{Instruction, Program, State};
-pub use step::{arithmetic, compare};
+pub use step::{arithmetic, compare, decoded};
 pub use vm::{CallFrame, Context, CreateError, Current, Limits, THREAD_SLOTS, Vm, raw};
 
 #[cfg(test)]

@@ -492,6 +492,22 @@ impl Edb {
         )
     }
 
+    /// Kind and script of every trigger row on one map, for coverage reports.
+    pub fn mission_trigger_usage(
+        &self,
+        reference: u32,
+        budget: crate::mission::trigger_scripts::Budget,
+    ) -> Result<Option<Vec<crate::mission::trigger_usage::RowUsage>>> {
+        crate::mission::trigger_usage::read(
+            &self.data,
+            self.tables
+                .get(6)
+                .context("missing mission map directory")?,
+            reference,
+            budget,
+        )
+    }
+
     /// Native coded-map lookup and first source linked-map trigger. This does
     /// not activate triggers, load the returned resource or register worlds.
     pub fn mission_linked_map(

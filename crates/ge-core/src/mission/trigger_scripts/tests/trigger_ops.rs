@@ -150,6 +150,17 @@ fn unhandled_invalid_and_undecoded_trigger_ops() {
 }
 
 #[test]
+fn decoded_lists_exactly_the_opcodes_the_step_function_runs() {
+    for op in 0..=u8::MAX {
+        // Both words are one, so every jump lands on the END after the opcode.
+        let mut host = Mock::ready();
+        let (_, result) = run_with(&mut host, vec![i(op, 0, 0, 0x0f, 1, 1), END, END]);
+        let undecoded = result.is_err_and(|pending| pending.missing == Missing::UndecodedOp(op));
+        assert_eq!(decoded(op), !undecoded, "opcode {op:#04x}");
+    }
+}
+
+#[test]
 fn operand_decoder_reads_variables_and_negates_literals() {
     let program = program(&[], vec![state(0, true)], vec![END], 0);
     let mut vm = vm(program);

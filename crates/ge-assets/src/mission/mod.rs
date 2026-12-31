@@ -9,6 +9,7 @@ pub mod objectives;
 pub mod startpoints;
 pub mod trigger_scripts;
 pub mod trigger_sequences;
+pub mod trigger_usage;
 mod triggers;
 pub mod tutorial_hints;
 pub mod world;
