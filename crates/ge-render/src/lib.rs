@@ -3,6 +3,7 @@ pub mod camera;
 pub mod figure;
 pub mod frontend;
 mod gpu;
+pub mod stream;
 use anyhow::{Context, Result, ensure};
 use camera::Camera;
 use ge_assets::{scene::Scene, tpl::RgbaImage};

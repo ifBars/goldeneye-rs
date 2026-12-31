@@ -64,3 +64,20 @@ fn server_messages_have_the_shape_the_page_reads() {
         r#"{"type":"screen","screen":"mission"}"#
     );
 }
+
+#[test]
+fn picture_requests_are_decoded() {
+    let decode = PhoneMessage::decode;
+    assert_eq!(decode(&[2]), Some(PhoneMessage::Shown));
+    assert_eq!(
+        decode(&[3, 0xe4, 0x09, 0x92, 0x04]),
+        Some(PhoneMessage::View([2532, 1170]))
+    );
+    assert!(matches!(
+        decode(&message(0, [0; 2], [0.; 2])),
+        Some(PhoneMessage::State(_))
+    ));
+    for bytes in [&[2u8, 0][..], &[3, 1, 2, 3], &[4], &[]] {
+        assert_eq!(decode(bytes), None);
+    }
+}

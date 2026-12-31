@@ -1,13 +1,14 @@
 # Phones as controllers
 
 `play --phones` lets up to two phones on the home network join as touch
-controllers. A phone opens a page in its browser; there is nothing to install.
+controllers and shows each one its own player's view. A phone opens a page in its browser; there is nothing to install.
 This is a [native extension](native-extensions.md): off by default, unrelated
 to the original, and not evidence of parity.
 
-**Status:** the server, the page and the pad mapping pass synthetic tests, and
-the page has been driven with two touches in an emulated iPhone. No real phone
-has been tried, so Safari's own behaviour is unconfirmed.
+**Status:** the server, the page, the pad mapping and the picture readback pass
+synthetic tests, and the page has been driven with two touches in an emulated
+iPhone. No real phone has been tried, and the view has not been streamed from a
+mission, so Safari's own behaviour and the real delay are unconfirmed.
 
 ## Joining
 
@@ -48,6 +49,23 @@ Select and Back.
 The button names follow the default Classic Controller preset. Rebinding a
 gamepad does not move them.
 
+## The player's own view
+
+In a mission the phone shows its player's view behind the controls, at the
+phone's shape and with the full-screen field of view. The PC keeps showing the
+split screen. **Show my view on this phone** in the page's settings turns the
+picture off, which saves the PC and the Wi-Fi the work.
+
+Each picture is a separate JPEG, at most 1280 pixels on its longest side. The
+page confirms every picture it has shown, and the game keeps at most two on the
+way. Slow Wi-Fi therefore lowers the picture rate instead of building up delay.
+A test picture reached 100 pictures a second between a release build and an
+emulated phone on one machine; that says nothing about Wi-Fi. Detailed views
+need roughly 45 to 65 Mbit/s per phone at 60 pictures a second, so use a 5 GHz
+network.
+
+Sound stays on the PC. Menus are not streamed.
+
 ## Who can connect
 
 - Nothing listens without `--phones`. Hidden and bounded probe runs never
@@ -59,16 +77,17 @@ gamepad does not move them.
   return without the code.
 - Requests must name the server's own address, and the controller socket must
   come from its own page. Another website cannot reach it through a browser.
-- A phone can send only fixed-size controller states. Anything else closes the
-  connection. The page is authored for this project and holds no game data.
+- A phone can send only fixed-size controller states and the picture size it
+  wants. Anything else closes the connection. The page is authored for this project and holds no
+  game files. The pictures are rendered output, sent only to joined phones.
 - Traffic is not encrypted, because a phone would reject a home-made
   certificate. Someone already on the network could watch or alter it. Do not
   forward the port to the internet.
 
 ## How it works
 
-`crates/ge-phone` owns the socket and the page. A blocking listener starts one
-thread per connection, with limits on count, size and time. Messages are 15
+`crates/ge-phone` owns the socket and the page. A blocking listener starts one reader and one
+writer thread per connection, with limits on count, size and time. Messages are 15
 bytes: buttons, move stick and look drag. The page sends on change and at least
 three times a second; a phone silent for a second is read as neutral.
 
@@ -78,7 +97,11 @@ generic pad, on the last free Wii channel, with an instance id from
 `LocalPlayers` hands it to that phone's player as `AimInput::motion` with
 `drag` set.
 
-To work on the page without the game:
+`phone_view.rs` draws a phone player's view offscreen after the window's own
+frame, and `ge_render::stream::ViewStream` reads it back without waiting for the
+GPU. The phone's writer thread compresses and sends it.
+
+To work on the page without the game, with a moving test picture as the view:
 
 ```powershell
 cargo run -p ge-phone --example serve -- 127.0.0.1

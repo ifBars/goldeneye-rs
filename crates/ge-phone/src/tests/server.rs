@@ -131,3 +131,39 @@ fn public_addresses_and_busy_ports() {
     let second = PhoneServer::start(Ipv4Addr::LOCALHOST, port.parse().unwrap()).unwrap();
     assert_ne!(first.url(), second.url());
 }
+
+#[test]
+fn a_phone_receives_the_view_it_asked_for() {
+    let server = server();
+    let mut phone = join(&server);
+    phone.send(state(0)).unwrap();
+    let id = server.read()[0].id;
+    assert_eq!(server.wanted_view(id), None, "not asked yet");
+    phone.send(vec![3u8, 0x80, 2, 0x40, 1].into()).unwrap();
+    eventually("the size arrives", || {
+        server.wanted_view(id) == Some([640, 320])
+    });
+    let frame = || Frame {
+        size: [640, 320],
+        pixels: (0..640 * 320 * 4u32)
+            .map(|n| ((n * 31) >> 7) as u8)
+            .collect(),
+        bgra: true,
+    };
+    for _ in 0..2 {
+        server.send_view(id, frame());
+        let picture = phone.read().unwrap().into_data();
+        assert!(picture.starts_with(&[0xff, 0xd8]));
+    }
+    assert_eq!(server.wanted_view(id), None, "two are not shown yet");
+    // A message between pictures stays whole.
+    server.show(Screen::Mission);
+    assert_eq!(text(&mut phone), r#"{"type":"screen","screen":"mission"}"#);
+    phone.send(vec![2u8].into()).unwrap();
+    eventually("the next one is wanted", || {
+        server.wanted_view(id).is_some()
+    });
+    phone.send(vec![3u8, 0, 0, 0, 0].into()).unwrap();
+    eventually("the view is off", || server.wanted_view(id).is_none());
+    assert_eq!(server.wanted_view(id + 1), None);
+}

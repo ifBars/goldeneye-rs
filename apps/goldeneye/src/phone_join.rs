@@ -6,7 +6,7 @@ use crate::{
     menu::view::sprite,
 };
 use anyhow::Result;
-use ge_phone::{PhoneServer, QrCode, Screen};
+use ge_phone::{Frame, PhoneServer, QrCode, Screen};
 use ge_render::frontend::Layer;
 use std::net::Ipv4Addr;
 
@@ -57,6 +57,19 @@ impl PhoneJoin {
         let pads = self.server.read();
         self.connected = pads.iter().any(|pad| pad.connected);
         self.phones.plug_in(&pads, frame, focused);
+    }
+
+    /// The picture size a phone is ready for, if it shows its player's view.
+    pub fn wanted_view(&self, id: u32) -> Option<[u32; 2]> {
+        self.server.wanted_view(id)
+    }
+
+    pub fn send_view(&self, id: u32, size: [u32; 2], pixels: Vec<u8>, format: wgpu::TextureFormat) {
+        let bgra = matches!(
+            format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+        self.server.send_view(id, Frame { size, pixels, bgra });
     }
 
     pub fn toggle(&mut self) {

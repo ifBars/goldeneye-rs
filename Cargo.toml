@@ -36,6 +36,8 @@ tungstenite = { version = "=0.30.0", default-features = false, features = ["hand
 httparse = "1"
 qrcodegen = "=1.8.0"
 getrandom = "0.4"
+# A player's view for their phone.
+jpeg-encoder = { version = "=0.7.1", features = ["simd"] }
 
 # Rust links the release C runtime on MSVC, so the static SDL build must not use
 # CMake's Debug configuration (/MDd). Any optimised dev level selects

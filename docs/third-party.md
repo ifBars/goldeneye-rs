@@ -20,7 +20,9 @@ crate yet; the generated notices list it because they cover the workspace.
 `ge-net` itself has no dependencies.
 
 `ge-phone` adds tungstenite and httparse (MIT and/or Apache-2.0), getrandom (MIT
-and/or Apache-2.0) and qrcodegen (MIT). The native executable links them.
+and/or Apache-2.0) and qrcodegen (MIT). jpeg-encoder is (MIT or Apache-2.0) and
+IJG: this software is based in part on the work of the Independent JPEG Group.
+The native executable links them.
 
 `cargo xtask notices` collects license and notice texts for the current Rust
 build host into THIRD_PARTY_NOTICES.md. `cargo xtask package` regenerates and

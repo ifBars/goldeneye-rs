@@ -83,6 +83,29 @@ impl StateMessage {
     }
 }
 
+/// Every binary message a joined phone may send.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum PhoneMessage {
+    State(StateMessage),
+    /// The oldest picture still on its way has been shown.
+    Shown,
+    /// The screen size to draw this player's view for, or zeros for none.
+    View([u16; 2]),
+}
+
+impl PhoneMessage {
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match *bytes {
+            [2] => Some(Self::Shown),
+            [3, a, b, c, d] => Some(Self::View([
+                u16::from_le_bytes([a, b]),
+                u16::from_le_bytes([c, d]),
+            ])),
+            _ => StateMessage::decode(bytes).map(Self::State),
+        }
+    }
+}
+
 /// The first message: a token from an earlier join, the code on the game's
 /// screen, or both.
 #[derive(Debug, Default, Deserialize)]

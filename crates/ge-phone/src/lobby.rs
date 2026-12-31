@@ -1,9 +1,13 @@
 //! Who has joined, and each phone's latest controls. Time is an argument, so
 //! every rule here is testable without a socket.
-use crate::protocol::{Join, PadState, Refusal, StateMessage};
+use crate::{
+    outbox::Outbox,
+    protocol::{Join, PadState, Refusal, StateMessage},
+};
 use std::{
     collections::HashMap,
     net::Ipv4Addr,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -32,6 +36,8 @@ pub struct PhonePad {
 
 struct Seat {
     id: u32,
+    /// Where pictures for this phone go while it is connected.
+    outbox: Option<Arc<Outbox>>,
     token: String,
     /// The connection that owns the seat; a newer one replaces it.
     connection: Option<u64>,
@@ -106,6 +112,7 @@ impl Lobby {
             let seat = &mut self.seats[index];
             seat.release();
             seat.connection = Some(connection);
+            seat.outbox = None;
             seat.seen = now;
             return Ok(seat.token.clone());
         }
@@ -137,6 +144,7 @@ impl Lobby {
         self.next_id = self.next_id.checked_add(1).unwrap_or(FIRST_ID);
         self.seats.push(Seat {
             id,
+            outbox: None,
             token: fresh_token.clone(),
             connection: Some(connection),
             seen: now,
@@ -154,6 +162,19 @@ impl Lobby {
         self.seats
             .iter_mut()
             .find(|seat| seat.connection == Some(connection))
+    }
+
+    pub fn attach(&mut self, connection: u64, outbox: Arc<Outbox>) {
+        if let Some(seat) = self.seat(connection) {
+            seat.outbox = Some(outbox);
+        }
+    }
+
+    pub fn outbox(&self, id: u32) -> Option<&Arc<Outbox>> {
+        self.seats
+            .iter()
+            .find(|seat| seat.id == id)
+            .and_then(|seat| seat.outbox.as_ref())
     }
 
     /// Returns false when another connection has taken the seat over.
@@ -174,6 +195,7 @@ impl Lobby {
     pub fn leave(&mut self, connection: u64, now: Instant) {
         if let Some(seat) = self.seat(connection) {
             seat.connection = None;
+            seat.outbox = None;
             seat.release();
             seat.seen = now;
         }

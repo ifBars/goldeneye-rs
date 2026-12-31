@@ -33,3 +33,10 @@ fn the_split_field_of_view_narrows_and_widens_evenly() {
     let (tall, wide) = (tangent(split) / tangent(full), 2. * tangent(split));
     assert!((tall * wide / tangent(full) - 1.).abs() < 1e-5);
 }
+
+#[test]
+fn a_view_on_its_own_screen_gets_its_angle_back() {
+    for degrees in [30., 55., 90.] {
+        assert!((whole_fov(split_fov(degrees)) - degrees).abs() < 1e-3);
+    }
+}

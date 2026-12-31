@@ -50,6 +50,12 @@ button { cursor: pointer; }
 
 /* Controller */
 #play { position: fixed; inset: 0; touch-action: none; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* Over a picture the controls let it show through. */
+.seeing .key:not(.held, .on) { background: rgba(6, 34, 43, .38); border-color: rgba(140, 196, 220, .6); }
+.seeing #fire:not(.held) { background: rgba(226, 89, 59, .5); color: var(--ivory); }
+.seeing #move:not(.held) #ring, .seeing #move:not(.held) #knob { opacity: .35; }
+.seeing #turn { display: none; }
 .zone { position: absolute; top: 0; bottom: 0; touch-action: none; }
 #move { left: 0; width: 44%; }
 #look { right: 0; width: 56%; }
@@ -100,6 +106,7 @@ dialog button { width: 100%; height: 48px; margin-top: 10px; border: 0; border-r
 </main>
 
 <main id="play" hidden>
+  <canvas id="view" hidden></canvas>
   <div id="mission">
     <div class="zone" id="look"></div>
     <div class="zone" id="move"><div id="ring"></div><div id="knob"></div></div>
@@ -132,6 +139,7 @@ dialog button { width: 100%; height: 48px; margin-top: 10px; border: 0; border-r
 
 <dialog id="settings">
   <h2>Settings</h2>
+  <label>Show my view on this phone <input type="checkbox" id="picture"></label>
   <label>Look speed <input type="range" id="speed" min="0.3" max="2.5" step="0.1"></label>
   <label>Tap Aim to keep aiming <input type="checkbox" id="sticky"></label>
   <label>Invert up and down <input type="checkbox" id="invert"></label>
@@ -147,11 +155,13 @@ const store = {
 };
 
 /* Settings */
-const settings = Object.assign({ speed: 1, sticky: true, invert: false }, (() => {
+const settings = Object.assign({ picture: true, speed: 1, sticky: true, invert: false }, (() => {
   try { return JSON.parse(store.get('settings')) || {}; } catch { return {}; }
 })());
-$('speed').value = settings.speed; $('sticky').checked = settings.sticky; $('invert').checked = settings.invert;
+$('picture').checked = settings.picture; $('speed').value = settings.speed; $('sticky').checked = settings.sticky; $('invert').checked = settings.invert;
 $('settings').addEventListener('input', () => {
+  settings.picture = $('picture').checked;
+  askForView();
   settings.speed = Number($('speed').value);
   settings.sticky = $('sticky').checked;
   settings.invert = $('invert').checked;
@@ -270,6 +280,38 @@ for (const name of ['gesturestart', 'dblclick', 'contextmenu']) {
   document.addEventListener(name, event => event.preventDefault(), { passive: false });
 }
 
+/* The player's own view */
+const canvas = $('view'), painter = canvas.getContext('2d', { alpha: false });
+let newest = 0;
+
+function askForView() {
+  const wanted = settings.picture && screenName === 'mission' && !document.hidden;
+  if (!wanted) { newest++; canvas.hidden = true; $('play').classList.remove('seeing'); }
+  if (!joined || socket.readyState !== WebSocket.OPEN) return;
+  const view = new DataView(new ArrayBuffer(5)), pixels = Math.min(devicePixelRatio, 3);
+  view.setUint8(0, 3);
+  view.setUint16(1, wanted ? Math.round(innerWidth * pixels) : 0, true);
+  view.setUint16(3, wanted ? Math.round(innerHeight * pixels) : 0, true);
+  socket.send(view);
+}
+async function showPicture(from, data) {
+  const number = ++newest;
+  let picture = null;
+  try { picture = await createImageBitmap(new Blob([data], { type: 'image/jpeg' })); } catch { /* skip a bad picture */ }
+  // Decoding can finish out of order, or after the view was turned off.
+  if (picture && number === newest) {
+    if (canvas.width !== picture.width || canvas.height !== picture.height) {
+      canvas.width = picture.width; canvas.height = picture.height;
+    }
+    painter.drawImage(picture, 0, 0);
+    canvas.hidden = false;
+    $('play').classList.add('seeing');
+  }
+  picture?.close();
+  // The game sends the next picture once this one has been handled.
+  if (from.readyState === WebSocket.OPEN) from.send(new Uint8Array([2]));
+}
+
 /* Connection */
 let socket = null, joined = false, wanted = false, screenName = 'mission', retry = 0, retryTimer = 0, code = null;
 
@@ -298,6 +340,7 @@ function show(name) {
   $('mission').hidden = name !== 'mission';
   $('menu').hidden = name !== 'menu';
   $('leave').hidden = name !== 'mission';
+  askForView();
   drawStick();
 }
 function askForCode(message) {
@@ -320,6 +363,7 @@ function connect() {
   wanted = true; joined = false;
   if (socket) { socket.onclose = null; socket.close(); }
   const current = socket = new WebSocket('ws://' + location.host + '/controller');
+  current.binaryType = 'arraybuffer';
   // A phone that left the Wi-Fi can wait minutes for the system to give up.
   const patience = setTimeout(() => current.close(), 5000);
   current.onopen = () => {
@@ -330,6 +374,7 @@ function connect() {
   };
   current.onmessage = event => {
     if (current !== socket) return;
+    if (typeof event.data !== 'string') { showPicture(current, event.data); return; }
     const message = JSON.parse(event.data);
     if (message.type === 'joined') {
       clearTimeout(patience);
@@ -338,7 +383,7 @@ function connect() {
       $('join').hidden = true; $('play').hidden = false;
       document.activeElement?.blur();
       status('');
-      drawStick(); send();
+      drawStick(); send(); askForView();
     } else if (message.type === 'screen') {
       show(message.screen);
     } else if (message.type === 'refused') {
@@ -372,10 +417,11 @@ $('join').firstElementChild.addEventListener('submit', event => {
 $('code').addEventListener('input', () => { $('code').value = $('code').value.replace(/\D/g, ''); });
 document.addEventListener('visibilitychange', () => {
   releaseAll();
+  askForView();
   if (!document.hidden && wanted && (!socket || socket.readyState !== WebSocket.OPEN)) connect();
 });
 addEventListener('blur', releaseAll);
-addEventListener('resize', () => { if (stick[0] === 0 && stick[1] === 0) drawStick(); });
+addEventListener('resize', () => { askForView(); if (stick[0] === 0 && stick[1] === 0) drawStick(); });
 
 function start() {
   const scanned = /^#(\d{6})$/.exec(location.hash);

@@ -32,6 +32,7 @@ mod mission;
 mod navigation;
 mod path;
 mod phone_join;
+mod phone_view;
 mod placement_audit;
 mod portal_audit;
 mod request;

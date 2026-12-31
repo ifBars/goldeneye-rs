@@ -3,8 +3,10 @@ use crate::{
     address::{allowed, allowed_peer},
     http::{self, Request},
     lobby::{Lobby, PhonePad},
-    protocol::{Join, MAX_MESSAGE, Refusal, Screen, ServerMessage, StateMessage},
+    outbox::{Duplex, Outbox},
+    protocol::{Join, MAX_MESSAGE, PhoneMessage, Refusal, Screen, ServerMessage},
     qr::QrCode,
+    video::{self, Frame},
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -105,6 +107,20 @@ impl PhoneServer {
     /// to one call.
     pub fn read(&self) -> Vec<PhonePad> {
         lock(&self.shared.lobby).read(Instant::now())
+    }
+
+    /// The picture size this phone is ready for. `None` when it wants no
+    /// picture, has left, or has not yet shown the last ones.
+    pub fn wanted_view(&self, id: u32) -> Option<[u32; 2]> {
+        lock(&self.shared.lobby).outbox(id)?.wanted()
+    }
+
+    /// Sends a player's view. Compression happens on the phone's own thread,
+    /// and a newer picture replaces one still waiting.
+    pub fn send_view(&self, id: u32, frame: Frame) {
+        if let Some(outbox) = lock(&self.shared.lobby).outbox(id) {
+            outbox.send_frame(frame);
+        }
     }
 
     /// Chooses the controls the phones show.
@@ -228,19 +244,36 @@ fn serve(mut stream: TcpStream, address: Ipv4Addr, id: u64, shared: &Shared) -> 
             let config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_MESSAGE))
                 .max_frame_size(Some(MAX_MESSAGE));
-            controller(
-                WebSocket::from_raw_socket(stream, Role::Server, Some(config)),
+            let outbox = Arc::new(Outbox::default());
+            let writer = thread::Builder::new().name("phone-writer".into()).spawn({
+                let (mut stream, outbox) = (stream.try_clone()?, outbox.clone());
+                move || {
+                    if outbox.write_to(&mut stream).is_err() {
+                        // Ends the reader too.
+                        let _ = stream.shutdown(Shutdown::Both);
+                    }
+                    // A frame must not wait for a phone that is gone.
+                    outbox.close();
+                }
+            })?;
+            let duplex = Duplex::new(stream, outbox.clone());
+            let result = controller(
+                WebSocket::from_raw_socket(duplex, Role::Server, Some(config)),
                 address,
                 id,
                 shared,
-            )?;
+                &outbox,
+            );
+            outbox.close();
+            let _ = writer.join();
+            result?;
         }
     }
     Ok(())
 }
 
 /// `None` when nothing arrived within the read pause.
-fn receive(socket: &mut WebSocket<TcpStream>) -> Result<Option<Message>> {
+fn receive(socket: &mut WebSocket<Duplex>) -> Result<Option<Message>> {
     match socket.read() {
         Ok(message) => Ok(Some(message)),
         Err(tungstenite::Error::Io(error))
@@ -253,10 +286,11 @@ fn receive(socket: &mut WebSocket<TcpStream>) -> Result<Option<Message>> {
 }
 
 fn controller(
-    mut socket: WebSocket<TcpStream>,
+    mut socket: WebSocket<Duplex>,
     address: Ipv4Addr,
     id: u64,
     shared: &Shared,
+    outbox: &Arc<Outbox>,
 ) -> Result<()> {
     let mut heard = Instant::now();
     let mut joined = false;
@@ -282,16 +316,22 @@ fn controller(
                 match answer {
                     Ok(token) => {
                         socket.send(ServerMessage::Joined { token: &token }.text().into())?;
+                        lock(&shared.lobby).attach(id, outbox.clone());
                         joined = true;
                     }
                     Err(reason) => return refuse(socket, reason),
                 }
             }
             Message::Binary(bytes) if joined => {
-                let state = StateMessage::decode(&bytes).context("malformed controls")?;
-                if !lock(&shared.lobby).update(id, state, heard) {
-                    // The same phone joined again on a newer connection.
-                    return Ok(());
+                match PhoneMessage::decode(&bytes).context("malformed controls")? {
+                    PhoneMessage::State(state) => {
+                        if !lock(&shared.lobby).update(id, state, heard) {
+                            // The same phone joined again on a newer connection.
+                            return Ok(());
+                        }
+                    }
+                    PhoneMessage::Shown => outbox.shown(),
+                    PhoneMessage::View(size) => outbox.set_view(video::fit(size)),
                 }
             }
             Message::Ping(_) | Message::Pong(_) => {}
@@ -302,7 +342,7 @@ fn controller(
     Ok(())
 }
 
-fn refuse(mut socket: WebSocket<TcpStream>, reason: Refusal) -> Result<()> {
+fn refuse(mut socket: WebSocket<Duplex>, reason: Refusal) -> Result<()> {
     socket.send(ServerMessage::Refused { reason }.text().into())?;
     socket.close(None)?;
     // Wait for the browser's own close, so the refusal is not cut off.

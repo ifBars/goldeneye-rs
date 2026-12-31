@@ -55,6 +55,12 @@ pub(crate) fn split_fov(degrees: f32) -> f32 {
     (half.atan() * 2.).to_degrees()
 }
 
+/// Undoes [`split_fov`] for a player's view on a screen of its own.
+pub(crate) fn whole_fov(degrees: f32) -> f32 {
+    let half = (degrees.to_radians() * 0.5).tan() * std::f32::consts::SQRT_2;
+    (half.atan() * 2.).to_degrees()
+}
+
 #[cfg(test)]
 #[path = "tests/split.rs"]
 mod tests;

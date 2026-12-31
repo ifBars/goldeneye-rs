@@ -239,6 +239,7 @@ struct Native {
     resize_count: u32,
     capture: Option<RgbaImage>,
     zero_size: bool,
+    phone_views: crate::phone_view::PhoneViews,
     acquisition_attempts: u32,
     acquisition_skips: BTreeMap<String, u32>,
     gameplay_scene_uploads: u32,
@@ -281,29 +282,49 @@ impl GameplayGpu {
             let Some(camera) = view.camera else {
                 continue;
             };
-            let matrix = camera.view_projection(rect[2] as f32 / rect[3] as f32)?;
             let target = ViewTarget { index, rect };
-            for scene in &self.scenes {
-                scene.update_view(queue, index, matrix)?;
-                scene.encode_view(encoder, color, depth, clear, target);
-                clear = false;
-            }
-            let others = views
-                .iter()
-                .enumerate()
-                .filter(|&(other, _)| other != index)
-                .filter_map(|(other, view)| {
-                    let pose = view.pose?;
-                    Some(Figure {
-                        feet: pose.position,
-                        yaw: pose.yaw,
-                        color: PLAYER_COLORS[other],
-                    })
-                })
-                .collect::<Vec<_>>();
-            self.figures.update(queue, index, matrix, &others)?;
-            self.figures.encode(encoder, color, depth, target);
+            self.encode_view(queue, encoder, [color, depth], target, camera, clear, views)?;
+            clear = false;
         }
+        Ok(())
+    }
+
+    /// Draws what one player sees into one part of the targets.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one render pass needs all of its inputs"
+    )]
+    fn encode_view(
+        &mut self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        [color, depth]: [&wgpu::TextureView; 2],
+        target: ViewTarget,
+        camera: crate::game::presentation::CameraSnapshot,
+        clear: bool,
+        views: &[PlayerView],
+    ) -> Result<()> {
+        let ViewTarget { index, rect } = target;
+        let matrix = camera.view_projection(rect[2] as f32 / rect[3] as f32)?;
+        for (part, scene) in self.scenes.iter().enumerate() {
+            scene.update_view(queue, index, matrix)?;
+            scene.encode_view(encoder, color, depth, clear && part == 0, target);
+        }
+        let others = views
+            .iter()
+            .enumerate()
+            .filter(|&(other, _)| other != index)
+            .filter_map(|(other, view)| {
+                let pose = view.pose?;
+                Some(Figure {
+                    feet: pose.position,
+                    yaw: pose.yaw,
+                    color: PLAYER_COLORS[other],
+                })
+            })
+            .collect::<Vec<_>>();
+        self.figures.update(queue, index, matrix, &others)?;
+        self.figures.encode(encoder, color, depth, target);
         Ok(())
     }
 }
@@ -388,6 +409,7 @@ impl Native {
             resize_count: 0,
             capture: None,
             zero_size: false,
+            phone_views: Default::default(),
             acquisition_attempts: 0,
             acquisition_skips: BTreeMap::new(),
             gameplay_scene_uploads: 0,
@@ -567,6 +589,54 @@ impl Native {
         }
         self.frames += 1;
         Ok(true)
+    }
+    /// Sends each phone the view of the player it controls. Runs after the
+    /// window's own submission, so it can reuse that player's camera slot.
+    fn stream_views(
+        &mut self,
+        phones: &crate::phone_join::PhoneJoin,
+        players: &[(u32, usize)],
+        views: &[PlayerView],
+    ) -> Result<()> {
+        let Some(gameplay) = &mut self.gameplay else {
+            return Ok(());
+        };
+        let (device, queue, gpu) = (&self.device, &self.queue, &self.gpu);
+        self.phone_views.update(
+            device,
+            queue,
+            self.config.format,
+            phones,
+            players,
+            |encoder, [color, depth], size, index| {
+                let Some(mut camera) = views[index].camera else {
+                    return Ok(());
+                };
+                if views.len() > 1 {
+                    camera = camera.for_whole();
+                }
+                let rect = [0, 0, size[0], size[1]];
+                let target = ViewTarget { index, rect };
+                gameplay.encode_view(
+                    queue,
+                    encoder,
+                    [color, depth],
+                    target,
+                    camera,
+                    true,
+                    views,
+                )?;
+                let whole = PlayerView {
+                    camera: Some(camera),
+                    ..views[index]
+                };
+                let layers = aim_markers(&[whole], size)?;
+                if !layers.is_empty() {
+                    gpu.encode_layers_overlay(device, encoder, color, size, &layers)?;
+                }
+                Ok(())
+            },
+        )
     }
     fn skip(&mut self, status: &str) -> Result<bool> {
         *self.acquisition_skips.entry(status.into()).or_default() += 1;
@@ -896,6 +966,18 @@ impl App<'_> {
                     views,
                 },
             )?;
+        if let Some(phones) = &self.phones
+            && self.active
+        {
+            let views = self.game.views();
+            let players = players
+                .iter()
+                .enumerate()
+                .filter(|&(player, _)| views.get(player).is_some_and(|view| view.camera.is_some()))
+                .filter_map(|(player, local)| Some((local.as_ref()?.input.instance?, player)))
+                .collect::<Vec<_>>();
+            state.stream_views(phones, &players, views)?;
+        }
         if self.playback.stage() == Stage::Title && self.title.complete() {
             self.playback.confirm()?;
         }
