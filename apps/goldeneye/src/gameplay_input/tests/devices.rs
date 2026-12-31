@@ -174,3 +174,25 @@ fn mapper_focus_suppresses_zero_threshold_triggers() {
     };
     assert_ne!(classic.trigger, 0);
 }
+
+#[test]
+fn only_generic_pads_take_new_bindings_while_connected() {
+    use crate::gameplay_input::bindings::{Bindings, ClassicButton, PadButton};
+    let original = Bindings::default().gamepad;
+    let mut swapped = original.clone();
+    for (pad, button) in &mut swapped.buttons {
+        match pad {
+            PadButton::A => *button = ClassicButton::A,
+            PadButton::B => *button = ClassicButton::B,
+            _ => {}
+        }
+    }
+    let press = PadSnapshot::default().with(&[button::SOUTH]);
+    for family in [Family::ClassicLayout, Family::GameCube] {
+        let mut mapper = Mapper::new(family, &original);
+        let mut rebound = Mapper::new(family, &original);
+        rebound.set_bindings(&swapped);
+        let same = mapper.sample(&press) == rebound.sample(&press);
+        assert_eq!(same, family == Family::GameCube, "{family:?}");
+    }
+}

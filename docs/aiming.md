@@ -13,8 +13,8 @@ parity.
 
 Choose one with `play --aim-style centred`, or press F6 in a mission to switch (F7 for player 2).
 `--mouse-sensitivity` scales the mouse for `centred`; at 1 a count
-is 0.04 degrees. The choice is saved with the
-player's [profile](profiles.md).
+is 0.04 degrees. The style and a mouse speed are saved with the
+player's [profile](profiles.md#controls).
 The two styles behave the same on a gamepad.
 
 `centred` turns the view by exactly the mouse motion and keeps the original
@@ -47,7 +47,7 @@ the turning it causes is scaled.
 ## Two players
 
 `gameplay_input::local_players` gives each local player a device, an aiming style
-and a mouse sensitivity. One player follows the last device used. With two, a
+and a mouse speed. One player follows the last device used. With two, a
 device stays with its player:
 
 - Player 1 starts on the keyboard and mouse. The first pad used becomes player 2.
@@ -60,6 +60,6 @@ still asks for one player until split screen is connected.
 
 ## Not done
 
+- Stick look speeds per profile.
 - Turning the first-person weapon towards the aim point.
 - Aim assist for sticks. The original rule is in `ge_core::input::assist`.
-- A settings-menu entry for mouse speed, and saved or per-device sensitivity.

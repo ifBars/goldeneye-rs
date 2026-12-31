@@ -1,6 +1,7 @@
 # Player profiles
 
-Profiles save a name and an [aiming style](aiming.md) per player on this PC.
+Profiles save a name, an [aiming style](aiming.md), a mouse speed and controls per
+player on this PC.
 The pages and storage are a [native extension](native-extensions.md): the
 original's profile pages and Wii save are not reconstructed.
 
@@ -19,8 +20,8 @@ through letters to enter a name.
 
 ## Changing it later
 
-Select Profile creates, renames and deletes profiles, sets a profile's aiming
-style, and chooses who plays as player 1 and player 2. A profile belongs to one
+Select Profile creates, renames and deletes profiles, changes a profile's
+[controls](#controls), and chooses who plays as player 1 and player 2. A profile belongs to one
 player at a time. F6 and F7 change a player's style in a mission and save it, for
 guests too. `--aim-style` overrides the saved styles until then. With two players
 the original pointer still starts as centred; the saved choice is not changed.
@@ -30,13 +31,34 @@ Player 1's name replaces the
 New Game. Names use the 15-character runtime limit and the characters the menu
 font has.
 
+## Controls
+
+Controls on a profile's page changes, for that player only:
+
+- **Aiming Style.**
+- **Mouse Speed**, 10 to 500; 100 is normal. Left and Right move it by 10. Mouse Speed does nothing while one player uses
+  the original pointer. `--mouse-sensitivity` replaces the saved mouse speeds for
+  one run.
+- **Keyboard and Mouse** and **Controller Buttons.** Select a control, then press
+  its new key or button. If another listed control used it, the two swap. Esc
+  cancels, and so does Start on a controller. Neither can be bound here, nor can
+  function keys.
+- **Reset Controls** restores the speed, keys and buttons.
+
+Changes are saved on leaving Controls. Each device follows the controls of the
+player who uses it. Wii Remotes and GameCube controllers keep their fixed buttons.
+
+Guests, and profiles whose keys were never changed, use `gameplay-input.json`, or
+the port defaults without that file. Nothing in the game writes that file.
+
 ## Files
 
 Under `%LOCALAPPDATA%\GoldenEyeRewrite`, or the `--profiles-dir` folder:
 
 | File | Contents |
 | --- | --- |
-| `profiles\<id>.json` | One profile: name and aiming style |
+| `profiles\<id>.json` | One profile: name, aiming style, and any changed mouse speed and bindings |
+| `gameplay-input.json` | Optional [bindings](gamepad-backend.md) shared by everyone without their own |
 | `players.json` | For each player: whether they were asked, their profile and the guest's aiming style |
 
 Writes replace a file only once complete. A damaged file is reported on the
@@ -78,5 +100,8 @@ These need the supplied image or the original program:
 
 ## Not done
 
-- Control bindings, mouse sensitivity and campaign progress per profile.
+- Campaign progress per profile.
+- Stick look speeds and aim assist per profile.
+- Mouse speed and controls for guests, and a page for stick dead zones, which are
+  stored with the bindings.
 - Player 2's name in the game.
