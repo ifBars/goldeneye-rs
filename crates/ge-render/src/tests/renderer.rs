@@ -21,10 +21,12 @@ fn fixture() -> (Scene, BTreeMap<usize, MaterialImage>, Camera) {
             placement_index: None,
             entity_address: 0,
             entity_flags: 0,
+            sort_priority: 0,
             index_format_raw: 0x30000203,
             binding_index: i,
             raw_binding_index: i as u16,
-            flags: 0,
+            // Two-sided, so the fixture does not depend on winding.
+            flags: 0x40,
             transparency: 0,
             declared_triangles: 1,
             unknown_words: [0; 5],
